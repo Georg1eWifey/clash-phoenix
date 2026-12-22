@@ -67,6 +67,26 @@ impl Files<'_> {
         sequence(&self.read(uid, &[kind])?)
     }
 
+    /// A merge file with its own `proxies` replaces the whole list, so added nodes would never show up.
+    fn ensure_proxies_are_kept(&self, merge: Option<&String>) -> Result<()> {
+        for uid in std::iter::once("Merge").chain(merge.map(String::as_str)) {
+            let Ok(item) = self.profiles.get_item(uid) else {
+                continue;
+            };
+            let Some(file) = item.file.as_deref().filter(|file| self.root.join(file).is_file()) else {
+                continue;
+            };
+            let replaces = mapping(&self.read(uid, &["merge"])?)?
+                .keys()
+                .any(|key| key.as_str().is_some_and(|key| key.eq_ignore_ascii_case("proxies")));
+            ensure!(
+                !replaces,
+                "`proxies` in {file} replaces every node of this profile. Add the nodes there, or remove that key."
+            );
+        }
+        Ok(())
+    }
+
     fn routing_source(&self, uid: &str) -> Result<RoutingSource> {
         let item = self.profiles.get_item(uid)?;
         let profile = mapping(&self.read(uid, &["local", "remote"])?)?;
@@ -128,6 +148,7 @@ pub(super) fn prepare_new(
     if let Some(links) = links {
         let reserved = source.as_ref().map_or_default(RoutingSource::reserved_groups);
         let nodes = share_links::parse_all(links)?;
+        Files { root, profiles }.ensure_proxies_are_kept(None)?;
         let nodes = new_nodes(&destination, &SeqMap::default(), &reserved, nodes)?;
         if remote {
             let proxies = SeqMap {
@@ -173,6 +194,7 @@ pub(crate) fn prepare_add(root: &Path, profiles: &IProfiles, uid: &str, links: &
     let nodes = share_links::parse_all(links)?;
     let files = Files { root, profiles };
     let target = profiles.get_item(uid)?;
+    files.ensure_proxies_are_kept(target.current_merge())?;
     let profile = mapping(&files.read(uid, &["local", "remote"])?)?;
     let groups = files.sequence(target.current_groups(), "groups")?;
     let proxy_uid = target.current_proxies().filter(|id| !id.is_empty());
@@ -340,6 +362,29 @@ rules: ['MATCH,Choose']
         let links = "socks5://127.0.0.1:1080#Merged";
         let output = prepare_new(&root, &profiles, &mut item, &mut [], Some(links), Some("L"))?;
         assert_eq!(mapping(&output)?["proxies"][0]["name"], "Merged 2");
+        Ok(())
+    }
+
+    #[test]
+    fn nodes_are_refused_where_a_merge_file_replaces_the_proxies() -> Result<()> {
+        let root = std::env::temp_dir().join(crate::utils::help::get_uid("phoenix-replaced-"));
+        fs::create_dir(&root)?;
+        let _cleanup = DropGuard::new(&root, |path| {
+            let _ = fs::remove_dir_all(path);
+        });
+        let profiles: IProfiles = serde_yaml_ng::from_str(
+            "items: [{uid: L, type: local, file: local.yaml, option: {merge: M}}, {uid: M, type: merge, file: own.yaml}, {uid: Merge, type: merge, file: Merge.yaml}]",
+        )?;
+        fs::write(root.join("local.yaml"), "proxies: []")?;
+        let add = || prepare_add(&root, &profiles, "L", "socks5://127.0.0.1:1080#A");
+        fs::write(root.join("own.yaml"), "mode: rule")?;
+        assert!(add().is_ok());
+        for file in ["own.yaml", "Merge.yaml"] {
+            fs::write(root.join(file), "proxies: [{name: Only, type: direct}]")?;
+            let message = add().err().context("the nodes would never appear")?.to_string();
+            assert!(message.contains(file), "{message}");
+            fs::write(root.join(file), "")?;
+        }
         Ok(())
     }
 }
