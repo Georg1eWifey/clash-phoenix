@@ -205,6 +205,7 @@
         },
         "fields": {
           "backupSetting": "备份设置",
+          "importFromClashVerge": "从 Clash Verge 导入",
           "runtimeConfig": "当前配置",
           "openConfDir": "配置目录",
           "openCoreDir": "内核目录",
@@ -362,6 +363,27 @@
         "autoEnterHint": "关闭窗口后，轻量模式将在 {{n}} 分钟后自动激活"
       }
     },
+    "vergeImport": {
+      "title": "从 Clash Verge 导入",
+      "description": "检测到现有的 Clash Verge 配置。选择要复制到 Clash Phoenix 的内容，不会修改您的 Clash Verge 文件。",
+      "foundSummary": "找到 {{subscriptions}} 个订阅和 {{local}} 个本地配置。",
+      "options": {
+        "profiles": "订阅和配置",
+        "settings": "应用设置"
+      },
+      "note": "导入后系统代理、虚拟网卡模式和开机自启将保持关闭，以免两个应用发生冲突。",
+      "actions": {
+        "import": "导入",
+        "notNow": "暂不导入"
+      },
+      "messages": {
+        "success": "已从 Clash Verge 导入。系统代理和虚拟网卡模式已关闭。",
+        "successWithSkipped": "已从 Clash Verge 导入（跳过 {{skipped}} 项：文件缺失或已存在）。系统代理和虚拟网卡模式已关闭。",
+        "profilesSuccess": "已从 Clash Verge 导入。",
+        "profilesSuccessWithSkipped": "已从 Clash Verge 导入（跳过 {{skipped}} 项：文件缺失或已存在）。",
+        "failed": "导入失败：{{error}}"
+      }
+    },
     "backup": {
       "title": "备份设置",
       "tabs": {
@@ -438,7 +460,10 @@
         "unchecked": "未检测",
         "ready": "已连接",
         "failed": "连接失败",
-        "unsavedHint": "在备份或刷新 WebDAV 前请先保存更改。清空所有字段并保存可移除凭据。"
+        "unsavedHint": "在备份或刷新 WebDAV 前请先保存更改。清空所有字段并保存可移除凭据。",
+        "acceptInvalidCerts": "允许无效证书",
+        "acceptInvalidCertsHelper": "仅用于您信任的服务器，例如使用自签名证书的家庭服务器。",
+        "certificateRejected": "无法验证服务器证书。如果这是您自己的服务器并使用自签名证书，请开启「允许无效证书」并保存。"
       },
       "table": {
         "filename": "文件名称",

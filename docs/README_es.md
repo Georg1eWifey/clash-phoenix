@@ -38,7 +38,7 @@ Descarga una compilación desde [Releases](https://github.com/Georg1eWifey/clash
 
 La app busca actualizaciones una vez al día, las descarga en segundo plano y muestra un botón en la barra lateral cuando hay una lista para instalar. Puedes desactivarlo en Ajustes. Linux se probó en una máquina virtual con Sway en Wayland nativo. Hyprland y macOS no se han probado a mano.
 
-Cierra cualquier otro gestor de proxies antes de activar el proxy del sistema o TUN, o se pelearán por los puertos, el DNS, TUN y el servicio. Phoenix usa su propio directorio de configuración (`io.github.georg1ewifey.clash-phoenix`) y no toca el de Verge, así que importa tus perfiles si vienes de ahí.
+Cierra cualquier otro gestor de proxies antes de activar el proxy del sistema o TUN, o se pelearán por los puertos, el DNS, TUN y el servicio. Phoenix usa su propio directorio de configuración (`io.github.georg1ewifey.clash-phoenix`) y no toca el de Verge. En el primer inicio ofrece copiar las suscripciones y los ajustes de Clash Verge. También puedes hacerlo después en Ajustes > Ajustes avanzados de Phoenix.
 
 ## Atajos
 

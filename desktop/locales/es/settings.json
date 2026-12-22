@@ -205,6 +205,7 @@
         },
         "fields": {
           "backupSetting": "Configuración de copia de seguridad",
+          "importFromClashVerge": "Importar desde Clash Verge",
           "runtimeConfig": "Configuración actual",
           "openConfDir": "Directorio de configuración",
           "openCoreDir": "Directorio del núcleo",
@@ -362,6 +363,27 @@
         "autoEnterHint": "Después de cerrar la ventana, el modo ligero se activará automáticamente después de {{n}} minutos"
       }
     },
+    "vergeImport": {
+      "title": "Importar desde Clash Verge",
+      "description": "Se encontró una configuración existente de Clash Verge. Elige qué copiar en Clash Phoenix. Tus archivos de Clash Verge no se modificarán.",
+      "foundSummary": "Se encontraron {{subscriptions}} suscripciones y {{local}} perfiles locales.",
+      "options": {
+        "profiles": "Suscripciones y perfiles",
+        "settings": "Ajustes de la aplicación"
+      },
+      "note": "El proxy del sistema, el modo TUN y el inicio automático permanecerán desactivados tras la importación para evitar conflictos entre ambas aplicaciones.",
+      "actions": {
+        "import": "Importar",
+        "notNow": "Ahora no"
+      },
+      "messages": {
+        "success": "Importado desde Clash Verge. El proxy del sistema y TUN están desactivados.",
+        "successWithSkipped": "Importado desde Clash Verge ({{skipped}} omitidos: el archivo falta o ya existe). El proxy del sistema y TUN están desactivados.",
+        "profilesSuccess": "Importado desde Clash Verge.",
+        "profilesSuccessWithSkipped": "Importado desde Clash Verge ({{skipped}} omitidos: el archivo falta o ya existe).",
+        "failed": "Error al importar: {{error}}"
+      }
+    },
     "backup": {
       "title": "Configuración de copia de seguridad",
       "tabs": {
@@ -438,7 +460,10 @@
         "unchecked": "No comprobado",
         "ready": "Conectado",
         "failed": "Error de conexión",
-        "unsavedHint": "Guarde los cambios antes de hacer una copia o actualizar WebDAV. Borre todos los campos y guarde para eliminar las credenciales."
+        "unsavedHint": "Guarde los cambios antes de hacer una copia o actualizar WebDAV. Borre todos los campos y guarde para eliminar las credenciales.",
+        "acceptInvalidCerts": "Permitir certificados no válidos",
+        "acceptInvalidCertsHelper": "Solo para un servidor de confianza, como un servidor doméstico con un certificado autofirmado.",
+        "certificateRejected": "No se pudo verificar el certificado del servidor. Si es su propio servidor con un certificado autofirmado, active «Permitir certificados no válidos» y guarde."
       },
       "table": {
         "filename": "Nombre del archivo",

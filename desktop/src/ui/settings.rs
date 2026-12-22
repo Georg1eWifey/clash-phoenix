@@ -19,7 +19,9 @@ use super::{
     kit::{self, tr},
     network_settings::{NetworkSettings, Section as Network},
     preferences::{Preferences, Section as Preference},
+    verge_import,
 };
+use crate::{cmd, feat::ClashVergeSummary};
 use gpui_component::select::{Select, SelectDelegate, SelectItem, SelectState};
 use search::Search;
 
@@ -64,6 +66,7 @@ pub(super) struct Settings {
     network: Entity<NetworkSettings>,
     core: Entity<CoreSettings>,
     backups: Option<Entity<Backups>>,
+    verge_source: Option<ClashVergeSummary>,
     active: Option<Panel>,
     scroll: ScrollHandle,
     wheel: super::wheel::Wheel,
@@ -102,16 +105,38 @@ impl Settings {
             cx.notify();
         })
         .detach();
-        Self {
+        let this = Self {
             preferences,
             network,
             core,
             backups: None,
+            verge_source: None,
             active: None,
             scroll: ScrollHandle::new(),
             wheel: Default::default(),
             search: Search::new(input),
+        };
+        this.refresh_verge_source(cx);
+        this
+    }
+
+    fn refresh_verge_source(&self, cx: &Context<Self>) {
+        kit::run(
+            cx,
+            async { Ok(cmd::detect_clash_verge_source().await) },
+            |view, result, _| {
+                if let Ok(source) = result {
+                    view.verge_source = source;
+                }
+            },
+        );
+    }
+
+    pub(super) fn open_verge_import(&self, summary: ClashVergeSummary, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active.is_some() {
+            return;
         }
+        verge_import::open(summary, false, window, cx);
     }
 
     // Workspace calls this once on navigation, including the first visit.
@@ -119,6 +144,7 @@ impl Settings {
         self.preferences.update(cx, Preferences::refresh);
         self.network.update(cx, NetworkSettings::refresh);
         self.core.update(cx, CoreSettings::refresh);
+        self.refresh_verge_source(cx);
         if matches!(self.active, Some(Panel::Backup(_)))
             && let Some(backups) = &self.backups
         {

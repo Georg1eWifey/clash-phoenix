@@ -205,6 +205,7 @@
         },
         "fields": {
           "backupSetting": "Backup Setting",
+          "importFromClashVerge": "Import from Clash Verge",
           "runtimeConfig": "Runtime Config",
           "openConfDir": "Open Conf Dir",
           "openCoreDir": "Open Core Dir",
@@ -362,6 +363,27 @@
         "autoEnterHint": "When closing the window, LightWeight Mode will be automatically activated after {{n}} minutes"
       }
     },
+    "vergeImport": {
+      "title": "Import from Clash Verge",
+      "description": "Found an existing Clash Verge setup. Choose what to copy into Clash Phoenix. Your Clash Verge files will not be changed.",
+      "foundSummary": "Subscriptions found: {{subscriptions}}. Local profiles found: {{local}}.",
+      "options": {
+        "profiles": "Subscriptions and profiles",
+        "settings": "App settings"
+      },
+      "note": "System proxy, TUN mode, and auto launch stay off after the import, so the two apps don't conflict.",
+      "actions": {
+        "import": "Import",
+        "notNow": "Not now"
+      },
+      "messages": {
+        "success": "Imported from Clash Verge. System proxy and TUN are off.",
+        "successWithSkipped": "Imported from Clash Verge ({{skipped}} skipped: file missing or already present). System proxy and TUN are off.",
+        "profilesSuccess": "Imported from Clash Verge.",
+        "profilesSuccessWithSkipped": "Imported from Clash Verge ({{skipped}} skipped: file missing or already present).",
+        "failed": "Import failed: {{error}}"
+      }
+    },
     "backup": {
       "title": "Backup Setting",
       "tabs": {
@@ -438,7 +460,10 @@
         "unchecked": "Not checked",
         "ready": "Connected",
         "failed": "Connection failed",
-        "unsavedHint": "Save changes before backing up or refreshing WebDAV. Clear all fields and save to remove credentials."
+        "unsavedHint": "Save changes before backing up or refreshing WebDAV. Clear all fields and save to remove credentials.",
+        "acceptInvalidCerts": "Allow invalid certificates",
+        "acceptInvalidCertsHelper": "Only for a server you trust, such as a home server with a self-signed certificate.",
+        "certificateRejected": "The server's certificate could not be verified. If this is your own server with a self-signed certificate, turn on \"Allow invalid certificates\" and save."
       },
       "table": {
         "filename": "Filename",

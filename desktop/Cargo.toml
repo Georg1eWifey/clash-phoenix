@@ -1,6 +1,6 @@
 [package]
 name = "clash-phoenix"
-version = "2.6.1"
+version = "2.6.2"
 description = "A native GPUI desktop client for Mihomo"
 authors = ["Georg1eWifey", "zzzgydi", "Tunglies", "wonfen", "MystiPanda"]
 license = "GPL-3.0-only"
@@ -158,6 +158,7 @@ windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging", "W
 auto-launch = "0.6.0"
 
 [dev-dependencies]
+rcgen = "0.14.5"
 tokio = { workspace = true, features = ["test-util"] }
 warp = { version = "0.4.4", features = ["test"] }
 

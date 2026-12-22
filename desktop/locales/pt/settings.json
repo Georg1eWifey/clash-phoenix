@@ -205,6 +205,7 @@
         },
         "fields": {
           "backupSetting": "Configurações de Backup",
+          "importFromClashVerge": "Importar do Clash Verge",
           "runtimeConfig": "Configuração em Execução",
           "openConfDir": "Abrir Pasta de Configuração",
           "openCoreDir": "Abrir Pasta do Núcleo",
@@ -362,6 +363,27 @@
         "autoEnterHint": "Ao fechar a janela, o Modo Leve será ativado automaticamente após {{n}} minutos"
       }
     },
+    "vergeImport": {
+      "title": "Importar do Clash Verge",
+      "description": "Uma configuração existente do Clash Verge foi encontrada. Escolha o que copiar para o Clash Phoenix. Seus arquivos do Clash Verge não serão alterados.",
+      "foundSummary": "Encontradas {{subscriptions}} assinaturas e {{local}} perfis locais.",
+      "options": {
+        "profiles": "Assinaturas e perfis",
+        "settings": "Configurações do aplicativo"
+      },
+      "note": "O Proxy do Sistema, o Modo Tun e Iniciar com o Sistema permanecerão desativados após a importação para evitar conflitos entre os aplicativos.",
+      "actions": {
+        "import": "Importar",
+        "notNow": "Agora não"
+      },
+      "messages": {
+        "success": "Importado do Clash Verge. Proxy do Sistema e TUN estão desativados.",
+        "successWithSkipped": "Importado do Clash Verge ({{skipped}} ignorados: arquivo ausente ou já existente). Proxy do Sistema e TUN estão desativados.",
+        "profilesSuccess": "Importado do Clash Verge.",
+        "profilesSuccessWithSkipped": "Importado do Clash Verge ({{skipped}} ignorados: arquivo ausente ou já existente).",
+        "failed": "Falha ao importar: {{error}}"
+      }
+    },
     "backup": {
       "title": "Configurações de Backup",
       "tabs": {
@@ -438,7 +460,10 @@
         "unchecked": "Não verificado",
         "ready": "Conectado",
         "failed": "Falha na conexão",
-        "unsavedHint": "Salve as alterações antes de fazer backup ou atualizar o WebDAV. Limpe todos os campos e salve para remover as credenciais."
+        "unsavedHint": "Salve as alterações antes de fazer backup ou atualizar o WebDAV. Limpe todos os campos e salve para remover as credenciais.",
+        "acceptInvalidCerts": "Permitir certificados inválidos",
+        "acceptInvalidCertsHelper": "Apenas para um servidor em que você confia, como um servidor doméstico com certificado autoassinado.",
+        "certificateRejected": "Não foi possível verificar o certificado do servidor. Se este for o seu próprio servidor com certificado autoassinado, ative \"Permitir certificados inválidos\" e salve."
       },
       "table": {
         "filename": "Nome do Arquivo",

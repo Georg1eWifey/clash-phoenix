@@ -38,7 +38,7 @@ Download a build from [Releases](https://github.com/Georg1eWifey/clash-phoenix/r
 
 The app checks for updates once a day, downloads them in the background and shows a button in the sidebar when one is ready to install. You can turn that off in Settings. Linux was tested in a VM under Sway on native Wayland. Hyprland and macOS haven't been tested by hand.
 
-Close any other proxy manager before turning on system proxy or TUN, or they'll fight over ports, DNS, TUN, and the service. Phoenix uses its own config directory (`io.github.georg1ewifey.clash-phoenix`) and leaves your Verge config alone, so import your profiles if you're moving over.
+Close any other proxy manager before turning on system proxy or TUN, or they'll fight over ports, DNS, TUN, and the service. Phoenix uses its own config directory (`io.github.georg1ewifey.clash-phoenix`) and leaves your Verge config alone. On first run it offers to copy your Clash Verge subscriptions and settings over. You can also do that later from Settings > Advanced Settings.
 
 ## Shortcuts
 

@@ -25,6 +25,7 @@ pub(crate) use state::Store;
 mod style;
 pub(crate) use style::install_fonts;
 mod unlock;
+mod verge_import;
 mod wheel;
 
 use crate::{
@@ -51,8 +52,14 @@ use gpui_component::{
 };
 use kit::{button, column, error, row, run, tr};
 use phoenix_draft::SharedDraft;
-use std::{collections::VecDeque, time::Duration};
+use std::{
+    collections::VecDeque,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 use style::icon;
+
+static FIRST_RUN_VERGE_IMPORT_CHECKED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone)]
 pub(crate) struct Snapshot {
@@ -287,6 +294,18 @@ impl Workspace {
         };
         workspace.update_meter(cx);
         workspace.navigate(page, window, cx);
+        if !FIRST_RUN_VERGE_IMPORT_CHECKED.swap(true, Ordering::AcqRel) {
+            let task = tokio::spawn(async { cmd::check_clash_verge_import_prompt().await });
+            cx.spawn_in(window, async move |_, cx| {
+                let Ok(Ok(Some(summary))) = task.await else {
+                    return;
+                };
+                let _ = cx.update(|window, cx| {
+                    verge_import::open(summary, true, window, cx);
+                });
+            })
+            .detach();
+        }
         workspace
     }
 

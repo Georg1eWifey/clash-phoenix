@@ -363,6 +363,24 @@ impl Settings {
                 Some("settings.components.verge.advanced.tooltips.backupInfo"),
                 cx,
             ))
+            .when_some(self.verge_source.clone(), |card, summary| {
+                card.child(
+                    self.item(
+                        "settings.components.verge.advanced.fields.importFromClashVerge",
+                        "Import from Clash Verge",
+                        45.,
+                        cx,
+                    )
+                    .child(space())
+                    .child(arrow(false, cx))
+                    .focusable()
+                    .tab_stop(true)
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_verge_import(summary.clone(), window, cx);
+                    })),
+                )
+            })
             .child(self.link(
                 "settings.components.verge.advanced.fields.runtimeConfig",
                 "Runtime Config",

@@ -205,6 +205,7 @@
         },
         "fields": {
           "backupSetting": "Sicherungseinstellungen",
+          "importFromClashVerge": "Aus Clash Verge importieren",
           "runtimeConfig": "Aktuelle Konfiguration",
           "openConfDir": "Konfigurationsverzeichnis",
           "openCoreDir": "Kernverzeichnis",
@@ -362,6 +363,27 @@
         "autoEnterHint": "Nach dem Schließen des Fensters wird der Leichtgewichtige Modus automatisch nach {{n}} Minuten aktiviert."
       }
     },
+    "vergeImport": {
+      "title": "Aus Clash Verge importieren",
+      "description": "Eine vorhandene Clash Verge-Konfiguration wurde gefunden. Wählen Sie aus, was in Clash Phoenix kopiert werden soll. Ihre Clash Verge-Dateien bleiben unverändert.",
+      "foundSummary": "{{subscriptions}} Abonnements und {{local}} lokale Profile gefunden.",
+      "options": {
+        "profiles": "Abonnements und Profile",
+        "settings": "App-Einstellungen"
+      },
+      "note": "Systemproxy, TUN-Modus und automatischer Start bleiben nach dem Import deaktiviert, damit sich beide Apps nicht in die Quere kommen.",
+      "actions": {
+        "import": "Importieren",
+        "notNow": "Nicht jetzt"
+      },
+      "messages": {
+        "success": "Aus Clash Verge importiert. Systemproxy und TUN sind deaktiviert.",
+        "successWithSkipped": "Aus Clash Verge importiert ({{skipped}} übersprungen: Datei fehlt oder ist bereits vorhanden). Systemproxy und TUN sind deaktiviert.",
+        "profilesSuccess": "Aus Clash Verge importiert.",
+        "profilesSuccessWithSkipped": "Aus Clash Verge importiert ({{skipped}} übersprungen: Datei fehlt oder ist bereits vorhanden).",
+        "failed": "Import fehlgeschlagen: {{error}}"
+      }
+    },
     "backup": {
       "title": "Sicherungseinstellungen",
       "tabs": {
@@ -438,7 +460,10 @@
         "unchecked": "Nicht geprüft",
         "ready": "Verbunden",
         "failed": "Verbindung fehlgeschlagen",
-        "unsavedHint": "Speichern Sie die Änderungen vor dem Sichern oder Aktualisieren von WebDAV. Leeren Sie alle Felder und speichern Sie, um die Zugangsdaten zu entfernen."
+        "unsavedHint": "Speichern Sie die Änderungen vor dem Sichern oder Aktualisieren von WebDAV. Leeren Sie alle Felder und speichern Sie, um die Zugangsdaten zu entfernen.",
+        "acceptInvalidCerts": "Ungültige Zertifikate erlauben",
+        "acceptInvalidCertsHelper": "Nur für einen vertrauenswürdigen Server, z. B. einen Heimserver mit selbstsigniertem Zertifikat.",
+        "certificateRejected": "Das Zertifikat des Servers konnte nicht überprüft werden. Bei einem eigenen Server mit selbstsigniertem Zertifikat „Ungültige Zertifikate erlauben“ aktivieren und speichern."
       },
       "table": {
         "filename": "Dateiname",

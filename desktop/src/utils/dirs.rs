@@ -20,8 +20,11 @@ pub static BACKUP_DIR: &str = "clash-phoenix-backup-dev";
 pub static CLASH_CONFIG: &str = "config.yaml";
 pub static VERGE_CONFIG: &str = "verge.yaml";
 pub static PROFILE_YAML: &str = "profiles.yaml";
+pub static CLASH_VERGE_APP_ID: &str = "io.github.clash-verge-rev.clash-verge-rev";
 /// Marks that the one-shot raise of too-short auto-update intervals has already run.
 pub static UPDATE_INTERVAL_MIGRATED: &str = ".update-interval-migrated";
+/// Marks that the one-shot Clash Verge import prompt has already been handled.
+pub static CLASH_VERGE_IMPORT_MARKER: &str = ".clash-verge-import";
 
 /// Phoenix has its own data root. Profile and backup file formats stay compatible.
 pub fn app_home_dir() -> Result<PathBuf> {
@@ -151,6 +154,22 @@ pub fn profiles_path() -> Result<PathBuf> {
 
 pub fn update_interval_migrated_path() -> Result<PathBuf> {
     Ok(app_home_dir()?.join(UPDATE_INTERVAL_MIGRATED))
+}
+
+pub fn clash_verge_import_marker_path() -> Result<PathBuf> {
+    Ok(app_home_dir()?.join(CLASH_VERGE_IMPORT_MARKER))
+}
+
+/// Data folder of Clash Verge Rev. Under `ui-test` with `CVR_UI_TEST_HOME` set,
+/// only `CVR_UI_TEST_VERGE_HOME` is read so tests never reach the real user folder.
+pub fn clash_verge_home_dir() -> Option<PathBuf> {
+    #[cfg(feature = "ui-test")]
+    if std::env::var_os("CVR_UI_TEST_HOME").is_some() {
+        return std::env::var_os("CVR_UI_TEST_VERGE_HOME")
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from);
+    }
+    ::dirs::data_dir().map(|root| root.join(CLASH_VERGE_APP_ID))
 }
 
 /// Tokens of the service sessions whose core may still be running after this process is gone.

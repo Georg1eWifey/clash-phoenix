@@ -205,6 +205,7 @@
         },
         "fields": {
           "backupSetting": "إعداد النسخ الاحتياطي",
+          "importFromClashVerge": "الاستيراد من Clash Verge",
           "runtimeConfig": "تكوين وقت التشغيل",
           "openConfDir": "فتح مجلد التكوين",
           "openCoreDir": "فتح مجلد النواة",
@@ -362,6 +363,27 @@
         "autoEnterHint": "عند إغلاق النافذة، سيتم تنشيط الوضع الخفيف تلقائيًا بعد {{n}} دقيقة"
       }
     },
+    "vergeImport": {
+      "title": "الاستيراد من Clash Verge",
+      "description": "تم العثور على إعداد Clash Verge موجود. اختر ما تريد نسخه إلى Clash Phoenix. لن يتم تعديل ملفات Clash Verge الخاصة بك.",
+      "foundSummary": "تم العثور على {{subscriptions}} اشتراكات و {{local}} ملفات شخصية محلية.",
+      "options": {
+        "profiles": "الاشتراكات والملفات الشخصية",
+        "settings": "إعدادات التطبيق"
+      },
+      "note": "سيبقى وكيل النظام ووضع TUN والتشغيل التلقائي متوقفة بعد الاستيراد لتجنب تعارض التطبيقين.",
+      "actions": {
+        "import": "استيراد",
+        "notNow": "ليس الآن"
+      },
+      "messages": {
+        "success": "تم الاستيراد من Clash Verge. وكيل النظام ووضع TUN متوقفان.",
+        "successWithSkipped": "تم الاستيراد من Clash Verge (تم تخطي {{skipped}}: الملف مفقود أو موجود بالفعل). وكيل النظام ووضع TUN متوقفان.",
+        "profilesSuccess": "تم الاستيراد من Clash Verge.",
+        "profilesSuccessWithSkipped": "تم الاستيراد من Clash Verge (تم تخطي {{skipped}}: الملف مفقود أو موجود بالفعل).",
+        "failed": "فشل الاستيراد: {{error}}"
+      }
+    },
     "backup": {
       "title": "إعداد النسخ الاحتياطي",
       "tabs": {
@@ -438,7 +460,10 @@
         "unchecked": "لم يُفحص",
         "ready": "متصل",
         "failed": "فشل الاتصال",
-        "unsavedHint": "احفظ التغييرات قبل النسخ الاحتياطي أو تحديث WebDAV. امسح جميع الحقول واحفظ لإزالة بيانات الاعتماد."
+        "unsavedHint": "احفظ التغييرات قبل النسخ الاحتياطي أو تحديث WebDAV. امسح جميع الحقول واحفظ لإزالة بيانات الاعتماد.",
+        "acceptInvalidCerts": "السماح بالشهادات غير الصالحة",
+        "acceptInvalidCertsHelper": "فقط لخادم تثق به، مثل خادم منزلي بشهادة موقّعة ذاتيًا.",
+        "certificateRejected": "تعذّر التحقق من شهادة الخادم. إذا كان هذا خادمك الخاص بشهادة موقّعة ذاتيًا، ففعّل «السماح بالشهادات غير الصالحة» ثم احفظ."
       },
       "table": {
         "filename": "اسم الملف",

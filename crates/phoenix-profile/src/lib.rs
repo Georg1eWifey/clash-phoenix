@@ -1,11 +1,13 @@
 mod construction;
 mod error;
+mod import;
 pub mod selected_nodes;
 mod subscription_schedule;
 
 pub use construction::{CompanionKind, RemoteProfileRefresh};
-pub use error::{MissingProfileUrl, ProfileNotFound, ProfilePatchError, ProfileSourceChanged};
-pub use policy::RemoteUpdate;
+pub use error::{MissingProfileUrl, ProfileImportError, ProfileNotFound, ProfilePatchError, ProfileSourceChanged};
+pub use import::{ProfileFileCopy, ProfileImportPlan, SkippedProfileFile};
+pub use policy::{RemoteUpdate, is_valid_profile_filename};
 pub use subscription_schedule::SubscriptionSchedule;
 
 use serde::{Deserialize, Serialize};

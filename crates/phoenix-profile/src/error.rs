@@ -19,3 +19,9 @@ pub struct MissingProfileUrl;
 #[derive(Debug, thiserror::Error)]
 #[error("profile source changed during refresh")]
 pub struct ProfileSourceChanged;
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ProfileImportError {
+    #[error("profile \"{uid}\" has an invalid file name \"{file}\"")]
+    InvalidFile { uid: String, file: String },
+}

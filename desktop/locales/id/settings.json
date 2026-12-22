@@ -205,6 +205,7 @@
         },
         "fields": {
           "backupSetting": "Pengaturan Cadangan",
+          "importFromClashVerge": "Impor dari Clash Verge",
           "runtimeConfig": "Konfigurasi Runtime",
           "openConfDir": "Buka Direktori Konfigurasi",
           "openCoreDir": "Buka Direktori Core",
@@ -362,6 +363,27 @@
         "autoEnterHint": "Saat jendela ditutup, Mode Ringan akan diaktifkan secara otomatis setelah {{n}} menit"
       }
     },
+    "vergeImport": {
+      "title": "Impor dari Clash Verge",
+      "description": "Ditemukan pengaturan Clash Verge yang sudah ada. Pilih apa yang ingin disalin ke Clash Phoenix. File Clash Verge Anda tidak akan diubah.",
+      "foundSummary": "Ditemukan {{subscriptions}} langganan dan {{local}} profil lokal.",
+      "options": {
+        "profiles": "Langganan dan profil",
+        "settings": "Pengaturan aplikasi"
+      },
+      "note": "Proksi Sistem, Mode Tun, dan Mulai otomatis akan tetap nonaktif setelah impor agar kedua aplikasi tidak bentrok.",
+      "actions": {
+        "import": "Impor",
+        "notNow": "Nanti saja"
+      },
+      "messages": {
+        "success": "Diimpor dari Clash Verge. Proksi Sistem dan TUN nonaktif.",
+        "successWithSkipped": "Diimpor dari Clash Verge ({{skipped}} dilewati: file tidak ditemukan atau sudah ada). Proksi Sistem dan TUN nonaktif.",
+        "profilesSuccess": "Diimpor dari Clash Verge.",
+        "profilesSuccessWithSkipped": "Diimpor dari Clash Verge ({{skipped}} dilewati: file tidak ditemukan atau sudah ada).",
+        "failed": "Impor gagal: {{error}}"
+      }
+    },
     "backup": {
       "title": "Pengaturan Cadangan",
       "tabs": {
@@ -438,7 +460,10 @@
         "unchecked": "Belum diperiksa",
         "ready": "Terhubung",
         "failed": "Koneksi gagal",
-        "unsavedHint": "Simpan perubahan sebelum mencadangkan atau menyegarkan WebDAV. Kosongkan semua kolom lalu simpan untuk menghapus kredensial."
+        "unsavedHint": "Simpan perubahan sebelum mencadangkan atau menyegarkan WebDAV. Kosongkan semua kolom lalu simpan untuk menghapus kredensial.",
+        "acceptInvalidCerts": "Izinkan sertifikat tidak valid",
+        "acceptInvalidCertsHelper": "Hanya untuk server yang Anda percayai, misalnya server rumah dengan sertifikat yang ditandatangani sendiri.",
+        "certificateRejected": "Sertifikat server tidak dapat diverifikasi. Jika ini server Anda sendiri dengan sertifikat yang ditandatangani sendiri, aktifkan \"Izinkan sertifikat tidak valid\" lalu simpan."
       },
       "table": {
         "filename": "Nama Berkas",

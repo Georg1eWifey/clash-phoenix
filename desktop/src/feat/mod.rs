@@ -13,6 +13,7 @@ mod proxy_chain;
 pub(crate) mod proxy_view;
 mod subscription;
 mod tun;
+mod verge_import;
 mod window;
 
 // Re-export all functions from modules
@@ -28,4 +29,5 @@ pub use proxy::*;
 pub use proxy_chain::*;
 pub use subscription::update_profile;
 pub use tun::*;
+pub use verge_import::*;
 pub use window::*;

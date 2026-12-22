@@ -2,18 +2,22 @@ use crate::{IProfiles, MissingProfileUrl, PrfExtra, PrfItem, PrfOption, ProfileP
 use std::path::{Component, Path};
 use tristr::alias::String;
 
+/// Returns true only when `file` is a single plain filename without path separators or traversal.
+pub fn is_valid_profile_filename(file: &str) -> bool {
+    let mut components = Path::new(file).components();
+    !file.contains(['/', '\\'])
+        && matches!(
+            (components.next(), components.next()),
+            (Some(Component::Normal(_)), None)
+        )
+}
+
 impl IProfiles {
     pub fn patch_item(&mut self, uid: &str, patch: &PrfItem) -> Result<(), ProfilePatchError> {
-        if let Some(file) = patch.file.as_deref() {
-            let mut components = Path::new(file).components();
-            if file.contains(['/', '\\'])
-                || !matches!(
-                    (components.next(), components.next()),
-                    (Some(Component::Normal(_)), None)
-                )
-            {
-                return Err(ProfilePatchError::InvalidFile);
-            }
+        if let Some(file) = patch.file.as_deref()
+            && !is_valid_profile_filename(file)
+        {
+            return Err(ProfilePatchError::InvalidFile);
         }
         let item = self
             .get_item_mut(uid)
