@@ -378,7 +378,7 @@
       },
       "messages": {
         "success": "از Clash Verge درون‌ریزی شد. پراکسی سیستم و TUN خاموش هستند.",
-        "successWithSkipped": "از Clash Verge درون‌ریزی شد ({{skipped}} مورد به دلیل نبود فایل رد شد). پراکسی سیستم و TUN خاموش هستند.",
+        "successWithSkipped": "از Clash Verge درون‌ریزی شد ({{skipped}} مورد رد شد: فایل موجود نیست یا از قبل وجود دارد). پراکسی سیستم و TUN خاموش هستند.",
         "failed": "درون‌ریزی ناموفق بود: {{error}}"
       }
     },

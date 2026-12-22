@@ -1,6 +1,7 @@
 //! Search order, aliases and platform availability follow the settings catalog.
 //! English names stay searchable when the active locale changes.
 use super::{Backup, Core, Network, Panel, Preference, tr};
+use crate::cmd;
 
 #[derive(Clone, Copy)]
 struct Group {
@@ -75,14 +76,24 @@ fn fallback(key: &str) -> Option<String> {
 /// Also found by the name of any scheme it offers.
 const COLOR_SCHEME: &str = "settings.components.verge.basic.fields.themeMode";
 
+/// Its row only exists while there is Clash Verge data to import.
+const VERGE_IMPORT: &str = "settings.components.verge.advanced.fields.importFromClashVerge";
+
 pub(super) fn search(query: &str) -> Vec<Match> {
+    search_with(query, cmd::clash_verge_source_found())
+}
+
+fn search_with(query: &str, verge_source_found: bool) -> Vec<Match> {
     let query = query.to_lowercase();
     let words = query.split_whitespace().collect::<Vec<_>>();
     if words.is_empty() {
         return Vec::new();
     }
     let mut results = Vec::new();
-    for entry in ENTRIES {
+    for entry in ENTRIES
+        .iter()
+        .filter(|entry| verge_source_found || entry.key != VERGE_IMPORT)
+    {
         let title = tr(entry.key, entry.english);
         let names = format!("{title} {}", entry.english).to_lowercase();
         let Group { section, path, panel } = entry.group;
@@ -419,7 +430,7 @@ const ENTRIES: &[Entry] = &[
     HOTKEY.entry("settings.modals.hotkey.functions.reactivateProfiles", "Reactivate Profiles", "hotkey viewer"),
     HOTKEY.entry("settings.modals.hotkey.toggles.enableGlobal", "Enable Global Hotkey", "settings.modals.hotkey.toggles.enableGlobal"),
     ADVANCED.entry("settings.components.verge.advanced.fields.backupSetting", "Backup Setting", "backup setting"),
-    ADVANCED.entry("settings.components.verge.advanced.fields.importFromClashVerge", "Import from Clash Verge", "import clash verge rev migrate migration profiles settings 导入 迁移"),
+    ADVANCED.entry(VERGE_IMPORT, "Import from Clash Verge", "import clash verge rev migrate migration profiles settings 导入 迁移"),
     BACKUP.entry("settings.modals.backup.actions.backup", "Backup", "backup backup 备份"),
     BACKUP_HISTORY.entry("settings.modals.backup.actions.viewHistory", "View history", "view history backup 备份"),
     BACKUP.entry("settings.modals.backup.actions.importBackup", "Import Backup", "import backup backup 备份"),
@@ -485,10 +496,9 @@ mod tests {
         );
         // The window always uses the native titlebar, so there is no such row to open.
         assert!(search("prefer system titlebar").is_empty());
-        assert!(
-            search("import clash verge")
-                .iter()
-                .any(|result| result.key == "settings.components.verge.advanced.fields.importFromClashVerge")
-        );
+        for found in [true, false] {
+            let results = search_with("import clash verge", found);
+            assert_eq!(results.iter().any(|result| result.key == VERGE_IMPORT), found);
+        }
     }
 }

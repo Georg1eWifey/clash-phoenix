@@ -161,7 +161,7 @@ fn format_success_notice(report: &ClashVergeImportReport) -> String {
     } else {
         tr(
             "settings.modals.vergeImport.messages.successWithSkipped",
-            "Imported from Clash Verge ({{skipped}} skipped due to missing files). System proxy and TUN are off.",
+            "Imported from Clash Verge ({{skipped}} skipped: file missing or already present). System proxy and TUN are off.",
         )
         .replace("{{skipped}}", &skipped.to_string())
     }

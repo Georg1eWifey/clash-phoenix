@@ -378,7 +378,7 @@
       },
       "messages": {
         "success": "Clash Verge からインポートしました。システムプロキシと TUN はオフです。",
-        "successWithSkipped": "Clash Verge からインポートしました（ファイル不足により {{skipped}} 件をスキップ）。システムプロキシと TUN はオフです。",
+        "successWithSkipped": "Clash Verge からインポートしました（{{skipped}} 件をスキップ：ファイルがないか、すでに存在します）。システムプロキシと TUN はオフです。",
         "failed": "インポートに失敗しました: {{error}}"
       }
     },

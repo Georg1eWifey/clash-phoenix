@@ -294,9 +294,7 @@ impl Workspace {
         };
         workspace.update_meter(cx);
         workspace.navigate(page, window, cx);
-        if !FIRST_RUN_VERGE_IMPORT_CHECKED.swap(true, Ordering::AcqRel)
-            && !workspace.snapshot.profiles.has_user_profiles()
-        {
+        if !FIRST_RUN_VERGE_IMPORT_CHECKED.swap(true, Ordering::AcqRel) {
             let task = tokio::spawn(async { cmd::check_clash_verge_import_prompt().await });
             cx.spawn_in(window, async move |_, cx| {
                 let Ok(Ok(Some(summary))) = task.await else {

@@ -24,6 +24,7 @@ use std::{
     io::Write as _,
     mem::DropGuard,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
 };
 
 const PROTECTED_CLASH_KEYS: [&str; 4] = [
@@ -87,7 +88,20 @@ pub fn inspect_clash_verge_dir(source_dir: &Path) -> Option<ClashVergeSummary> {
     }
 }
 
+/// Result of the last detection, for callers that cannot wait for a new one.
+static SOURCE_FOUND: AtomicBool = AtomicBool::new(false);
+
+pub fn clash_verge_source_found() -> bool {
+    SOURCE_FOUND.load(Ordering::Relaxed)
+}
+
 pub async fn detect_clash_verge_source() -> Option<ClashVergeSummary> {
+    let found = find_clash_verge_source().await;
+    SOURCE_FOUND.store(found.is_some(), Ordering::Relaxed);
+    found
+}
+
+async fn find_clash_verge_source() -> Option<ClashVergeSummary> {
     let source = dirs::clash_verge_home_dir()?;
     if dirs::app_home_dir().ok().as_ref() == Some(&source) {
         return None;
@@ -99,13 +113,15 @@ pub async fn detect_clash_verge_source() -> Option<ClashVergeSummary> {
 }
 
 pub async fn check_first_run_verge_import() -> Result<Option<ClashVergeSummary>> {
+    // Runs even when there is nothing to offer, because the settings search uses the result.
+    let source = detect_clash_verge_source().await;
     if Config::profiles().await.latest_arc().has_user_profiles() {
         return Ok(None);
     }
     if tokio::fs::try_exists(dirs::clash_verge_import_marker_path()?).await? {
         return Ok(None);
     }
-    Ok(detect_clash_verge_source().await)
+    Ok(source)
 }
 
 pub async fn write_clash_verge_import_marker() -> Result<()> {
@@ -552,7 +568,9 @@ pub async fn import_from_clash_verge(options: ClashVergeImportOptions) -> Result
     let target_dir = dirs::app_home_dir()?;
 
     // Lock order: PROFILE_WRITE_LOCK first, then Config::lock_config_write().
+    // Both are held before the current settings are read, so that no other change is lost.
     let profile_write = PROFILE_WRITE_LOCK.lock().await;
+    let config_write = Config::lock_config_write().await;
 
     let (had_user_profiles, previous_core, previous_sysproxy, previous_auto_launch, mut prepared) = {
         let current_profiles = (*Config::profiles().await.latest_arc()).clone();
@@ -604,8 +622,6 @@ pub async fn import_from_clash_verge(options: ClashVergeImportOptions) -> Result
             .await
             .context("failed to create a local backup before importing from Clash Verge")?;
     }
-
-    let config_write = Config::lock_config_write().await;
 
     let prepared_verge = prepared.verge.take().map(Box::new);
     let report = prepared.report.clone();

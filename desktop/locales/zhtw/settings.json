@@ -378,7 +378,7 @@
       },
       "messages": {
         "success": "已從 Clash Verge 匯入。系統代理和 TUN 已關閉。",
-        "successWithSkipped": "已從 Clash Verge 匯入（因缺少檔案略過 {{skipped}} 項）。系統代理和 TUN 已關閉。",
+        "successWithSkipped": "已從 Clash Verge 匯入（略過 {{skipped}} 項：檔案缺失或已存在）。系統代理和 TUN 已關閉。",
         "failed": "匯入失敗：{{error}}"
       }
     },

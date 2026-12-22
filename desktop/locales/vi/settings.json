@@ -378,7 +378,7 @@
       },
       "messages": {
         "success": "Đã nhập từ Clash Verge. Proxy hệ thống và TUN đang tắt.",
-        "successWithSkipped": "Đã nhập từ Clash Verge (đã bỏ qua {{skipped}} mục do thiếu tệp). Proxy hệ thống và TUN đang tắt.",
+        "successWithSkipped": "Đã nhập từ Clash Verge (đã bỏ qua {{skipped}} mục: tệp bị thiếu hoặc đã tồn tại). Proxy hệ thống và TUN đang tắt.",
         "failed": "Nhập thất bại: {{error}}"
       }
     },

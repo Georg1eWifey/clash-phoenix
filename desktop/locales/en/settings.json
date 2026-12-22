@@ -378,7 +378,7 @@
       },
       "messages": {
         "success": "Imported from Clash Verge. System proxy and TUN are off.",
-        "successWithSkipped": "Imported from Clash Verge ({{skipped}} skipped due to missing files). System proxy and TUN are off.",
+        "successWithSkipped": "Imported from Clash Verge ({{skipped}} skipped: file missing or already present). System proxy and TUN are off.",
         "failed": "Import failed: {{error}}"
       }
     },

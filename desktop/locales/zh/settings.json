@@ -378,7 +378,7 @@
       },
       "messages": {
         "success": "已从 Clash Verge 导入。系统代理和虚拟网卡模式已关闭。",
-        "successWithSkipped": "已从 Clash Verge 导入（因缺少文件跳过 {{skipped}} 项）。系统代理和虚拟网卡模式已关闭。",
+        "successWithSkipped": "已从 Clash Verge 导入（跳过 {{skipped}} 项：文件缺失或已存在）。系统代理和虚拟网卡模式已关闭。",
         "failed": "导入失败：{{error}}"
       }
     },

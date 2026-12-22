@@ -378,7 +378,7 @@
       },
       "messages": {
         "success": "Importado desde Clash Verge. El proxy del sistema y TUN están desactivados.",
-        "successWithSkipped": "Importado desde Clash Verge ({{skipped}} omitidos por archivos faltantes). El proxy del sistema y TUN están desactivados.",
+        "successWithSkipped": "Importado desde Clash Verge ({{skipped}} omitidos: el archivo falta o ya existe). El proxy del sistema y TUN están desactivados.",
         "failed": "Error al importar: {{error}}"
       }
     },

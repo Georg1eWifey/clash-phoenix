@@ -5,6 +5,10 @@ pub async fn detect_clash_verge_source() -> Option<ClashVergeSummary> {
     feat::detect_clash_verge_source().await
 }
 
+pub fn clash_verge_source_found() -> bool {
+    feat::clash_verge_source_found()
+}
+
 pub async fn check_clash_verge_import_prompt() -> CmdResult<Option<ClashVergeSummary>> {
     feat::check_first_run_verge_import().await.stringify_err()
 }
