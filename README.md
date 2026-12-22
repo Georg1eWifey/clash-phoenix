@@ -2,8 +2,6 @@
 
 <h1 align="center">Clash Phoenix</h1>
 
-<p align="center">A native Rust and GPUI desktop client for Mihomo</p>
-
 <p align="center">
   <a href="docs/README_zh.md">简体中文</a> · <a href="docs/README_es.md">Español</a> ·
   <a href="docs/README_fa.md">فارسی</a> · <a href="docs/README_ja.md">日本語</a> ·
@@ -13,57 +11,39 @@
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/preview_light.png">
-  <img src="docs/preview_dark.png" alt="Clash Phoenix Home with profile and network controls, routing mode and live upload and download charts">
+  <img src="docs/preview_dark.png" alt="Clash Phoenix">
 </picture>
 
-Phoenix is an independent fork of [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev).
-The desktop interface is written in Rust. Its eight pages share a native window,
-a keyboard finder and a live view of the running Mihomo core.
+I forked [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) and replaced the Tauri/React UI with native Rust and GPUI. It still runs Mihomo underneath and keeps the same config and profile formats.
 
-## Get started
+Measured on one Windows 11 machine (RTX 4070 SUPER) against the original Tauri build: Home is usable in 220 ms vs 577 ms and uses around 81 MiB vs 263 MiB of memory. A 100k-rule list is visible in 345 ms vs 1,015 ms. That's just one machine; the method is in [scripts/perf/GUIDE.md](scripts/perf/GUIDE.md).
 
-1. Install a build from [this repository's releases](https://github.com/Georg1eWifey/clash-phoenix/releases)
-   or [build from source](#build-from-source). For an archive, extract the entire directory before launching.
-2. In **Profiles**, paste a subscription URL and choose **Import**, or use **New → Local** to open a YAML file.
-   Select the profile you want to use.
-3. Open **Proxies** to choose a node and check its latency. **Rule** mode follows your profile's routing rules.
-4. On **Home**, enable **System Proxy** for applications that honor the operating system's proxy settings.
-   **TUN** requires additional privileges and may require the service.
+## Install
 
-Phoenix has its own configuration directory. To migrate, keep a copy of your existing files and
-import the profiles you use. Exit any other proxy manager before enabling system-wide routing.
-Two clients can compete for the same ports, system proxy, DNS, TUN device or privileged service.
+Download a build from [Releases](https://github.com/Georg1eWifey/clash-phoenix/releases):
 
-## Find your way around
+- Windows: `setup.exe` (x64, arm64). Not code signed, so SmartScreen may warn.
+- macOS: `.dmg` (Intel, Apple Silicon). Not notarized, so Gatekeeper will complain on first launch.
+- Linux: `.deb` and `.rpm` (x64, arm64, armv7).
 
-- **Home** shows live traffic, core memory, connections and network status. Hover over the graph for
-  a timestamp and exact rates. Switch between one, five and ten minutes, or toggle smoothing.
-- **Proxies** groups nodes, remembers per-profile choices, and supports delay tests, sorting and chains.
-- **Profiles** manages subscriptions, YAML, JavaScript enhancements and profile-specific rules.
-- **Connections** lets you inspect and close sessions, arrange columns and create quick rules.
-- **Rules** searches the active rule set and lists providers. **Logs** can pause and filter live messages.
-- **Test** checks availability through the current route. **Settings** includes ports, DNS, the
-  controller, backups, hotkeys, startup and appearance.
+There's no auto-update; grab new versions from Releases manually. Linux was tested in a VM under Sway on native Wayland. Hyprland itself and macOS haven't been tested by hand.
 
-| Windows and Linux | macOS | Action |
+Close any other proxy manager before turning on system proxy or TUN, or they'll fight over ports, DNS, TUN, and the service. Phoenix uses its own config directory (`io.github.georg1ewifey.clash-phoenix`) and leaves your Verge config alone, so import your profiles if you're moving over.
+
+## Shortcuts
+
+| Windows / Linux | macOS | Action |
 | --- | --- | --- |
-| Ctrl+K | ⌘K | Find a page or setting |
-| Ctrl+F | ⌘F | Focus search where available |
-| Ctrl+1 through Ctrl+8 | ⌘1 through ⌘8 | Open a page in your sidebar order |
-| Ctrl+, | ⌘, | Open Settings |
-| Ctrl+B | ⌘B | Toggle the sidebar |
-| Ctrl+R | ⌘R | Refresh the current view |
-| Ctrl+W | ⌘W | Close the dashboard |
+| `Ctrl+K` | `⌘K` | Jump to a page or setting |
+| `Ctrl+F` | `⌘F` | Focus search on the current page |
+| `Ctrl+1` to `Ctrl+8` | `⌘1` to `⌘8` | Switch page by sidebar order |
+| `Ctrl+,` | `⌘,` | Open Settings |
+| `Ctrl+B` | `⌘B` | Toggle sidebar |
+| `Ctrl+W` | `⌘W` | Hide window to tray |
 
-Use **Settings → Theme Mode** to follow the system or choose Rosé Pine, Moon or Dawn.
-The Phoenix mark follows the palette and custom accents. Maple Mono NF is bundled.
-Search for **Graphics** to see the renderer and device. GPUI uses Direct3D 11 on Windows,
-wgpu with Vulkan and OpenGL support on Linux, and Metal on macOS.
+## Build
 
-## Build from source
-
-Install Rust with rustup and the [native platform prerequisites](CONTRIBUTING.md#development-setup).
-Cargo uses the version pinned in [rust-toolchain.toml](rust-toolchain.toml).
+Install Rust through rustup (pinned in [rust-toolchain.toml](rust-toolchain.toml)) and the native prerequisites listed in [CONTRIBUTING.md](CONTRIBUTING.md#development-setup).
 
 ```sh
 cargo xtask prepare --release
@@ -71,18 +51,12 @@ cargo build --locked --release -p clash-phoenix
 cargo xtask package
 ```
 
-The last command writes to `target/release/dist`. Use `cargo xtask package --installer` for
-platform installers. Preparation downloads the core, service helpers and geographic databases.
-Keep these files with the app. The desktop build uses Cargo throughout.
+`prepare` downloads Mihomo and the bundled runtime files (service helpers, geo databases); keep them next to the binary. `package` writes a portable archive (or `.app` bundle on macOS) to `target/release/dist`. Pass `--installer` if you want platform installers instead.
 
-## About this fork
+Pushing a version tag has GitHub Actions build and publish every target; see [Releasing](CONTRIBUTING.md#releasing).
 
-The upstream starting point was [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c).
-Phoenix retains the compatible configuration and profile formats, the separately distributed
-[Mihomo](https://github.com/MetaCubeX/mihomo) core and [service](https://github.com/clash-verge-rev/clash-verge-service-ipc).
-It uses [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component),
-[Rosé Pine](https://rosepinetheme.com/en/palette/), [Maple Mono](https://github.com/subframe7536/maple-font)
-and Material icons. See [licensing and credits](docs/NOTICE.md).
+## Credits
 
-[Privacy](PRIVACY.md) · [Performance measurements](scripts/perf/GUIDE.md) ·
-[Contributing](CONTRIBUTING.md) · [Changes](Changelog.md) · [GPL-3.0](LICENSE)
+Forked from [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) at [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). Uses [Mihomo](https://github.com/MetaCubeX/mihomo), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component), [Rosé Pine](https://rosepinetheme.com/en/palette/), and [Maple Mono](https://github.com/subframe7536/maple-font). Full licensing and attribution are in [docs/NOTICE.md](docs/NOTICE.md).
+
+[Privacy](PRIVACY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](Changelog.md) · [GPL-3.0](LICENSE)
