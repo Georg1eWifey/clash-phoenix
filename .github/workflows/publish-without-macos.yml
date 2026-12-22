@@ -90,7 +90,9 @@ jobs:
           sudo apt-get install -y minisign
           bash scripts/release/sign-updates.sh packages
           node scripts/release/native-feed.mjs build packages "${RELEASE_TAG#v}" --without-macos
+      # GitHub does not offer attestations to private personal repositories.
       - name: Attest packages
+        if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: packages/*
