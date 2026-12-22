@@ -1,7 +1,7 @@
 use super::{Connections, Field, button, tr};
 use crate::ui::state::Preference;
 use gpui::{
-    App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, SharedString,
+    App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px, svg,
 };
 use gpui_component::{
@@ -256,8 +256,22 @@ impl TableDelegate for Grid {
             .left(px(-8.))
             .right(px(-8.))
             .cursor_pointer()
+            .focusable()
+            .tab_stop(true)
+            .role(Role::Button)
+            .aria_label(match direction {
+                Some(true) => format!("{} ↓", field.label()),
+                Some(false) => format!("{} ↑", field.label()),
+                None => field.label(),
+            })
+            .focus_visible(|style| style.rounded(px(6.)).border_1().border_color(theme.ring))
             .child(crate::ui::motion::wash(theme.primary.opacity(0.14), 6.))
-            .on_click(cx.listener(move |state, _, _, cx| Self::sort(state, field, cx)));
+            .on_click(cx.listener(move |state, _, _, cx| {
+                // Dropping a dragged column back on itself also ends in a click.
+                if !cx.has_active_drag() {
+                    Self::sort(state, field, cx);
+                }
+            }));
         let content = crate::ui::kit::row()
             .relative()
             .size_full()

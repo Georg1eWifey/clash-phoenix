@@ -605,6 +605,7 @@ impl Workspace {
 
     pub(crate) fn pause(&mut self, cx: &mut Context<Self>) {
         self.paused = true;
+        self.autoscroll.stop();
         self.toast_timeout = None;
         self.stop_page(cx);
         self.update_meter(cx);
@@ -622,6 +623,9 @@ impl Workspace {
 
     pub(crate) fn focus_changed(&mut self, focused: bool, cx: &mut Context<Self>) {
         self.focused = focused;
+        if !focused && self.autoscroll.stop() {
+            cx.notify();
+        }
         self.update_meter(cx);
     }
 

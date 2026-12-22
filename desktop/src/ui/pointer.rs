@@ -56,7 +56,6 @@ struct Scroll {
     held: bool,
     /// Whether a frame is due. There is none while the pointer rests near the origin.
     running: bool,
-    active: bool,
     last: Instant,
 }
 
@@ -88,13 +87,12 @@ impl Autoscroll {
         self.0.take().is_some()
     }
 
-    fn start(&self, origin: Point<Pixels>, window: &Window) {
+    fn start(&self, origin: Point<Pixels>) {
         self.0.set(Some(Scroll {
             origin,
             pointer: origin,
             held: true,
             running: false,
-            active: window.is_window_active(),
             last: Instant::now(),
         }));
     }
@@ -136,11 +134,6 @@ impl Autoscroll {
                 self.0.set(Some(scroll));
                 return;
             }
-            if window.is_window_active() != scroll.active {
-                self.stop();
-                window.refresh();
-                return;
-            }
             let elapsed = scroll.last.elapsed().as_secs_f32().min(0.05);
             scroll.last = Instant::now();
             self.0.set(Some(scroll));
@@ -177,11 +170,16 @@ impl Autoscroll {
                     }
                 });
                 window.on_mouse_event({
-                    let scroll = scroll.clone();
-                    move |event: &MouseMoveEvent, phase, window, _| {
-                        if phase == DispatchPhase::Capture {
-                            scroll.track(event.position, window);
+                    let (scroll, view) = (scroll.clone(), view.clone());
+                    move |event: &MouseMoveEvent, phase, window, cx| {
+                        if phase != DispatchPhase::Capture {
+                            return;
                         }
+                        // A release outside the window is not reported after a press on the title bar.
+                        if event.pressed_button != Some(MouseButton::Middle) && scroll.release() {
+                            let _ = view.update(cx, |_, cx| cx.notify());
+                        }
+                        scroll.track(event.position, window);
                     }
                 });
                 window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
@@ -225,9 +223,11 @@ fn press(scroll: &Autoscroll, view: &WeakEntity<Workspace>, event: &MouseDownEve
         // This press only ends the scroll.
     } else {
         match event.button {
-            MouseButton::Middle if ENABLED && !cx.has_active_drag() => scroll.start(event.position, window),
+            MouseButton::Middle if ENABLED && !cx.has_active_drag() => scroll.start(event.position),
             MouseButton::Navigate(direction) if !window.has_active_dialog(cx) => {
                 let _ = view.update(cx, |workspace, cx| workspace.travel(direction, window, cx));
+                // An open menu closes on this press too.
+                return;
             }
             _ => return,
         }
@@ -267,7 +267,6 @@ mod tests {
             pointer: point(px(100. + x), px(100. + y)),
             held: true,
             running: false,
-            active: true,
             last: Instant::now(),
         };
         assert!(at(15., -15.).is_resting());
@@ -286,7 +285,6 @@ mod tests {
                 pointer: point(px(0.), px(pointer)),
                 held: true,
                 running: false,
-                active: true,
                 last: Instant::now(),
             }));
             state
