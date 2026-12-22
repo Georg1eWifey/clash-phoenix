@@ -170,7 +170,8 @@ jobs:
           curl --fail --location --silent --show-error --retry 5 --output nsis.zip \
             "https://downloads.sourceforge.net/project/nsis/NSIS%203/$NSIS_VERSION/nsis-$NSIS_VERSION.zip"
           echo "$NSIS_SHA256  nsis.zip" | sha256sum --check
-          unzip -oq nsis.zip
+          # Git Bash on the runner has no unzip; the tar in Windows reads zip files.
+          "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf nsis.zip
           echo "CVR_MAKENSIS=$(cygpath -w "$PWD/nsis-$NSIS_VERSION/makensis.exe")" >> "$GITHUB_ENV"
 
       - name: Stamp version
