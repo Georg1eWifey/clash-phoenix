@@ -84,9 +84,7 @@ impl Snapshot {
 
     #[cfg(target_os = "linux")]
     pub(crate) fn window_icon(&self) -> Option<std::sync::Arc<image::RgbaImage>> {
-        brand::raster(&self.verge, 128, None, false)
-            .ok()
-            .map(std::sync::Arc::new)
+        brand::raster(&self.verge, 128).ok().map(std::sync::Arc::new)
     }
 
     fn running(&self) -> bool {

@@ -235,7 +235,7 @@ impl TrayState {
         let mono = verge.tray_icon.as_deref().is_none_or(|kind| kind == "monochrome");
         #[cfg(not(target_os = "macos"))]
         let mono = false;
-        let image = brand::raster(verge, 64, badge, mono)?;
+        let image = brand::tray(verge, 64, badge, mono)?;
         let (width, height) = image.dimensions();
         Ok(DecodedIcon {
             rgba: image.into_raw(),

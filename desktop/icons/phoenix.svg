@@ -1,7 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="42 48 404 416">
   <title>Clash Phoenix</title>
-  <rect id="edge" fill="#403d52" x="8" y="8" width="496" height="496" rx="120"/>
-  <rect id="tile" fill="#1f1d2e" x="16" y="16" width="480" height="480" rx="112"/>
   <path id="wing" fill="#c4a7e7" d="M192 48C188 150 296 166 296 262C296 294 282 320 256 338C254 254 106 222 192 48Z"/>
   <path id="feather" fill="#eb6f92" d="M94 146C104 238 220 248 236 350C120 370 42 262 94 146Z"/>
   <path id="body" fill="#ebbcba" d="M446 242C444 196 412 168 372 168C338 168 312 154 294 122C286 164 306 194 342 206C324 224 318 246 316 274C312 338 262 374 196 374C136 374 92 406 80 464C116 424 158 416 206 422C308 434 380 376 386 288C388 244 418 220 446 242Z"/>

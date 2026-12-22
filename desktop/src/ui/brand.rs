@@ -20,13 +20,27 @@ pub(crate) fn system_appearance(appearance: WindowAppearance) {
     if SYSTEM_DARK.swap(dark, Ordering::Relaxed) != dark && crate::core::tray::has_main_tray() {
         crate::AsyncHandler::spawn(|| async {
             let settings = crate::config::Config::verge().await.data_arc();
-            if !matches!(settings.theme_mode.as_deref(), Some("dark" | "light" | "moon"))
-                && let Err(error) = crate::core::tray::Tray::global().update_icon(&settings).await
-            {
+            if let Err(error) = crate::core::tray::Tray::global().update_icon(&settings).await {
                 log::warn!("Could not refresh the tray theme: {error}");
             }
         });
     }
+}
+
+/// The mark has no background, so tray colors must suit the taskbar rather than
+/// the application theme.
+fn tray_background() -> Rgba {
+    #[cfg(windows)]
+    let dark = {
+        use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+        RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+            .and_then(|key| key.get_value::<u32, _>("SystemUsesLightTheme"))
+            .map_or(true, |light| light == 0)
+    };
+    #[cfg(not(windows))]
+    let dark = SYSTEM_DARK.load(Ordering::Relaxed);
+    rgb(if dark { 0x1c1c1c } else { 0xeeeeee })
 }
 
 #[derive(Clone, Copy)]
@@ -37,8 +51,6 @@ pub(crate) enum Badge {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Colors {
-    edge: u32,
-    tile: u32,
     wing: u32,
     body: u32,
     feather: u32,
@@ -57,11 +69,12 @@ fn contrast(a: Rgba, b: Rgba) -> f32 {
 }
 
 impl Colors {
-    fn new(scheme: Scheme) -> Self {
-        let p = scheme.palette;
-        let bg = rgb(p.surface);
+    fn new(scheme: Scheme, bg: Rgba) -> Self {
         let fg = bg.blend(scheme.foreground.to_rgb());
-        let ink = if contrast(fg, bg) >= 3. { fg } else { rgb(p.text) };
+        let ink = [fg, rgb(scheme.palette.text), rgb(0xffffff)]
+            .into_iter()
+            .find(|ink| contrast(*ink, bg) >= 3.)
+            .unwrap_or_else(|| rgb(0x000000));
         let legible = |fill: Hsla| {
             let requested = bg.blend(fill.to_rgb());
             for step in 0..=10 {
@@ -76,8 +89,6 @@ impl Colors {
             packed(ink)
         };
         Self {
-            edge: p.highlight_med,
-            tile: p.surface,
             wing: legible(scheme.primary),
             feather: legible(scheme.danger),
             body: legible(scheme.secondary),
@@ -88,56 +99,44 @@ impl Colors {
 
     fn svg(self, badge: Option<Badge>, mono: bool) -> String {
         use std::fmt::Write as _;
-        let mut svg = String::with_capacity(MARK.len() + 120);
+        let paint = |color: u32| if mono { 0 } else { color };
+        let badge = badge.map(|badge| match badge {
+            Badge::Proxy => (r#"<circle cx="376" cy="394" r="60""#, self.proxy),
+            Badge::Tun => (
+                r#"<path d="M376 318 438 344V380Q438 426 376 456 314 426 314 380V344Z""#,
+                self.tun,
+            ),
+        });
+        let mut svg = String::with_capacity(MARK.len() + 480);
         for line in MARK.lines() {
             let shape = line.trim_start();
-            if mono && shape.starts_with("<rect ") {
-                continue;
-            }
             if shape == "</svg>"
-                && let Some(badge) = badge
+                && let Some((outline, color)) = badge
             {
-                let color = match badge {
-                    Badge::Proxy => self.proxy,
-                    Badge::Tun => self.tun,
-                };
-                let (cx, cy, stroke, radius, fill) = if mono {
-                    (418, 410, 0, 60, 0)
-                } else {
-                    (408, 408, 24, 68, color)
-                };
-                let mark = match badge {
-                    Badge::Proxy => format!(r#"<circle cx="{cx}" cy="{cy}" r="{radius}""#),
-                    Badge::Tun => r#"<path d="M408 335 475 363V401Q475 451 408 484 341 451 341 401V363Z""#.to_owned(),
-                };
-                let _ = writeln!(
-                    svg,
-                    r##"{mark} fill="#{fill:06x}" stroke="#{:06x}" stroke-width="{stroke}"/>"##,
-                    self.tile
-                );
+                let _ = writeln!(svg, r##"</g>{outline} fill="#{:06x}"/>"##, paint(color));
             }
-            let color = [
-                ("edge", self.edge),
-                ("tile", self.tile),
-                ("wing", self.wing),
-                ("body", self.body),
-                ("feather", self.feather),
-            ]
-            .into_iter()
-            .find_map(|(id, color)| {
-                line.split_once("id=\"")
-                    .and_then(|(_, tail)| (tail.split('"').next() == Some(id)).then_some(color))
-            });
+            let color = [("wing", self.wing), ("body", self.body), ("feather", self.feather)]
+                .into_iter()
+                .find_map(|(id, color)| {
+                    line.split_once("id=\"")
+                        .and_then(|(_, tail)| (tail.split('"').next() == Some(id)).then_some(color))
+                });
             if let Some(color) = color
                 && let Some((start, end)) = line.split_once("fill=\"#")
                 && let Some((_, end)) = end.split_once('"')
             {
-                let color = if mono { 0 } else { color };
-                let _ = writeln!(svg, "{start}fill=\"#{color:06x}\"{end}");
-            } else if mono && shape.starts_with("<svg ") {
-                let _ = writeln!(svg, "{}", line.replace("0 0 512 512", "50 42 428 428"));
+                let _ = writeln!(svg, "{start}fill=\"#{:06x}\"{end}", paint(color));
             } else {
                 let _ = writeln!(svg, "{line}");
+            }
+            // Cut a gap around the badge so it stays distinct on any background.
+            if shape.starts_with("<svg ")
+                && let Some((outline, _)) = badge
+            {
+                let _ = writeln!(
+                    svg,
+                    r##"<mask id="gap" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512"><path fill="#fff" d="M0 0H512V512H0Z"/>{outline} fill="#000" stroke="#000" stroke-width="40"/></mask><g mask="url(#gap)">"##
+                );
             }
         }
         svg
@@ -164,13 +163,23 @@ impl Colors {
     }
 }
 
-pub(crate) fn raster(config: &IVerge, size: u32, badge: Option<Badge>, mono: bool) -> Result<RgbaImage> {
+fn scheme(config: &IVerge) -> Scheme {
     let mode = if SYSTEM_DARK.load(Ordering::Relaxed) {
         ThemeMode::Dark
     } else {
         ThemeMode::Light
     };
-    Colors::new(Scheme::resolve(config, mode)).render(size, badge, mono)
+    Scheme::resolve(config, mode)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn raster(config: &IVerge, size: u32) -> Result<RgbaImage> {
+    let scheme = scheme(config);
+    Colors::new(scheme, rgb(scheme.palette.surface)).render(size, None, false)
+}
+
+pub(crate) fn tray(config: &IVerge, size: u32, badge: Option<Badge>, mono: bool) -> Result<RgbaImage> {
+    Colors::new(scheme(config), tray_background()).render(size, badge, mono)
 }
 
 struct Brand {
@@ -180,7 +189,7 @@ struct Brand {
 impl Global for Brand {}
 
 pub(super) fn install(scheme: Scheme, cx: &mut App) {
-    let colors = Colors::new(scheme);
+    let colors = Colors::new(scheme, rgb(scheme.palette.surface));
     if cx.try_global::<Brand>().is_some_and(|brand| brand.colors == colors) {
         return;
     }
@@ -300,22 +309,32 @@ mod tests {
                 theme_mode: Some(mode.into()),
                 ..Default::default()
             };
-            let colors = Colors::new(Scheme::resolve(&config, ThemeMode::Dark));
-            for fill in [colors.wing, colors.body, colors.feather] {
-                assert!(contrast(rgb(fill), rgb(colors.tile)) > 2.98);
+            let scheme = Scheme::resolve(&config, ThemeMode::Dark);
+            for bg in [scheme.palette.surface, 0x1c1c1c, 0xeeeeee].map(rgb) {
+                let colors = Colors::new(scheme, bg);
+                for fill in [colors.wing, colors.body, colors.feather, colors.proxy, colors.tun] {
+                    assert!(contrast(rgb(fill), bg) > 2.98);
+                }
             }
+            let colors = Colors::new(scheme, rgb(scheme.palette.surface));
             let logo = colors.render(64, None, false)?;
-            assert_eq!(logo.get_pixel(0, 0).0[3], 0);
-            for color in [colors.tile, colors.wing, colors.body, colors.feather] {
-                assert!(
-                    logo.pixels()
-                        .any(|p| u32::from_be_bytes(p.0) >> 8 == color && p.0[3] == 255)
-                );
+            for (x, y) in [(0, 0), (63, 0), (0, 63), (63, 63)] {
+                assert_eq!(logo.get_pixel(x, y).0[3], 0);
             }
-            let proxy = colors.render(64, Some(Badge::Proxy), false)?;
-            let tun = colors.render(64, Some(Badge::Tun), false)?;
-            assert_ne!(logo, proxy);
-            assert_ne!(proxy, tun);
+            let has = |image: &RgbaImage, color: u32| {
+                image
+                    .pixels()
+                    .any(|p| u32::from_be_bytes(p.0) >> 8 == color && p.0[3] == 255)
+            };
+            for color in [colors.wing, colors.body, colors.feather] {
+                assert!(has(&logo, color));
+            }
+            for (badge, color) in [(Badge::Proxy, colors.proxy), (Badge::Tun, colors.tun)] {
+                let image = colors.render(64, Some(badge), false)?;
+                assert!(has(&image, color));
+                // A badge touching the edge would be clipped by the view box.
+                assert!((40..64).all(|i| image.get_pixel(i, 63).0[3] == 0 && image.get_pixel(63, i).0[3] == 0));
+            }
             let mask = colors.render(32, None, true)?;
             assert!(mask.pixels().all(|p| p.0[..3] == [0; 3]));
             assert!(mask.pixels().any(|p| p.0[3] > 0));
