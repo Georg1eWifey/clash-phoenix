@@ -133,11 +133,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - *checkout
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-          targets: x86_64-apple-darwin
+      - *rust
       - *cache
+      - name: Add the macOS target to the pinned toolchain
+        run: rustup target add x86_64-apple-darwin
       - name: Stand in for the Apple build tools
         run: bash scripts/ci/macos-lint-env.sh
       - name: Run Clippy
