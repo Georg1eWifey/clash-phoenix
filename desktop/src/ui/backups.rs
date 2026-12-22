@@ -617,6 +617,11 @@ impl Backups {
         }
         let draft = self.read_webdav_draft(cx);
         let validated = match validate_webdav_credentials(&draft.url, &draft.username, &draft.password) {
+            // The switch alone has no server to apply to.
+            Ok(WebDavValidation::Clear) if draft.accept_invalid_certs && !self.saved_webdav.is_configured() => {
+                self.focus_webdav_error(WebDavFieldError::UrlRequired, window, cx);
+                return;
+            }
             Ok(valid) => valid,
             Err(err) => {
                 self.focus_webdav_error(err, window, cx);
@@ -951,7 +956,7 @@ impl Backups {
                         this.on_confirm_success(confirm_for_done, &expected_sig, cx);
                     }
                     Err(err) => {
-                        kit::error(err);
+                        kit::error(describe_webdav_failure(&err));
                     }
                 }
             },

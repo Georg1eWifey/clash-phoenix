@@ -1,4 +1,4 @@
-use super::{CmdResult, CommandFailure, coded_error};
+use super::{CmdResult, CommandFailure, coded_error, proxy_aware_error};
 use crate::{cmd::StringifyErr as _, config::IVerge, core, feat};
 use tristr::alias::String;
 
@@ -7,7 +7,7 @@ fn webdav_error(error: &anyhow::Error) -> CommandFailure {
     if error.is::<core::backup::UntrustedCertificate>() {
         coded_error("WEBDAV_CERTIFICATE_UNTRUSTED", error)
     } else {
-        CommandFailure::plain(error)
+        proxy_aware_error(error)
     }
 }
 
@@ -53,5 +53,5 @@ pub async fn restore_webdav_backup(filename: std::string::String) -> CmdResult<(
     let filename: String = filename.into();
     feat::restore_webdav_backup(filename)
         .await
-        .map_err(|error| super::proxy_aware_error(&error))
+        .map_err(|error| webdav_error(&error))
 }

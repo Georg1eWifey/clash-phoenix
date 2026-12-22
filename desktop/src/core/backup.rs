@@ -1,8 +1,8 @@
 use crate::constants::files::DNS_CONFIG;
 use crate::{config::Config, process::AsyncHandler, utils::dirs};
 use anyhow::Error;
-use arc_swap::{ArcSwap, ArcSwapOption};
 use backon::{ConstantBuilder, Retryable as _};
+use parking_lot::Mutex;
 use phoenix_backup_archive::BackupWriter;
 use phoenix_logging::{Type, logging};
 use reqwest_dav::list_cmd::{ListEntity, ListFile, ListMultiStatus};
@@ -13,7 +13,7 @@ use std::{
     fmt,
     io::Write as _,
     path::PathBuf,
-    sync::{Arc, OnceLock},
+    sync::LazyLock,
     time::Duration,
 };
 use tokio::{fs, time::timeout};
@@ -47,7 +47,6 @@ impl fmt::Display for UntrustedCertificate {
 
 impl StdError for UntrustedCertificate {}
 
-#[derive(Clone)]
 struct WebDavConfig {
     url: String,
     username: String,
@@ -74,55 +73,72 @@ impl Operation {
     }
 }
 
+/// Clients built from the current settings.
+#[derive(Default)]
+struct ClientCache {
+    /// Advances with every reset, so that a request started before one cannot store its client.
+    generation: u64,
+    clients: HashMap<Operation, reqwest_dav::Client>,
+}
+
+#[derive(Default)]
 pub struct WebDavClient {
-    config: ArcSwapOption<WebDavConfig>,
-    clients: ArcSwap<HashMap<Operation, reqwest_dav::Client>>,
+    cache: Mutex<ClientCache>,
 }
 
 impl WebDavClient {
     pub fn global() -> &'static Self {
-        static WEBDAV_CLIENT: OnceLock<WebDavClient> = OnceLock::new();
-        WEBDAV_CLIENT.get_or_init(|| Self {
-            config: ArcSwapOption::new(None),
-            clients: ArcSwap::new(Arc::new(HashMap::new())),
-        })
+        static WEBDAV_CLIENT: LazyLock<WebDavClient> = LazyLock::new(WebDavClient::default);
+        &WEBDAV_CLIENT
+    }
+
+    fn cached(&self, op: Operation) -> (u64, Option<reqwest_dav::Client>) {
+        let cache = self.cache.lock();
+        (cache.generation, cache.clients.get(&op).cloned())
+    }
+
+    fn remember(&self, generation: u64, op: Operation, client: reqwest_dav::Client) {
+        let mut cache = self.cache.lock();
+        if cache.generation == generation {
+            cache.clients.insert(op, client);
+        }
+    }
+
+    /// Names a rejected certificate, whichever request ran into it.
+    fn failure(&self, error: reqwest_dav::Error) -> Error {
+        if !matches!(&error, reqwest_dav::Error::Reqwest(error) if is_certificate_rejection(error)) {
+            return error.into();
+        }
+        logging!(warn, Type::Backup, "Rejected the WebDAV server certificate: {error}");
+        self.reset();
+        UntrustedCertificate.into()
     }
 
     async fn get_client(&self, op: Operation) -> Result<reqwest_dav::Client, Error> {
-        {
-            let clients_map = self.clients.load();
-            if let Some(client) = clients_map.get(&op) {
-                return Ok(client.clone());
-            }
+        // Read before the settings: a later change must not find this client cached.
+        let (generation, cached) = self.cached(op);
+        if let Some(client) = cached {
+            return Ok(client);
         }
 
         let config = {
-            let existing_config = self.config.load();
+            let verge = Config::verge().await.data_arc();
+            if verge.webdav_url.is_none() || verge.webdav_username.is_none() || verge.webdav_password.is_none() {
+                let msg: String =
+                    "Unable to create web dav client, please make sure the webdav config is correct".into();
+                return Err(anyhow::Error::msg(msg));
+            }
 
-            if let Some(cfg_arc) = existing_config.clone() {
-                (*cfg_arc).clone()
-            } else {
-                let verge = Config::verge().await.data_arc();
-                if verge.webdav_url.is_none() || verge.webdav_username.is_none() || verge.webdav_password.is_none() {
-                    let msg: String =
-                        "Unable to create web dav client, please make sure the webdav config is correct".into();
-                    return Err(anyhow::Error::msg(msg));
-                }
-
-                let config = WebDavConfig {
-                    url: verge
-                        .webdav_url
-                        .clone()
-                        .unwrap_or_default()
-                        .trim_end_matches('/')
-                        .into(),
-                    username: verge.webdav_username.clone().unwrap_or_default(),
-                    password: verge.webdav_password.clone().unwrap_or_default(),
-                    accept_invalid_certs: verge.webdav_accept_invalid_certs.unwrap_or_default(),
-                };
-
-                self.config.store(Some(Arc::new(config.clone())));
-                config
+            WebDavConfig {
+                url: verge
+                    .webdav_url
+                    .clone()
+                    .unwrap_or_default()
+                    .trim_end_matches('/')
+                    .into(),
+                username: verge.webdav_username.clone().unwrap_or_default(),
+                password: verge.webdav_password.clone().unwrap_or_default(),
+                accept_invalid_certs: verge.webdav_accept_invalid_certs.unwrap_or_default(),
             }
         };
 
@@ -134,12 +150,6 @@ impl WebDavClient {
 
         // 直接使用 MKCOL；部分服务器的 depth-0 PROPFIND 会误报解码错误。
         if let Err(e) = client.mkcol(dirs::BACKUP_DIR).await {
-            if matches!(&e, reqwest_dav::Error::Reqwest(error) if is_certificate_rejection(error)) {
-                logging!(warn, Type::Backup, "Rejected the WebDAV server certificate: {}", e);
-                self.reset();
-                return Err(UntrustedCertificate.into());
-            }
-
             let (status_code, message) = match &e {
                 reqwest_dav::Error::Decode(reqwest_dav::DecodeError::Server(server_err)) => {
                     (Some(server_err.response_code), Some(server_err.message.as_str()))
@@ -176,26 +186,26 @@ impl WebDavClient {
             } else {
                 logging!(warn, Type::Backup, "Failed to create backup directory: {}", e);
                 self.reset();
-                return Err(anyhow::Error::msg(format!("Failed to create backup directory: {}", e)));
+                let failure = self.failure(e);
+                if failure.is::<UntrustedCertificate>() {
+                    return Err(failure);
+                }
+                return Err(anyhow::Error::msg(format!(
+                    "Failed to create backup directory: {failure}"
+                )));
             }
         } else {
             logging!(info, Type::Backup, "Successfully created backup directory");
         }
 
-        {
-            self.clients.rcu(|clients_map| {
-                let mut new_map = (**clients_map).clone();
-                new_map.insert(op, client.clone());
-                Arc::new(new_map)
-            });
-        }
-
+        self.remember(generation, op, client.clone());
         Ok(client)
     }
 
     pub fn reset(&self) {
-        self.config.store(None);
-        self.clients.store(Arc::new(HashMap::new()));
+        let mut cache = self.cache.lock();
+        cache.generation += 1;
+        cache.clients.clear();
     }
 
     pub async fn upload(&self, file_path: PathBuf, file_name: String) -> Result<(), Error> {
@@ -213,10 +223,12 @@ impl WebDavClient {
                 Duration::from_secs(TIMEOUT_UPLOAD),
                 client.put(&webdav_path, file_content.clone()),
             )
-            .await??;
+            .await?
+            .map_err(|error| self.failure(error))?;
             Ok::<(), Error>(())
         })
         .retry(backoff)
+        .when(|error| !error.is::<UntrustedCertificate>())
         .notify(|err, dur| {
             logging!(warn, Type::Backup, "Upload failed: {err}, retrying in {dur:?}");
         })
@@ -228,7 +240,7 @@ impl WebDavClient {
         let path = format!("{}/{}", dirs::BACKUP_DIR, filename);
 
         let fut = async {
-            let response = client.get(path.as_str()).await?;
+            let response = client.get(path.as_str()).await.map_err(|error| self.failure(error))?;
             let content = response.bytes().await?;
             fs::write(&storage_path, &content).await?;
             Ok::<(), Error>(())
@@ -265,7 +277,9 @@ impl WebDavClient {
             Ok::<Vec<ListFile>, reqwest_dav::Error>(final_files)
         };
 
-        Ok(timeout(Duration::from_secs(TIMEOUT_LIST), fut).await??)
+        timeout(Duration::from_secs(TIMEOUT_LIST), fut)
+            .await?
+            .map_err(|error| self.failure(error))
     }
 
     pub async fn delete(&self, file_name: String) -> Result<(), Error> {
@@ -273,8 +287,9 @@ impl WebDavClient {
         let path = format!("{}/{}", dirs::BACKUP_DIR, file_name);
 
         let fut = client.delete(&path);
-        timeout(Duration::from_secs(TIMEOUT_DELETE), fut).await??;
-        Ok(())
+        timeout(Duration::from_secs(TIMEOUT_DELETE), fut)
+            .await?
+            .map_err(|error| self.failure(error))
     }
 }
 
@@ -373,6 +388,7 @@ pub async fn create_backup() -> Result<(String, PathBuf), Error> {
 mod tests {
     use super::*;
     use rustls::pki_types::PrivatePkcs8KeyDer;
+    use std::sync::Arc;
     use tokio::{
         io::{AsyncReadExt as _, AsyncWriteExt as _},
         net::TcpListener,
@@ -414,6 +430,24 @@ mod tests {
 
         let accepted = http_client(Operation::List, true)?.get(&url).send().await?;
         assert!(accepted.status().is_success());
+        Ok(())
+    }
+
+    #[test]
+    fn a_request_older_than_a_settings_change_leaves_no_client_behind() -> Result<(), Error> {
+        let webdav = WebDavClient::default();
+        let trusting = reqwest_dav::ClientBuilder::new()
+            .set_host("https://127.0.0.1".to_owned())
+            .build()?;
+
+        let (started, _) = webdav.cached(Operation::List);
+        webdav.reset();
+        webdav.remember(started, Operation::List, trusting.clone());
+        let (current, cached) = webdav.cached(Operation::List);
+        assert!(cached.is_none());
+
+        webdav.remember(current, Operation::List, trusting);
+        assert!(webdav.cached(Operation::List).1.is_some());
         Ok(())
     }
 
