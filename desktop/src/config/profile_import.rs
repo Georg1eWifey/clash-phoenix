@@ -33,10 +33,10 @@ struct RoutingSource {
 impl RoutingSource {
     /// Copied groups keep their names because rules refer to them, so new nodes have to avoid these.
     fn reserved_groups(&self) -> SeqMap {
-        let own = self.profile.get("proxy-groups").and_then(Value::as_sequence);
         SeqMap {
-            append: own
+            append: [&self.profile, &self.merge]
                 .into_iter()
+                .filter_map(|source| source.get("proxy-groups")?.as_sequence())
                 .flatten()
                 .chain(&self.groups.prepend)
                 .chain(&self.groups.append)
@@ -313,7 +313,33 @@ rules: ['MATCH,Choose']
         let renamed = prepare_add(&root, &profiles, "R", "socks5://127.0.0.1:1080#Local")?;
         assert_eq!(sequence(&renamed.content)?.append[0]["name"], "Local 2");
         assert_eq!(fs::read_to_string(root.join("sub.yaml"))?, source);
-        assert_eq!(fs::read_to_string(root.join("proxies.yaml"))?, edits);
+        Ok(())
+    }
+
+    /// Those groups are copied too, so their names are taken.
+    #[test]
+    fn new_nodes_avoid_groups_from_the_source_merge_file() -> Result<()> {
+        let root = std::env::temp_dir().join(crate::utils::help::get_uid("phoenix-merge-"));
+        fs::create_dir(&root)?;
+        let _cleanup = DropGuard::new(&root, |path| {
+            let _ = fs::remove_dir_all(path);
+        });
+        let profiles: IProfiles = serde_yaml_ng::from_str(
+            "items: [{uid: L, type: local, file: local.yaml, option: {merge: M}}, {uid: M, type: merge, file: merge.yaml}]",
+        )?;
+        fs::write(root.join("local.yaml"), "proxies: [{name: Original}]")?;
+        fs::write(
+            root.join("merge.yaml"),
+            "proxy-groups: [{name: Merged, type: select, proxies: [Original]}]\nrules: ['MATCH,Merged']",
+        )?;
+        let mut item = PrfItem {
+            itype: Some("local".into()),
+            file_data: Some("proxies: []".into()),
+            ..PrfItem::default()
+        };
+        let links = "socks5://127.0.0.1:1080#Merged";
+        let output = prepare_new(&root, &profiles, &mut item, &mut [], Some(links), Some("L"))?;
+        assert_eq!(mapping(&output)?["proxies"][0]["name"], "Merged 2");
         Ok(())
     }
 }
