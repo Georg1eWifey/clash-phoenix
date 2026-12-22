@@ -119,6 +119,11 @@ The [Release Build](.github/workflows/release.yml) workflow packages Windows,
 macOS and Linux, then publishes the release once every target has succeeded.
 Until then it stays a draft. Tags such as `v2.6.2-rc` publish a pre-release.
 
+GitHub sometimes has no macOS runner free. To release Windows and Linux first,
+run **Publish Without macOS** from the Actions tab with the tag. Then re-run the
+failed jobs of the Release Build run within three days, while its packages are
+kept. That adds the macOS packages and completes the update feed.
+
 Stable releases also sign each package and update the feed that installed apps
 poll. This uses the `UPDATER_PRIVATE_KEY` secret and the `CVR_UPDATE_PUBKEY` and
 `CVR_UPDATE_ENDPOINT` variables. Keep a backup of the private key: installed apps

@@ -1,0 +1,107 @@
+name: Publish Without macOS
+
+# For a release that only waits for a free macOS runner. Publishes the Windows
+# and Linux packages its Release Build run has already built. Re-running the
+# failed jobs of that run later adds the macOS packages to the same release.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable release tag, such as v2.6.2
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish Windows and Linux Packages
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      attestations: write
+      contents: write
+      id-token: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26.15.1'
+      - name: Find the release build and its draft
+        id: source
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo '::error::Expected a stable release tag.'
+            exit 1
+          fi
+          if [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" != true ]]; then
+            echo "::error::$RELEASE_TAG has no draft release."
+            exit 1
+          fi
+          sha="$(gh api "repos/$GH_REPO/commits/refs/tags/$RELEASE_TAG" --jq .sha)"
+          run="$(gh api "repos/$GH_REPO/actions/workflows/release.yml/runs?event=push&branch=$RELEASE_TAG&head_sha=$sha" \
+            --jq '.workflow_runs[0].id // empty')"
+          if [[ -z "$run" ]]; then
+            echo "::error::No Release Build run found for $RELEASE_TAG."
+            exit 1
+          fi
+          # The notes describe the tagged source, which main may have moved past.
+          gh api -H 'Accept: application/vnd.github.raw' \
+            "repos/$GH_REPO/contents/Changelog.md?ref=$sha" > Changelog.md
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ steps.source.outputs.run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          pattern: native-*-{windows-msvc,linux-gnu,linux-gnueabihf}
+          path: packages
+          merge-multiple: true
+      # Building the feed fails when any Windows or Linux package is missing.
+      - name: Sign update packages and build the feed
+        env:
+          CVR_UPDATE_PUBKEY: ${{ vars.CVR_UPDATE_PUBKEY }}
+          UPDATER_PRIVATE_KEY: ${{ secrets.UPDATER_PRIVATE_KEY }}
+          UPDATER_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_PRIVATE_KEY_PASSWORD }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
+          bash scripts/release/sign-updates.sh packages
+          node scripts/release/native-feed.mjs build packages "${RELEASE_TAG#v}" --without-macos
+      - name: Attest packages
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: packages/*
+      - name: Upload release assets
+        run: gh release upload "$RELEASE_TAG" packages/* --clobber
+      - name: Group changelog platforms
+        run: bash scripts/release/group-platforms.sh
+      - name: Fetch UPDATE logs
+        run: bash scripts/release/extract-update-logs.sh
+      - name: Publish release
+        run: |
+          VERSION="${RELEASE_TAG#v}" MACOS=false \
+          DOWNLOAD_URL="https://github.com/$GH_REPO/releases/download/$RELEASE_TAG" \
+            bash scripts/release/render-release-notes.sh > release.txt
+          gh release edit "$RELEASE_TAG" --verify-tag --draft=false --latest \
+            --title "Clash Phoenix $RELEASE_TAG" --notes-file release.txt
+
+  promote:
+    name: Promote Update Feed
+    needs: publish
+    permissions:
+      contents: write
+    uses: ./.github/workflows/updater.yml
+    with:
+      tag: ${{ inputs.tag }}

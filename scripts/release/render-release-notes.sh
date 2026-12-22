@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # Render the release body from UPDATE_LOGS and the native package names.
 #
-# usage: VERSION=... DOWNLOAD_URL=... render-release-notes.sh > release.txt
+# usage: VERSION=... DOWNLOAD_URL=... [MACOS=false] render-release-notes.sh > release.txt
+#
+# MACOS=false announces the macOS packages for later instead of linking to them.
 set -euo pipefail
 
 : "${VERSION:?}" "${DOWNLOAD_URL:?}"
 package="$DOWNLOAD_URL/Clash.Phoenix"
+macos="Not notarized. If macOS blocks the first launch, allow it in System Settings → Privacy & Security.
+- [Apple Silicon](${package}_${VERSION}_aarch64.dmg) | [Intel](${package}_${VERSION}_x64.dmg)"
+if [[ "${MACOS:-true}" == false ]]; then
+  macos="The macOS packages are still being built and will be added to this release later."
+fi
 
 cat <<NOTES
 ${UPDATE_LOGS:-More new features are now supported. Check for detailed changelog soon.}
@@ -16,8 +23,7 @@ ${UPDATE_LOGS:-More new features are now supported. Check for detailed changelog
 - [x64](${package}_${VERSION}_x64-setup.exe) | [ARM64](${package}_${VERSION}_arm64-setup.exe)
 
 ### macOS
-Not notarized. If macOS blocks the first launch, allow it in System Settings → Privacy & Security.
-- [Apple Silicon](${package}_${VERSION}_aarch64.dmg) | [Intel](${package}_${VERSION}_x64.dmg)
+$macos
 
 ### Linux
 The ARMv7 packages only run on Wayland.
