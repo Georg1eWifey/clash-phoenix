@@ -2,12 +2,12 @@ use super::{Connections, Field, button, tr};
 use crate::ui::state::Preference;
 use gpui::{
     App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px, svg,
 };
 use gpui_component::{
     ActiveTheme as _, Disableable as _,
     button::ButtonVariants as _,
-    table::{Column, ColumnSort, TableDelegate, TableEvent, TableState},
+    table::{Column, TableDelegate, TableEvent, TableState},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -50,6 +50,16 @@ impl Layout {
 
     fn visible(&self) -> impl Iterator<Item = Field> + '_ {
         self.order.iter().copied().filter(|field| !self.hidden.contains(field))
+    }
+
+    /// A click goes to the useful direction first, then the opposite one, then the default order.
+    /// Traffic starts with the largest value and text with A.
+    fn cycle(&mut self, field: Field) {
+        let first = field.traffic();
+        self.sort = match self.sort {
+            Some((key, down)) if key == field => (down == first).then_some((field, !first)),
+            _ => Some((field, first)),
+        };
     }
 
     fn reorder(&mut self, from: usize, to: usize) {
@@ -114,6 +124,18 @@ impl Grid {
             state.scroll_to_row(0, cx);
         }
         cx.notify();
+    }
+
+    fn sort(state: &mut TableState<Self>, field: Field, cx: &mut Context<TableState<Self>>) {
+        let grid = state.delegate_mut();
+        grid.layout.cycle(field);
+        LAYOUT.set(&grid.layout, cx);
+        let owner = grid.owner.clone();
+        state.scroll_to_row(0, cx);
+        cx.notify();
+        cx.defer(move |cx| {
+            let _ = owner.update(cx, Connections::rebuild);
+        });
     }
 
     pub(super) fn toggle(state: &mut TableState<Self>, field: Option<Field>, cx: &mut Context<TableState<Self>>) {
@@ -198,30 +220,57 @@ impl TableDelegate for Grid {
             .copied()
             .unwrap_or(default)
             .clamp(min, 1200.);
-        let sort = match self.layout.sort {
-            Some((key, true)) if key == field => ColumnSort::Descending,
-            Some((key, false)) if key == field => ColumnSort::Ascending,
-            _ => ColumnSort::Default,
-        };
         let column = Column::new(format!("{field:?}"), field.label())
-            .sort(sort)
             .width(px(width))
             .min_width(px(min));
         if field.traffic() { column.text_right() } else { column }
     }
 
-    fn perform_sort(&mut self, column: usize, order: ColumnSort, _: &mut Window, cx: &mut Context<TableState<Self>>) {
-        let Some(&field) = self.fields.get(column) else { return };
-        self.layout.sort = match order {
-            ColumnSort::Default => None,
-            ColumnSort::Descending => Some((field, true)),
-            ColumnSort::Ascending => Some((field, false)),
+    /// The whole header sorts, not only the arrow beside its name.
+    fn render_th(&mut self, column: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
+        let Some(&field) = self.fields.get(column) else {
+            return div().into_any_element();
         };
-        LAYOUT.set(&self.layout, cx);
-        let owner = self.owner.clone();
-        cx.defer(move |cx| {
-            let _ = owner.update(cx, Connections::rebuild);
-        });
+        let theme = cx.theme();
+        let direction = self.layout.sort.filter(|(key, _)| *key == field).map(|(_, down)| down);
+        let (icon, color) = match direction {
+            Some(true) => ("material/ArrowDownwardRounded.svg", theme.primary),
+            Some(false) => ("material/ArrowUpwardRounded.svg", theme.primary),
+            None => ("icons/chevrons-up-down.svg", theme.muted_foreground.opacity(0.6)),
+        };
+        let label = div()
+            .min_w_0()
+            .truncate()
+            .text_color(if direction.is_some() {
+                theme.primary
+            } else {
+                theme.foreground
+            })
+            .child(field.label());
+        // Reaches over the cell's padding, below the text so that it receives the click.
+        let target = div()
+            .id("sort")
+            .absolute()
+            .top(px(-6.))
+            .bottom(px(-6.))
+            .left(px(-8.))
+            .right(px(-8.))
+            .cursor_pointer()
+            .child(crate::ui::motion::wash(theme.primary.opacity(0.14), 6.))
+            .on_click(cx.listener(move |state, _, _, cx| Self::sort(state, field, cx)));
+        let content = crate::ui::kit::row()
+            .relative()
+            .size_full()
+            .gap(px(4.))
+            .child(target)
+            .child(label)
+            .child(svg().path(icon).size(px(14.)).flex_shrink_0().text_color(color));
+        if field.traffic() {
+            content.justify_end()
+        } else {
+            content
+        }
+        .into_any_element()
     }
 
     fn move_column(&mut self, from: usize, to: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) {
@@ -299,6 +348,20 @@ impl TableDelegate for Grid {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clicking_a_header_cycles_through_both_directions_and_back() {
+        let mut layout = Layout::default();
+        let mut click = |field| {
+            layout.cycle(field);
+            layout.sort
+        };
+        assert_eq!(click(Field::Down), Some((Field::Down, true)));
+        assert_eq!(click(Field::Down), Some((Field::Down, false)));
+        assert_eq!(click(Field::Down), None);
+        assert_eq!(click(Field::Host), Some((Field::Host, false)));
+        assert_eq!(click(Field::Up), Some((Field::Up, true)));
+    }
 
     #[test]
     fn reorders_visible_columns_and_recovers_old_layouts() {

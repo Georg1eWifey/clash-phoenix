@@ -19,7 +19,6 @@ use gpui::{
 use gpui_component::{
     ActiveTheme as _, IndexPath,
     input::{InputEvent, InputState},
-    scroll::ScrollableElement as _,
     select::{SelectEvent, SelectState},
 };
 
@@ -103,6 +102,7 @@ pub(super) struct Controls {
 pub(crate) struct Preferences {
     section: Section,
     scroll: ScrollHandle,
+    wheel: super::wheel::Wheel,
     loaded: bool,
     load_error: Option<String>,
     load_gen: u64,
@@ -187,6 +187,7 @@ impl Preferences {
         Self {
             section: Section::Theme,
             scroll: ScrollHandle::new(),
+            wheel: Default::default(),
             loaded: false,
             load_error: None,
             load_gen: 0,
@@ -1171,26 +1172,28 @@ impl Render for Preferences {
             .overflow_hidden()
             .text_size(px(14.))
             .text_color(cx.theme().foreground)
-            .child(
-                div()
+            .child({
+                let area = div()
                     .id(("preference-dialog", self.section as usize))
                     .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
+                    .on_scroll(self.wheel.listener(&self.scroll, cx))
                     .child(
                         div()
                             .w_full()
                             .flex()
                             .flex_col()
                             .gap_4()
-                            .px(px(4.))
+                            .pl(px(4.))
+                            .pr(px(14.))
                             .when_some(self.load_error.clone(), |el, err| {
                                 el.child(widgets::error_banner(err, cx))
                             })
                             .child(body),
-                    )
-                    .vertical_scrollbar(&self.scroll),
-            )
+                    );
+                kit::scroll_frame(area, &self.scroll).size_full()
+            })
     }
 }
 

@@ -598,7 +598,7 @@ fn render_header(
             .line_height(px(22.))
             .text_color(if selected { theme.primary } else { theme.foreground })
             .truncate()
-            .child(name.clone())
+            .child(crate::ui::kit::name(name.clone()))
             .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx)),
     );
 

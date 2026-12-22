@@ -5,7 +5,8 @@ use super::model::{
     effective_latency_timeout, is_chain_node_name, is_selectable_group_type, member_at, policy_tooltip,
     strategy_tooltip,
 };
-use crate::ui::kit::tr;
+use crate::ui::kit::{name as label_text, tr};
+use crate::ui::motion;
 use clash_verge_proxy_view::ProxyViewProviderState;
 use gpui::{
     AnyElement, App, Context, Div, Easing, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement as _,
@@ -77,6 +78,34 @@ pub(super) fn batch_progress_button(id: &'static str, done: usize, total: usize,
         .child(label)
 }
 
+/// The icons Clash Verge uses for these actions, in the same order on the toolbar.
+pub(super) const PING: &str = "material/NetworkCheckRounded.svg";
+
+pub(super) const fn sort_icon(sort: SortKind) -> &'static str {
+    match sort {
+        SortKind::Default => "material/SortRounded.svg",
+        SortKind::Delay => "material/AccessTimeRounded.svg",
+        SortKind::Name => "material/SortByAlphaRounded.svg",
+    }
+}
+
+/// A square toolbar button. A filled one marks an option that is switched on.
+pub(super) fn tool_button(id: &'static str, icon: impl Into<SharedString>, active: bool, cx: &App) -> Button {
+    let theme = cx.theme();
+    let (color, tint) = if active {
+        (theme.primary_foreground, theme.primary_foreground.opacity(0.18))
+    } else {
+        (theme.foreground, theme.primary.opacity(0.24))
+    };
+    let button = Button::new(id)
+        .small()
+        .size(px(28.))
+        .p_0()
+        .rounded(px(7.))
+        .child(motion::icon(icon, 18., 28., 7., color).tint(tint));
+    if active { button.primary() } else { button.ghost() }
+}
+
 /// `uniform_list` builds row 0 twice per frame only to learn its height. These rows have a fixed height,
 /// so a blank one will do. A viewport this tall always paints more than one row, never row 0 alone.
 pub(super) fn only_measures(
@@ -100,12 +129,19 @@ fn outlined_group(
     let primary = cx.theme().primary;
     let border = primary.opacity(0.5);
     let on_click = std::rc::Rc::new(on_click);
+    let slots = motion::Slots::default();
+    let current = items.iter().position(|(_, _, selected, _)| *selected);
     h_flex()
+        .on_children_prepainted({
+            let slots = std::rc::Rc::clone(&slots);
+            move |bounds, _, _| *slots.borrow_mut() = bounds
+        })
         .h(px(31.))
         .rounded(px(4.))
         .border_1()
         .border_color(border)
         .overflow_hidden()
+        .children(current.map(|index| motion::slide(id, &slots, index, primary, 0.)))
         .children(
             items
                 .into_iter()
@@ -127,10 +163,10 @@ fn outlined_group(
                         .text_size(px(13.))
                         .text_color(fg)
                         .when(index > 0, |d| d.border_l_1().border_color(border))
-                        .when(selected, |d| d.bg(primary))
+                        .relative()
+                        .child(motion::wash(primary.opacity(0.16), 0.).enabled(enabled && !selected))
                         .when(enabled, |d| {
                             d.cursor_pointer()
-                                .hover(move |s| if selected { s } else { s.bg(primary.opacity(0.04)) })
                                 .on_click(move |_, window, cx| on_click(&index, window, cx))
                         })
                         .children(icon.map(|name| crate::ui::kit::material(name, 18., fg)))
@@ -156,7 +192,7 @@ pub(super) fn micro_tag(label: impl Into<SharedString>, color: Hsla, bg: Hsla, b
         .line_height(px(13.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(color)
-        .child(label.into())
+        .child(label_text(label))
 }
 
 impl ProxiesPage {
@@ -444,7 +480,8 @@ impl ProxiesPage {
                 .border_color(border)
                 .bg(bg)
                 .cursor_pointer()
-                .hover(|s| s.bg(if selected { bg } else { theme.list_hover }))
+                .relative()
+                .child(motion::wash(theme.primary.opacity(0.12), 7.).enabled(!selected))
                 .on_hover(cx.listener(move |this, entering: &bool, window, cx| {
                     // Moving down the rail, the row entered is reported before the row left.
                     if !*entering && this.group_hover.as_ref().is_some_and(|(row, _)| *row != index) {
@@ -491,7 +528,7 @@ impl ProxiesPage {
                                     FontWeight::MEDIUM
                                 })
                                 .text_color(if selected { theme.primary } else { theme.foreground })
-                                .child(name),
+                                .child(label_text(name)),
                         )
                         .when(group.chain_active_path.is_some(), |this| {
                             this.child(Icon::new(IconName::Network).xsmall().text_color(theme.primary))
@@ -516,7 +553,7 @@ impl ProxiesPage {
                                 .truncate()
                                 .text_size(px(11.))
                                 .text_color(theme.muted_foreground)
-                                .child(SharedString::from(active_subtitle)),
+                                .child(label_text(SharedString::from(active_subtitle))),
                         )
                         .when(batch_running, |this| this.child(spinner(12., theme.foreground)))
                         .when(!batch_running && current_delay != DelayValue::Untested, |this| {
@@ -552,7 +589,8 @@ impl ProxiesPage {
                         let label = format!("{} ({})", group.name, group.member_count);
                         let mut btn = Button::new(("compact-group", ix))
                             .small()
-                            .label(label)
+                            .accessibility_label(label.clone())
+                            .child(label_text(label))
                             .selected(selected);
                         btn = if selected { btn.primary() } else { btn.ghost() };
                         btn.on_click(cx.listener(move |this, _, window, cx| {
@@ -712,7 +750,7 @@ impl ProxiesPage {
                             .text_size(px(14.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.foreground)
-                            .child(group.name.clone()),
+                            .child(label_text(group.name.clone())),
                     )
                     .child(
                         div()
@@ -735,7 +773,7 @@ impl ProxiesPage {
                             .truncate()
                             .text_size(px(12.))
                             .text_color(theme.muted_foreground)
-                            .child(active_label.to_owned()),
+                            .child(label_text(active_label.to_owned())),
                     )
                     .when(active_delay != DelayValue::Untested, |this| {
                         let tier = active_delay.tier(timeout_ms);
@@ -760,7 +798,7 @@ impl ProxiesPage {
                                 .xsmall()
                                 .warning()
                                 .outline()
-                                .label(format!("Fixed: {fixed}"))
+                                .child(label_text(format!("Fixed: {fixed}")))
                                 .tooltip(tip)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.switch_node(unfix_group.clone(), fixed.clone(), true, cx);
@@ -783,11 +821,6 @@ impl ProxiesPage {
         let theme = cx.theme();
         let group_name = group.name.clone();
         let batch_progress = self.active_batches.get(&group.name).map(|b| (b.completed, b.total));
-        let sort_icon = match head.sort {
-            SortKind::Default => IconName::ChevronsUpDown,
-            SortKind::Delay => IconName::SortAscending,
-            SortKind::Name => IconName::ALargeSmall,
-        };
         let invalid_regex = !self.filter_valid && head.use_regex && !head.filter_text.trim().is_empty();
         let has_custom_url = !head.test_url.trim().is_empty();
 
@@ -824,10 +857,7 @@ impl ProxiesPage {
                             .gap(px(4.))
                             .child({
                                 let g = group_name.clone();
-                                Button::new("group-locate")
-                                    .small()
-                                    .ghost()
-                                    .icon(Icon::new(IconName::Map))
+                                tool_button("group-locate", "material/MyLocationRounded.svg", false, cx)
                                     .tooltip(tr("proxies.page.tooltips.locate", "Locate"))
                                     .disabled(group.now.is_none())
                                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -839,32 +869,37 @@ impl ProxiesPage {
                                 let btn = if let Some((done, total)) = batch_progress {
                                     batch_progress_button("group-delay-check", done, total, cx)
                                 } else {
-                                    Button::new("group-delay-check")
-                                        .small()
-                                        .ghost()
-                                        .icon(Icon::new(IconName::Network))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                    tool_button("group-delay-check", PING, false, cx).on_click(cx.listener(
+                                        move |this, _, _, cx| {
                                             this.check_group_delays(g.clone(), cx);
-                                        }))
+                                        },
+                                    ))
                                 };
                                 btn.tooltip(tr("proxies.page.tooltips.delayCheck", "Delay check"))
                             })
                             .child({
                                 let g = group_name.clone();
                                 let next_sort = head.sort.next();
-                                let mut btn = Button::new("group-sort")
-                                    .small()
-                                    .icon(Icon::new(sort_icon))
+                                tool_button("group-sort", sort_icon(head.sort), false, cx)
+                                    .selected(head.sort != SortKind::Default)
                                     .tooltip(head.sort.tooltip())
-                                    .selected(head.sort != SortKind::Default);
-                                btn = if head.sort != SortKind::Default {
-                                    btn.primary().label(head.sort.short_label())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.update_head_state(&g, |state| state.sort = next_sort, cx);
+                                    }))
+                            })
+                            .child({
+                                let g = group_name.clone();
+                                let icon = if head.show_url_bar {
+                                    "material/WifiTetheringOffRounded.svg"
                                 } else {
-                                    btn.ghost()
+                                    "material/WifiTetheringRounded.svg"
                                 };
-                                btn.on_click(cx.listener(move |this, _, _, cx| {
-                                    this.update_head_state(&g, |state| state.sort = next_sort, cx);
-                                }))
+                                tool_button("group-url-toggle", icon, false, cx)
+                                    .tooltip(tr("proxies.page.tooltips.delayCheckUrl", "Delay check URL"))
+                                    .selected(has_custom_url)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.toggle_url_bar(&g, window, cx);
+                                    }))
                             })
                             .child({
                                 let g = group_name.clone();
@@ -874,31 +909,16 @@ impl ProxiesPage {
                                 } else {
                                     tr("proxies.page.tooltips.showDetail", "Proxy detail")
                                 };
-                                Button::new("group-detail-toggle")
-                                    .small()
-                                    .ghost()
-                                    .icon(Icon::new(if show_detail { IconName::Eye } else { IconName::EyeOff }))
+                                let icon = if show_detail {
+                                    "material/VisibilityRounded.svg"
+                                } else {
+                                    "material/VisibilityOffRounded.svg"
+                                };
+                                tool_button("group-detail-toggle", icon, false, cx)
                                     .tooltip(tip)
-                                    .selected(show_detail)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.update_head_state(&g, |state| state.show_detail = !state.show_detail, cx);
                                     }))
-                            })
-                            .child({
-                                let g = group_name.clone();
-                                let mut btn = Button::new("group-url-toggle")
-                                    .small()
-                                    .icon(Icon::new(IconName::Globe))
-                                    .tooltip(tr("proxies.page.tooltips.delayCheckUrl", "Delay check URL"))
-                                    .selected(head.show_url_bar || has_custom_url);
-                                btn = if head.show_url_bar || has_custom_url {
-                                    btn.primary()
-                                } else {
-                                    btn.ghost()
-                                };
-                                btn.on_click(cx.listener(move |this, _, window, cx| {
-                                    this.toggle_url_bar(&g, window, cx);
-                                }))
                             }),
                     ),
             )
@@ -962,14 +982,7 @@ impl ProxiesPage {
         let g3 = group_name.to_owned();
 
         let flag_btn = |id: &'static str, icon: IconName, active: bool, tip: String| {
-            let mut btn = Button::new(id)
-                .xsmall()
-                .compact()
-                .icon(Icon::new(icon))
-                .tooltip(tip)
-                .selected(active);
-            btn = if active { btn.primary() } else { btn.ghost() };
-            btn
+            tool_button(id, icon.path(), active, cx).tooltip(tip).selected(active)
         };
 
         h_flex()
@@ -1098,7 +1111,11 @@ impl ProxiesPage {
             .overflow_hidden()
             .when(unresolved, |this| this.opacity(0.60))
             .when(selectable, |this| {
-                this.hover(|s| if selected { s } else { s.bg(theme.list_hover) })
+                this.relative()
+                    .when(!selected, |this| {
+                        this.hover(|s| s.border_color(theme.primary.opacity(0.55)))
+                    })
+                    .child(motion::wash(theme.primary.opacity(0.12), 7.).enabled(!selected))
             })
             .child(main_area)
             .map(|card| Self::render_node_card_status(card, list, member, name, selected, cx))
@@ -1141,10 +1158,10 @@ impl ProxiesPage {
             return h_flex()
                 .gap(px(6.))
                 .when(chain_node, |this| this.child(chain_icon()))
-                .child(label.flex_1().child(match now {
+                .child(label.flex_1().child(label_text(match now {
                     Some(now) => format!("{name} - {now}").into(),
                     None => name,
-                }))
+                })))
                 .when(fixed, |this| this.child(fixed_tag("Fixed")))
                 .when(list.show_detail, |this| {
                     this.child(Self::render_member_tags(member, cx))
@@ -1159,10 +1176,10 @@ impl ProxiesPage {
                     .min_w_0()
                     .gap(px(4.))
                     .when(chain_node, |this| this.child(chain_icon()))
-                    .child(label.flex_1().child(name))
+                    .child(label.flex_1().child(label_text(name)))
                     .when(fixed, |this| this.child(fixed_tag("Pin")))
             } else {
-                label.w_full().child(name)
+                label.w_full().child(label_text(name))
             })
             .when(list.show_detail, |this| {
                 let tags = Self::render_member_tags(member, cx);
@@ -1178,7 +1195,7 @@ impl ProxiesPage {
                                 .truncate()
                                 .text_size(px(11.))
                                 .text_color(theme.muted_foreground)
-                                .child(SharedString::from(now)),
+                                .child(label_text(SharedString::from(now))),
                         )
                         .child(tags),
                     None => tags.w_full().overflow_hidden(),
@@ -1267,7 +1284,9 @@ impl ProxiesPage {
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(color)
                 .cursor_pointer()
-                .hover(|s| s.bg(theme.primary.opacity(0.16)).text_color(theme.primary))
+                .relative()
+                .hover(|s| s.text_color(theme.primary))
+                .child(motion::wash(theme.primary.opacity(0.26), 5.))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| {
                     cx.stop_propagation();
                 })

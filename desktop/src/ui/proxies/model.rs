@@ -81,14 +81,6 @@ impl SortKind {
             Self::Name => tr("proxies.page.tooltips.sortName", "Sort by name"),
         }
     }
-
-    pub(in crate::ui) fn short_label(self) -> String {
-        match self {
-            Self::Default => tr("proxies.page.tooltips.sortDefault", "Default"),
-            Self::Delay => tr("proxies.page.tooltips.sortDelay", "Delay"),
-            Self::Name => tr("proxies.page.tooltips.sortName", "Name"),
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

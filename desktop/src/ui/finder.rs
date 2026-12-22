@@ -7,7 +7,6 @@ use gpui::{
 use gpui_component::{
     ActiveTheme as _, WindowExt as _,
     input::{Input, InputEvent, InputState},
-    scroll::ScrollableElement as _,
 };
 
 use super::{
@@ -95,6 +94,7 @@ impl Finder {
         window.open_dialog(cx, move |dialog, window, cx| {
             let confirm = search.clone();
             dialog
+                .entrance(gpui_component::dialog::DialogEntrance::Fade)
                 .on_ok(move |_, window, cx| {
                     confirm.update(cx, |view, cx| view.choose(view.selected, window, cx));
                     false
@@ -198,8 +198,8 @@ impl Render for Finder {
                         .text_color(muted)
                         .child(tr("shared.statuses.empty", "Empty")),
                 )
-            })
-            .vertical_scrollbar(&self.scroll);
+            });
+        let entries = super::kit::scroll_frame(entries, &self.scroll).w_full();
         column()
             .size_auto()
             .gap(px(8.))

@@ -343,7 +343,12 @@ impl Rules {
                                 .text_size(px(14.))
                                 .line_height(px(22.))
                                 .child(div().min_w(px(120.)).text_color(t.muted_foreground).child(kind))
-                                .child(div().truncate().text_color(color).child(rule.proxy.to_owned())),
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_color(color)
+                                        .child(crate::ui::kit::name(rule.proxy.to_owned())),
+                                ),
                         ),
                 )
                 .on_click(move |_, _, cx| {

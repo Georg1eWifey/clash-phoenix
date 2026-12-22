@@ -10,7 +10,6 @@ use gpui::{
 use gpui_component::{
     ActiveTheme as _, WindowExt as _,
     input::{Editor, EditorState, InputEvent, InputState},
-    scroll::ScrollableElement as _,
 };
 
 use super::{
@@ -207,6 +206,7 @@ impl Settings {
             let available = window.viewport_size();
             dialog
                 .centered()
+                .entrance(gpui_component::dialog::DialogEntrance::Fade)
                 .w(px(width).min(available.width - px(40.)))
                 .title(
                     div()
@@ -246,15 +246,14 @@ impl Render for Settings {
         let body = if self.search.showing_results() {
             self.results(cx).into_any_element()
         } else {
-            div()
+            let area = div()
                 .id("settings-scroll")
                 .size_full()
                 .overflow_y_scroll()
                 .track_scroll(&self.scroll)
                 .on_scroll(self.wheel.listener(&self.scroll, cx))
-                .child(self.cards(window, cx))
-                .vertical_scrollbar(&self.scroll)
-                .into_any_element()
+                .child(self.cards(window, cx));
+            kit::scroll_frame(area, &self.scroll).size_full().into_any_element()
         };
         kit::page(tr("settings.page.title", "Settings"), actions, body, cx).on_key_down(cx.listener(Self::on_page_key))
     }

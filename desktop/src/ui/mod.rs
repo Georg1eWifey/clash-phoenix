@@ -1,5 +1,6 @@
 mod backups;
 pub(crate) mod brand;
+mod caption;
 mod connections;
 mod core_settings;
 mod finder;
@@ -7,6 +8,7 @@ mod home;
 pub(crate) mod kit;
 mod locale;
 mod logs;
+mod motion;
 mod network_settings;
 mod preferences;
 mod profiles;
@@ -558,13 +560,13 @@ impl Workspace {
     fn update_meter(&self, cx: &mut Context<Self>) {
         let config = &self.snapshot.verge;
         let running = self.snapshot.running();
-        let active = !self.paused && (self.focused || !config.pause_render_traffic_stats_on_blur.unwrap_or(true));
+        let visible = !self.paused && (self.focused || !config.pause_render_traffic_stats_on_blur.unwrap_or(true));
         self.meter.update(cx, |meter, cx| {
             meter.graph_enabled = config.traffic_graph.unwrap_or(true);
             if !running {
                 meter.clear(cx);
             }
-            meter.set_active(active && running, config.enable_memory_usage.unwrap_or(true), cx);
+            meter.set_active(running, visible, config.enable_memory_usage.unwrap_or(true), cx);
         });
     }
 
@@ -716,10 +718,7 @@ impl Workspace {
             .text_color(text)
             .when_else(compact || no_icon, |d| d.justify_center(), |d| d.pl(px(14.)))
             .gap(px(13.))
-            .when(selected, |d| {
-                d.bg(accent.alpha(if theme.is_dark() { 0.16 } else { 0.10 }))
-            })
-            .when(!selected, |d| d.hover(move |style| style.bg(text.alpha(0.04))))
+            .child(motion::wash(text.alpha(0.09), 11.).enabled(!selected))
             .when(!no_icon && !colorful, |d| {
                 d.child(kit::material(page.details().2, 22., text))
             })
@@ -807,9 +806,12 @@ impl Workspace {
             .h(px(68.))
             .gap(px(8.))
             .flex_shrink_0()
-            .cursor_pointer()
-            .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(hint.clone()).build(window, cx))
-            .on_click(cx.listener(|view, _, window, cx| view.open_finder(window, cx)))
+            // With a search box below it, the logo is free to move the window.
+            .when_else(cfg!(windows) && show_finder, caption::drag, |logo| {
+                logo.cursor_pointer()
+                    .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(hint.clone()).build(window, cx))
+                    .on_click(cx.listener(|view, _, window, cx| view.open_finder(window, cx)))
+            })
             .when_else(compact, |d| d.justify_center(), |d| d.pl(px(17.)))
             .child(img(brand::image(cx)).size(px(40.)).flex_shrink_0())
             .when(!compact, |d| {
@@ -844,7 +846,14 @@ impl Workspace {
             - spacing * 7.)
             / 8.)
             .clamp(36., if compact { 52. } else { 48. });
+        let slots = motion::Slots::default();
+        let current = menu.iter().position(|page| *page == self.page).unwrap_or_default();
+        let selection = theme.primary.alpha(if theme.is_dark() { 0.18 } else { 0.11 });
         let nav = column()
+            .on_children_prepainted({
+                let slots = std::rc::Rc::clone(&slots);
+                move |bounds, _, _| *slots.borrow_mut() = bounds
+            })
             .id("navigation")
             .flex_1()
             .min_h_0()
@@ -852,6 +861,7 @@ impl Workspace {
             .gap(px(spacing))
             .py(px(8.))
             .px(px(10.))
+            .child(motion::slide("page", &slots, current, selection, 11.))
             .children(
                 menu.into_iter()
                     .enumerate()
@@ -1027,7 +1037,13 @@ impl Workspace {
                 18.,
                 color,
             ))
-            .child(div().flex_1().min_w_0().line_clamp(6).child(toast.text.clone()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .line_clamp(6)
+                    .child(kit::name(toast.text.clone())),
+            )
             .child(
                 Button::new("dismiss")
                     .ghost()
@@ -1066,7 +1082,7 @@ impl Render for Workspace {
             .pt(px(5.))
             .pr(px(1.));
         if let Some(banner) = self.status_banner(cx) {
-            main = main.child(banner);
+            main = main.child(banner.mr(px(caption::WIDTH)));
         }
         if let Some(page) = &self.active_view {
             // Meter samples should not reconstruct an unrelated list, form or editor.
@@ -1082,7 +1098,9 @@ impl Render for Workspace {
         if let Some(toast) = self.notices.front() {
             main = main.child(self.toast_view(toast, cx));
         }
-        div()
+        #[cfg(windows)]
+        let controls = caption::controls(window, cx);
+        let root = div()
             .flex()
             .size_full()
             .overflow_hidden()
@@ -1096,7 +1114,10 @@ impl Render for Workspace {
                 size.height.into(),
                 cx,
             ))
-            .child(main)
+            .child(main);
+        #[cfg(windows)]
+        let root = root.child(controls);
+        root
     }
 }
 

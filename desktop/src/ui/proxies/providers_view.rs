@@ -247,7 +247,7 @@ impl ProxiesPage {
                                             .text_size(px(13.))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(theme.foreground)
-                                            .child(name.to_owned()),
+                                            .child(crate::ui::kit::name(name.to_owned())),
                                     )
                                     .child(micro_tag(
                                         provider.node_count.to_string(),
@@ -283,7 +283,7 @@ impl ProxiesPage {
                         Button::new(("provider-healthcheck", index))
                             .small()
                             .ghost()
-                            .icon(Icon::new(IconName::Network))
+                            .icon(Icon::empty().path(super::views::PING))
                             .tooltip(tr("proxies.page.tooltips.delayCheck", "Delay check"))
                             .loading(healthchecking)
                             .disabled(healthchecking || updating)

@@ -4,8 +4,18 @@ use gpui_component::{ActiveTheme as _, Theme, ThemeMode};
 
 pub(super) const DEFAULT_FONT: &str = "Maple Mono NF";
 
+/// Windows ships no country flags, so names show letters in their place.
+#[cfg(windows)]
+pub(super) const FLAG_FONT: &str = "Twemoji COLRv0";
+
 pub(crate) fn install_fonts(cx: &App) {
     use std::borrow::Cow;
+    #[cfg(windows)]
+    if let Err(err) = cx.text_system().add_fonts(vec![Cow::Borrowed(include_bytes!(
+        "../../assets/fonts/TwemojiFlags.ttf"
+    ))]) {
+        log::warn!("Failed to load the bundled flags: {err}");
+    }
     if !cx
         .text_system()
         .all_font_names()
@@ -334,6 +344,8 @@ pub(super) fn apply(config: &IVerge, appearance: WindowAppearance, cx: &mut App)
         theme.colors.button_primary = primary;
         // Ghost buttons and unfilled controls draw directly over the page.
         theme.colors.secondary_foreground = foreground;
+        // A ghost button that is switched on.
+        theme.colors.secondary_active = primary.opacity(0.2);
         theme.colors.button_secondary = color(p.overlay);
         theme.colors.button_secondary_hover = color(p.highlight_med);
         theme.colors.button_secondary_active = color(p.highlight_high);
@@ -362,7 +374,7 @@ pub(super) fn apply(config: &IVerge, appearance: WindowAppearance, cx: &mut App)
         theme.colors.list_even = color(p.highlight_low);
         theme.colors.list_head = paper;
         theme.colors.list_active = primary.opacity(0.14);
-        theme.colors.list_hover = primary.opacity(0.09);
+        theme.colors.list_hover = primary.opacity(0.13);
         theme.colors.list_active_border = primary.opacity(0.25);
         theme.colors.table = theme.colors.background;
         theme.colors.table_head = color(p.overlay);

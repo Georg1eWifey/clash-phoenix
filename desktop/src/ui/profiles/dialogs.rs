@@ -32,7 +32,13 @@ pub(super) fn icon_button(id: impl Into<ElementId>, icon: &str, label: String, c
         .rounded(px(8.))
         .accessibility_label(label.clone())
         .tooltip(label)
-        .child(kit::material(icon, 20., color))
+        .child(crate::ui::motion::icon(
+            format!("material/{icon}.svg"),
+            20.,
+            32.,
+            8.,
+            color,
+        ))
 }
 
 pub(super) fn compact_icon_button(id: impl Into<ElementId>, icon: &str, label: String, color: Hsla) -> Button {
@@ -44,7 +50,13 @@ pub(super) fn compact_icon_button(id: impl Into<ElementId>, icon: &str, label: S
         .rounded(px(6.))
         .accessibility_label(label.clone())
         .tooltip(label)
-        .child(kit::material(icon, 17., color))
+        .child(crate::ui::motion::icon(
+            format!("material/{icon}.svg"),
+            17.,
+            26.,
+            6.,
+            color,
+        ))
 }
 
 /// Puts a clickable element in the Tab order and outlines it for keyboard users.

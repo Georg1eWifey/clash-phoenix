@@ -597,6 +597,8 @@ impl Desktop {
             app_id: Some(dirs::APP_ID.to_string()),
             titlebar: Some(TitlebarOptions {
                 title: Some("Clash Phoenix".into()),
+                // The page header carries the window buttons instead.
+                appears_transparent: cfg!(windows),
                 ..Default::default()
             }),
             // X11 accepts a per-window icon when the window is created.

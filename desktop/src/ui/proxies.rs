@@ -1502,7 +1502,7 @@ impl Render for ProxiesPage {
             .overflow_hidden()
             .child(kit::page(
                 self.render_title(cx),
-                self.render_top_bar(viewport_width, cx),
+                self.render_top_bar(viewport_width - super::caption::WIDTH, cx),
                 content,
                 cx,
             ))

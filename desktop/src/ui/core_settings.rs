@@ -226,6 +226,7 @@ impl CoreSettings {
                     let owner = owner.clone();
                     dialog
                         .centered()
+                        .entrance(gpui_component::dialog::DialogEntrance::Fade)
                         .show_cancel(true)
                         .title(tr("settings.components.verge.advanced.fields.exit", "Exit"))
                         .description("Clash Phoenix and its core will stop.")
