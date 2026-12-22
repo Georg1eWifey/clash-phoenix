@@ -205,6 +205,7 @@
         },
         "fields": {
           "backupSetting": "Yedekleme Ayarı",
+          "importFromClashVerge": "Clash Verge'den İçe Aktar",
           "runtimeConfig": "Çalışma Zamanı Yapılandırması",
           "openConfDir": "Yapılandırma Dizinini Aç",
           "openCoreDir": "Çekirdek Dizinini Aç",
@@ -360,6 +361,25 @@
       },
       "messages": {
         "autoEnterHint": "Pencere kapatıldığında, Hafif Mod {{n}} dakika sonra otomatik olarak etkinleştirilecek"
+      }
+    },
+    "vergeImport": {
+      "title": "Clash Verge'den İçe Aktar",
+      "description": "Mevcut bir Clash Verge kurulumu bulundu. Clash Phoenix'e kopyalanacak öğeleri seçin. Clash Verge dosyalarınız değiştirilmeyecektir.",
+      "foundSummary": "{{subscriptions}} abonelik ve {{local}} yerel profil bulundu.",
+      "options": {
+        "profiles": "Abonelikler ve profiller",
+        "settings": "Uygulama ayarları"
+      },
+      "note": "İki uygulamanın çakışmaması için içe aktarmadan sonra Sistem Vekil'i, Tun Modu ve Otomatik Başlat kapalı kalacaktır.",
+      "actions": {
+        "import": "İçe Aktar",
+        "notNow": "Şimdi değil"
+      },
+      "messages": {
+        "success": "Clash Verge'den içe aktarıldı. Sistem Vekil'i ve TUN kapalı.",
+        "successWithSkipped": "Clash Verge'den içe aktarıldı (eksik dosyalar nedeniyle {{skipped}} öğe atlandı). Sistem Vekil'i ve TUN kapalı.",
+        "failed": "İçe aktarma başarısız: {{error}}"
       }
     },
     "backup": {

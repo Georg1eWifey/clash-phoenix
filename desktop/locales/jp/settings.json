@@ -205,6 +205,7 @@
         },
         "fields": {
           "backupSetting": "バックアップ設定",
+          "importFromClashVerge": "Clash Verge からインポート",
           "runtimeConfig": "現在の設定",
           "openConfDir": "設定ディレクトリを開く",
           "openCoreDir": "コアディレクトリを開く",
@@ -360,6 +361,25 @@
       },
       "messages": {
         "autoEnterHint": "ウィンドウを閉じると、{{n}}分後に自動的に軽量モードが有効になります。"
+      }
+    },
+    "vergeImport": {
+      "title": "Clash Verge からインポート",
+      "description": "既存の Clash Verge の設定が見つかりました。Clash Phoenix にコピーする項目を選択してください。Clash Verge のファイルは変更されません。",
+      "foundSummary": "{{subscriptions}} 件のサブスクリプションと {{local}} 件のローカルプロファイルが見つかりました。",
+      "options": {
+        "profiles": "サブスクリプションとプロファイル",
+        "settings": "アプリ設定"
+      },
+      "note": "競合を防ぐため、インポート後もシステムプロキシ、TUN モード、自動起動はオフのままになります。",
+      "actions": {
+        "import": "インポート",
+        "notNow": "今はしない"
+      },
+      "messages": {
+        "success": "Clash Verge からインポートしました。システムプロキシと TUN はオフです。",
+        "successWithSkipped": "Clash Verge からインポートしました（ファイル不足により {{skipped}} 件をスキップ）。システムプロキシと TUN はオフです。",
+        "failed": "インポートに失敗しました: {{error}}"
       }
     },
     "backup": {

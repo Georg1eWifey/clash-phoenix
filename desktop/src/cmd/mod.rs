@@ -110,6 +110,7 @@ pub mod system;
 pub mod uwp;
 pub mod validate;
 pub mod verge;
+pub mod verge_import;
 pub mod webdav;
 
 // Re-export all command functions for backwards compatibility
@@ -128,6 +129,7 @@ pub use service::*;
 pub use system::*;
 pub use uwp::*;
 pub use verge::*;
+pub use verge_import::*;
 pub use webdav::*;
 
 pub trait StringifyErr<T> {

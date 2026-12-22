@@ -38,7 +38,7 @@ v2.6.1을 Windows 11 PC 한 대(RTX 4070 SUPER)에서 Clash Verge Rev의 Tauri �
 
 앱은 하루에 한 번 업데이트를 확인해 백그라운드에서 내려받고, 설치할 준비가 되면 사이드바에 버튼을 띄워요. 원치 않으면 설정에서 끌 수 있어요. Linux는 VM의 네이티브 Wayland 위 Sway 환경에서 테스트했어요. Hyprland와 macOS는 아직 직접 테스트하지 않았어요.
 
-시스템 프록시나 TUN을 켜기 전에 다른 프록시 클라이언트는 모두 종료하세요. 안 그러면 포트, DNS, TUN, 서비스를 두고 서로 충돌해요. Phoenix는 자체 설정 디렉터리(`io.github.georg1ewifey.clash-phoenix`)를 쓰고 기존 Verge 설정은 건드리지 않으니, 넘어오실 거면 프로필을 가져오면 돼요.
+시스템 프록시나 TUN을 켜기 전에 다른 프록시 클라이언트는 모두 종료하세요. 안 그러면 포트, DNS, TUN, 서비스를 두고 서로 충돌해요. Phoenix는 자체 설정 디렉터리(`io.github.georg1ewifey.clash-phoenix`)를 쓰고 기존 Verge 설정은 건드리지 않아요. 처음 실행할 때 Clash Verge의 구독과 설정을 복사할지 물어봐요. 나중에 설정 > Phoenix 고급 설정에서도 할 수 있어요.
 
 ## 단축키
 

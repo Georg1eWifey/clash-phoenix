@@ -205,6 +205,7 @@
         },
         "fields": {
           "backupSetting": "備份設定",
+          "importFromClashVerge": "從 Clash Verge 匯入",
           "runtimeConfig": "執行期設定",
           "openConfDir": "配置目錄",
           "openCoreDir": "內核目錄",
@@ -360,6 +361,25 @@
       },
       "messages": {
         "autoEnterHint": "關閉視窗後，輕量模式將在 {{n}} 分鐘後自動啟用"
+      }
+    },
+    "vergeImport": {
+      "title": "從 Clash Verge 匯入",
+      "description": "偵測到現有的 Clash Verge 設定。選擇要複製到 Clash Phoenix 的內容，不會變更您的 Clash Verge 檔案。",
+      "foundSummary": "找到 {{subscriptions}} 個訂閱和 {{local}} 個本機設定檔。",
+      "options": {
+        "profiles": "訂閱與設定檔",
+        "settings": "應用程式設定"
+      },
+      "note": "匯入後系統代理、虛擬網路介面卡模式與開機自啟將保持關閉，以避免兩個應用程式發生衝突。",
+      "actions": {
+        "import": "匯入",
+        "notNow": "暫時不要"
+      },
+      "messages": {
+        "success": "已從 Clash Verge 匯入。系統代理和 TUN 已關閉。",
+        "successWithSkipped": "已從 Clash Verge 匯入（因缺少檔案略過 {{skipped}} 項）。系統代理和 TUN 已關閉。",
+        "failed": "匯入失敗：{{error}}"
       }
     },
     "backup": {

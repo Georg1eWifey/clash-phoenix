@@ -1,6 +1,11 @@
 use crate::{
     config::{Config, IClashTemp, IVerge, profiles::load_profiles},
-    core::{CoreManager, auto_backup, backup, proxy_control, proxy_control::SystemProxyStateUnknown},
+    core::{
+        CoreManager, auto_backup, backup,
+        notify::{Refresh, announce},
+        proxy_control,
+        proxy_control::SystemProxyStateUnknown,
+    },
     process::AsyncHandler,
     utils::{
         dirs::{PathBufExec as _, app_home_dir, local_backup_dir, verge_path},
@@ -24,21 +29,14 @@ pub struct LocalBackupFile {
     pub content_length: u64,
 }
 
-/// Reloads restored configs into memory while preserving WebDAV credentials.
-async fn finalize_restored_verge_config(
-    webdav_url: Option<String>,
-    webdav_username: Option<String>,
-    webdav_password: Option<String>,
+/// Reloads `config.yaml`, `profiles.yaml`, and `verge.yaml` into memory, publishes backup
+/// settings, and runs side effects for `side_effects` without rewriting `verge.yaml`.
+pub(super) async fn reload_and_apply_verge_config(
+    config_write: tokio::sync::MutexGuard<'_, ()>,
+    restored: IVerge,
+    side_effects: &IVerge,
+    disable_system_proxy: bool,
 ) -> Result<()> {
-    let config_write = Config::lock_config_write().await;
-
-    // A broken restored `verge.yaml` is a restore failure, not a reason to load defaults.
-    let mut restored = help::read_yaml::<IVerge>(&verge_path()?).await?;
-    restored.webdav_url = webdav_url;
-    restored.webdav_username = webdav_username;
-    restored.webdav_password = webdav_password;
-    restored.save_file().await?;
-
     let restored_clash = IClashTemp::new().await;
     let clash_draft = Config::clash().await;
     clash_draft.edit_draft(|d| {
@@ -55,13 +53,24 @@ async fn finalize_restored_verge_config(
 
     let verge_draft = Config::verge().await;
     verge_draft.edit_draft(|d| {
-        *d = restored.clone();
+        *d = restored;
     });
     verge_draft.apply();
     auto_backup::publish_settings(&verge_draft.data_arc());
 
+    if crate::desktop::is_preview() {
+        if let Some(language) = &verge_draft.data_arc().language {
+            phoenix_i18n::set_locale(language.as_str());
+        }
+        drop(config_write);
+        announce(Refresh::Verge);
+        announce(Refresh::Clash);
+        announce(Refresh::Profiles);
+        return Ok(());
+    }
+
     // Turn it off here; a failing core side effect below would otherwise skip this step.
-    if !restored.enable_system_proxy.unwrap_or_default() {
+    if disable_system_proxy {
         let result = async {
             let _lifecycle = CoreManager::global().lifecycle_lock.lock().await;
             proxy_control::apply().await?;
@@ -80,7 +89,7 @@ async fn finalize_restored_verge_config(
     drop(config_write);
 
     // Run configuration side effects without rewriting the already-restored file.
-    if let Err(err) = super::patch_verge(&restored, true).await {
+    if let Err(err) = super::patch_verge(side_effects, true).await {
         logging!(error, Type::Backup, "Failed to apply restored verge config: {err:#}");
         // Propagate unknown proxy state; ordinary side-effect failures stay logged.
         if SystemProxyStateUnknown::is_in(&err) {
@@ -88,6 +97,26 @@ async fn finalize_restored_verge_config(
         }
     }
     Ok(())
+}
+
+/// Reloads restored configs into memory while preserving WebDAV credentials.
+async fn finalize_restored_verge_config(
+    webdav_url: Option<String>,
+    webdav_username: Option<String>,
+    webdav_password: Option<String>,
+) -> Result<()> {
+    let config_write = Config::lock_config_write().await;
+
+    // A broken restored `verge.yaml` is a restore failure, not a reason to load defaults.
+    let mut restored = help::read_yaml::<IVerge>(&verge_path()?).await?;
+    restored.webdav_url = webdav_url;
+    restored.webdav_username = webdav_username;
+    restored.webdav_password = webdav_password;
+    restored.save_file().await?;
+
+    let disable_system_proxy = !restored.enable_system_proxy.unwrap_or_default();
+    let side_effects = restored.clone();
+    reload_and_apply_verge_config(config_write, restored, &side_effects, disable_system_proxy).await
 }
 
 #[tracing::instrument(skip_all, level = "info")]

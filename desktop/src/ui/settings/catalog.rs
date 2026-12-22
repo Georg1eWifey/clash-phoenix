@@ -419,6 +419,7 @@ const ENTRIES: &[Entry] = &[
     HOTKEY.entry("settings.modals.hotkey.functions.reactivateProfiles", "Reactivate Profiles", "hotkey viewer"),
     HOTKEY.entry("settings.modals.hotkey.toggles.enableGlobal", "Enable Global Hotkey", "settings.modals.hotkey.toggles.enableGlobal"),
     ADVANCED.entry("settings.components.verge.advanced.fields.backupSetting", "Backup Setting", "backup setting"),
+    ADVANCED.entry("settings.components.verge.advanced.fields.importFromClashVerge", "Import from Clash Verge", "import clash verge rev migrate migration profiles settings 导入 迁移"),
     BACKUP.entry("settings.modals.backup.actions.backup", "Backup", "backup backup 备份"),
     BACKUP_HISTORY.entry("settings.modals.backup.actions.viewHistory", "View history", "view history backup 备份"),
     BACKUP.entry("settings.modals.backup.actions.importBackup", "Import Backup", "import backup backup 备份"),
@@ -483,5 +484,10 @@ mod tests {
         );
         // The window always uses the native titlebar, so there is no such row to open.
         assert!(search("prefer system titlebar").is_empty());
+        assert!(
+            search("import clash verge")
+                .iter()
+                .any(|result| result.key == "settings.components.verge.advanced.fields.importFromClashVerge")
+        );
     }
 }

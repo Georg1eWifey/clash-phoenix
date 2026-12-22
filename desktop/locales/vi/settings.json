@@ -205,6 +205,7 @@
         },
         "fields": {
           "backupSetting": "Cài đặt sao lưu",
+          "importFromClashVerge": "Nhập từ Clash Verge",
           "runtimeConfig": "Cấu hình đang chạy",
           "openConfDir": "Mở thư mục cấu hình",
           "openCoreDir": "Mở thư mục core",
@@ -360,6 +361,25 @@
       },
       "messages": {
         "autoEnterHint": "Khi đóng cửa sổ, chế độ nhẹ sẽ tự động được kích hoạt sau {{n}} phút"
+      }
+    },
+    "vergeImport": {
+      "title": "Nhập từ Clash Verge",
+      "description": "Đã tìm thấy thiết lập Clash Verge hiện có. Chọn nội dung muốn sao chép sang Clash Phoenix. Các tệp Clash Verge của bạn sẽ không bị thay đổi.",
+      "foundSummary": "Đã tìm thấy {{subscriptions}} đăng ký và {{local}} cấu hình cục bộ.",
+      "options": {
+        "profiles": "Đăng ký và cấu hình",
+        "settings": "Cài đặt ứng dụng"
+      },
+      "note": "Proxy hệ thống, Chế độ Tun và Tự khởi động sẽ vẫn tắt sau khi nhập để hai ứng dụng không xung đột.",
+      "actions": {
+        "import": "Nhập",
+        "notNow": "Để sau"
+      },
+      "messages": {
+        "success": "Đã nhập từ Clash Verge. Proxy hệ thống và TUN đang tắt.",
+        "successWithSkipped": "Đã nhập từ Clash Verge (đã bỏ qua {{skipped}} mục do thiếu tệp). Proxy hệ thống và TUN đang tắt.",
+        "failed": "Nhập thất bại: {{error}}"
       }
     },
     "backup": {

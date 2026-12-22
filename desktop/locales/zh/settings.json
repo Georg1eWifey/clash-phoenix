@@ -205,6 +205,7 @@
         },
         "fields": {
           "backupSetting": "备份设置",
+          "importFromClashVerge": "从 Clash Verge 导入",
           "runtimeConfig": "当前配置",
           "openConfDir": "配置目录",
           "openCoreDir": "内核目录",
@@ -360,6 +361,25 @@
       },
       "messages": {
         "autoEnterHint": "关闭窗口后，轻量模式将在 {{n}} 分钟后自动激活"
+      }
+    },
+    "vergeImport": {
+      "title": "从 Clash Verge 导入",
+      "description": "检测到现有的 Clash Verge 配置。选择要复制到 Clash Phoenix 的内容，不会修改您的 Clash Verge 文件。",
+      "foundSummary": "找到 {{subscriptions}} 个订阅和 {{local}} 个本地配置。",
+      "options": {
+        "profiles": "订阅和配置",
+        "settings": "应用设置"
+      },
+      "note": "导入后系统代理、虚拟网卡模式和开机自启将保持关闭，以免两个应用发生冲突。",
+      "actions": {
+        "import": "导入",
+        "notNow": "暂不导入"
+      },
+      "messages": {
+        "success": "已从 Clash Verge 导入。系统代理和虚拟网卡模式已关闭。",
+        "successWithSkipped": "已从 Clash Verge 导入（因缺少文件跳过 {{skipped}} 项）。系统代理和虚拟网卡模式已关闭。",
+        "failed": "导入失败：{{error}}"
       }
     },
     "backup": {

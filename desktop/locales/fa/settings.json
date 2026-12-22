@@ -205,6 +205,7 @@
         },
         "fields": {
           "backupSetting": "تنظیمات پشتیبان گیری",
+          "importFromClashVerge": "درون‌ریزی از Clash Verge",
           "runtimeConfig": "پیکربندی زمان اجرا",
           "openConfDir": "باز کردن پوشه برنامه",
           "openCoreDir": "باز کردن پوشه هسته",
@@ -360,6 +361,25 @@
       },
       "messages": {
         "autoEnterHint": "هنگام بستن پنجره، حالت LightWeight پس از {{n}} دقیقه به طور خودکار فعال می‌شود"
+      }
+    },
+    "vergeImport": {
+      "title": "درون‌ریزی از Clash Verge",
+      "description": "تنظیمات موجود Clash Verge یافت شد. موارد مورد نظر برای کپی به Clash Phoenix را انتخاب کنید. فایل‌های Clash Verge شما تغییر نخواهند کرد.",
+      "foundSummary": "{{subscriptions}} اشتراک و {{local}} پروفایل محلی یافت شد.",
+      "options": {
+        "profiles": "اشتراک‌ها و پروفایل‌ها",
+        "settings": "تنظیمات برنامه"
+      },
+      "note": "پراکسی سیستم، حالت TUN و اجرای خودکار پس از درون‌ریزی خاموش می‌مانند تا دو برنامه تداخل نداشته باشند.",
+      "actions": {
+        "import": "درون‌ریزی",
+        "notNow": "الان نه"
+      },
+      "messages": {
+        "success": "از Clash Verge درون‌ریزی شد. پراکسی سیستم و TUN خاموش هستند.",
+        "successWithSkipped": "از Clash Verge درون‌ریزی شد ({{skipped}} مورد به دلیل نبود فایل رد شد). پراکسی سیستم و TUN خاموش هستند.",
+        "failed": "درون‌ریزی ناموفق بود: {{error}}"
       }
     },
     "backup": {

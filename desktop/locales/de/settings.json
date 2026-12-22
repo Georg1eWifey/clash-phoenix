@@ -205,6 +205,7 @@
         },
         "fields": {
           "backupSetting": "Sicherungseinstellungen",
+          "importFromClashVerge": "Aus Clash Verge importieren",
           "runtimeConfig": "Aktuelle Konfiguration",
           "openConfDir": "Konfigurationsverzeichnis",
           "openCoreDir": "Kernverzeichnis",
@@ -360,6 +361,25 @@
       },
       "messages": {
         "autoEnterHint": "Nach dem Schließen des Fensters wird der Leichtgewichtige Modus automatisch nach {{n}} Minuten aktiviert."
+      }
+    },
+    "vergeImport": {
+      "title": "Aus Clash Verge importieren",
+      "description": "Eine vorhandene Clash Verge-Konfiguration wurde gefunden. Wählen Sie aus, was in Clash Phoenix kopiert werden soll. Ihre Clash Verge-Dateien bleiben unverändert.",
+      "foundSummary": "{{subscriptions}} Abonnements und {{local}} lokale Profile gefunden.",
+      "options": {
+        "profiles": "Abonnements und Profile",
+        "settings": "App-Einstellungen"
+      },
+      "note": "Systemproxy, TUN-Modus und automatischer Start bleiben nach dem Import deaktiviert, damit sich beide Apps nicht in die Quere kommen.",
+      "actions": {
+        "import": "Importieren",
+        "notNow": "Nicht jetzt"
+      },
+      "messages": {
+        "success": "Aus Clash Verge importiert. Systemproxy und TUN sind deaktiviert.",
+        "successWithSkipped": "Aus Clash Verge importiert ({{skipped}} wegen fehlender Dateien übersprungen). Systemproxy und TUN sind deaktiviert.",
+        "failed": "Import fehlgeschlagen: {{error}}"
       }
     },
     "backup": {

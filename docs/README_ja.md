@@ -38,7 +38,7 @@ v2.6.1 を Windows 11 環境（RTX 4070 SUPER）1 台で Clash Verge Rev の Tau
 
 アプリは 1 日 1 回アップデートを確認してバックグラウンドでダウンロードし、インストール準備ができたらサイドバーにボタンを出す。不要なら「設定」でオフにできる。Linux は VM 上のネイティブ Wayland 環境の Sway で動作確認した。Hyprland と macOS はまだ手動で確認していない。
 
-システムプロキシや TUN をオンにする前に、他のプロキシ管理クライアントは終了しておくこと。ポート、DNS、TUN、サービスを取り合ってしまう。Phoenix は独自の設定ディレクトリ（`io.github.georg1ewifey.clash-phoenix`）を使い Verge の設定には触らないので、移行する場合はプロファイルをインポートする。
+システムプロキシや TUN をオンにする前に、他のプロキシ管理クライアントは終了しておくこと。ポート、DNS、TUN、サービスを取り合ってしまう。Phoenix は独自の設定ディレクトリ（`io.github.georg1ewifey.clash-phoenix`）を使い、Verge の設定には触らない。初回起動時に Clash Verge のサブスクリプションと設定をコピーするか確認する。後から「設定」>「Phoenix 詳細設定」でも実行できる。
 
 ## ショートカット
 

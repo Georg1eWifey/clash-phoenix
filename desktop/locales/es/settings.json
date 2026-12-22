@@ -205,6 +205,7 @@
         },
         "fields": {
           "backupSetting": "Configuración de copia de seguridad",
+          "importFromClashVerge": "Importar desde Clash Verge",
           "runtimeConfig": "Configuración actual",
           "openConfDir": "Directorio de configuración",
           "openCoreDir": "Directorio del núcleo",
@@ -360,6 +361,25 @@
       },
       "messages": {
         "autoEnterHint": "Después de cerrar la ventana, el modo ligero se activará automáticamente después de {{n}} minutos"
+      }
+    },
+    "vergeImport": {
+      "title": "Importar desde Clash Verge",
+      "description": "Se encontró una configuración existente de Clash Verge. Elige qué copiar en Clash Phoenix. Tus archivos de Clash Verge no se modificarán.",
+      "foundSummary": "Se encontraron {{subscriptions}} suscripciones y {{local}} perfiles locales.",
+      "options": {
+        "profiles": "Suscripciones y perfiles",
+        "settings": "Ajustes de la aplicación"
+      },
+      "note": "El proxy del sistema, el modo TUN y el inicio automático permanecerán desactivados tras la importación para evitar conflictos entre ambas aplicaciones.",
+      "actions": {
+        "import": "Importar",
+        "notNow": "Ahora no"
+      },
+      "messages": {
+        "success": "Importado desde Clash Verge. El proxy del sistema y TUN están desactivados.",
+        "successWithSkipped": "Importado desde Clash Verge ({{skipped}} omitidos por archivos faltantes). El proxy del sistema y TUN están desactivados.",
+        "failed": "Error al importar: {{error}}"
       }
     },
     "backup": {

@@ -205,6 +205,7 @@
         },
         "fields": {
           "backupSetting": "Pengaturan Cadangan",
+          "importFromClashVerge": "Impor dari Clash Verge",
           "runtimeConfig": "Konfigurasi Runtime",
           "openConfDir": "Buka Direktori Konfigurasi",
           "openCoreDir": "Buka Direktori Core",
@@ -360,6 +361,25 @@
       },
       "messages": {
         "autoEnterHint": "Saat jendela ditutup, Mode Ringan akan diaktifkan secara otomatis setelah {{n}} menit"
+      }
+    },
+    "vergeImport": {
+      "title": "Impor dari Clash Verge",
+      "description": "Ditemukan pengaturan Clash Verge yang sudah ada. Pilih apa yang ingin disalin ke Clash Phoenix. File Clash Verge Anda tidak akan diubah.",
+      "foundSummary": "Ditemukan {{subscriptions}} langganan dan {{local}} profil lokal.",
+      "options": {
+        "profiles": "Langganan dan profil",
+        "settings": "Pengaturan aplikasi"
+      },
+      "note": "Proksi Sistem, Mode Tun, dan Mulai otomatis akan tetap nonaktif setelah impor agar kedua aplikasi tidak bentrok.",
+      "actions": {
+        "import": "Impor",
+        "notNow": "Nanti saja"
+      },
+      "messages": {
+        "success": "Diimpor dari Clash Verge. Proksi Sistem dan TUN nonaktif.",
+        "successWithSkipped": "Diimpor dari Clash Verge ({{skipped}} dilewati karena file tidak ditemukan). Proksi Sistem dan TUN nonaktif.",
+        "failed": "Impor gagal: {{error}}"
       }
     },
     "backup": {
