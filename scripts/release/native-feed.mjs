@@ -1,10 +1,11 @@
 // Build and promote the signed update feed for native packages.
 //
-//   node scripts/release/native-feed.mjs build <directory> <version>
+//   node scripts/release/native-feed.mjs build <directory> <version> [--without-macos]
 //   node scripts/release/native-feed.mjs promote [tag]
 //
 // `build` verifies every package against CVR_UPDATE_PUBKEY and writes
-// native-latest.json beside them. `promote` repeats that verification on a
+// native-latest.json beside them. A release may be published before its macOS
+// packages exist; every other package is always required. `promote` repeats that verification on a
 // published stable release, then copies its feed to the `updater` release that
 // installed applications poll. Uses only the Node.js standard library.
 import { execFileSync } from 'node:child_process'
@@ -31,6 +32,8 @@ const packages = (version) => ({
   [`Clash.Phoenix_${version}_armhf.deb`]: ['linux-armv7-deb'],
   [`Clash.Phoenix-${version}-1.armv7hl.rpm`]: ['linux-armv7-rpm'],
 })
+
+const isMacos = (name) => name.endsWith('.app.tar.gz')
 
 const required = (name) => {
   if (!env[name]) throw new Error(`${name} is required.`)
@@ -80,13 +83,14 @@ export function verifySignature(publicKey, signature, data) {
   )
 }
 
-export function buildFeed(directory, version) {
+export function buildFeed(directory, version, macos = true) {
   if (!/^\d+\.\d+\.\d+$/.test(version))
     throw new Error(`Stable semantic version expected (X.Y.Z), got: ${version}`)
   const base = `https://github.com/${required('GITHUB_REPOSITORY')}/releases/download/v${version}`
   const publicKey = required('CVR_UPDATE_PUBKEY')
   const platforms = {}
   for (const [name, keys] of Object.entries(packages(version))) {
+    if (!macos && isMacos(name)) continue
     const path = join(directory, name)
     const signature = readFileSync(`${path}.sig`, 'utf8').trim()
     if (!verifySignature(publicKey, signature, readFileSync(path)))
@@ -121,9 +125,12 @@ function promote(requested) {
     throw new Error(`${tag} has no ${FEED}; it was not built for native updates.`)
 
   const version = tag.slice(1)
+  const macos = release.assets.some(({ name }) => isMacos(name))
   const directory = mkdtempSync(join(tmpdir(), 'native-feed-'))
   try {
-    const names = Object.keys(packages(version)).flatMap((name) => [name, `${name}.sig`])
+    const names = Object.keys(packages(version))
+      .filter((name) => macos || !isMacos(name))
+      .flatMap((name) => [name, `${name}.sig`])
     gh(
       'release',
       'download',
@@ -133,7 +140,7 @@ function promote(requested) {
       ...[FEED, ...names].flatMap((name) => ['--pattern', name]),
     )
     const feed = join(directory, FEED)
-    if (!isDeepStrictEqual(JSON.parse(readFileSync(feed, 'utf8')), buildFeed(directory, version)))
+    if (!isDeepStrictEqual(JSON.parse(readFileSync(feed, 'utf8')), buildFeed(directory, version, macos)))
       throw new Error(`${FEED} does not match the packages in ${tag}.`)
 
     const releases = JSON.parse(gh('release', 'list', '--limit', '1000', '--json', 'tagName'))
@@ -157,13 +164,14 @@ function promote(requested) {
 
 if (import.meta.main) {
   const [command, ...args] = process.argv.slice(2)
-  if (command === 'build' && args.length === 2) {
-    const feed = buildFeed(...args)
+  const macos = args.at(-1) !== '--without-macos'
+  if (command === 'build' && args.length === (macos ? 2 : 3)) {
+    const feed = buildFeed(args[0], args[1], macos)
     writeFileSync(join(args[0], FEED), `${JSON.stringify(feed, null, 2)}\n`)
     console.log(`Verified ${Object.keys(feed.platforms).length} update targets.`)
   } else if (command === 'promote' && args.length <= 1) {
     promote(args[0])
   } else {
-    throw new Error('Usage: native-feed.mjs build <directory> <version> | promote [tag]')
+    throw new Error('Usage: native-feed.mjs build <directory> <version> [--without-macos] | promote [tag]')
   }
 }
