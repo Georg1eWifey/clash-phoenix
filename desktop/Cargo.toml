@@ -1,0 +1,161 @@
+[package]
+name = "clash-phoenix"
+version = "2.6.1"
+description = "A native GPUI desktop client for Mihomo"
+authors = ["Georg1eWifey", "zzzgydi", "Tunglies", "wonfen", "MystiPanda"]
+license = "GPL-3.0-only"
+repository = "https://github.com/Georg1eWifey/clash-phoenix"
+default-run = "clash-phoenix"
+build = "build.rs"
+edition = "2024"
+rust-version = "1.100"
+
+[lib]
+name = "app_lib"
+crate-type = ["rlib"]
+
+[features]
+ui-test = []
+frame-metrics = ["ui-test", "gpui/profiler"]
+tokio-trace = ["clash-verge-logging/tokio-trace"]
+chrome-trace = ["clash-verge-logging/chrome-trace"]
+
+[package.metadata.bundle]
+identifier = "io.github.georg1ewifey.clash-phoenix"
+
+[build-dependencies]
+winresource = "0.1"
+
+[dependencies]
+clash-verge-dns-policy = { workspace = true }
+clash-verge-draft = { workspace = true }
+clash-verge-task = { workspace = true }
+clash-verge-media-unlock = { workspace = true }
+clash-verge-logging = { workspace = true }
+clash-verge-i18n = { workspace = true }
+clash-verge-limiter = { workspace = true }
+clash-verge-subscription = { workspace = true }
+clash-verge-runtime-bundle = { workspace = true }
+clash-verge-config-render = { workspace = true }
+clash-verge-profile-script = { workspace = true }
+clash-verge-proxy-view = { workspace = true }
+clash-verge-profile = { workspace = true }
+clash-verge-backup-archive = { workspace = true }
+clash-verge-network = { workspace = true }
+clash-verge-sysinfo = { workspace = true }
+clash-verge-mihomo = { workspace = true }
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "x11", "wayland", "runtime_shaders"] }
+gpui-kit-assets = { version = "=1.1.0", features = ["bundled"] }
+gpui-component = { version = "=1.1.0", features = ["tree-sitter-yaml", "tree-sitter-javascript"] }
+async-channel = "2.5.0"
+url = "2.5.9"
+tray-icon = "0.27.0"
+global-hotkey = "0.8.0"
+image = { version = "0.25.10", default-features = false, features = ["ico", "png", "jpeg"] }
+resvg = { version = "=0.49.0", default-features = false }
+regex = "1"
+memchr = "2.8.3"
+psl = "2"
+qrcode = { version = "0.14", default-features = false }
+rust-embed = { version = "8.14.0", features = ["debug-embed"] }
+semver = "1"
+minisign-verify = "0.3.0"
+parking_lot = { workspace = true }
+anyhow = { workspace = true }
+tokio = { workspace = true, features = ["process", "fs", "io-util", "net"] }
+log = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+serde_yaml_ng = { workspace = true }
+tristr = { workspace = true }
+socket2 = { workspace = true }
+warp = { version = "0.4.4", features = ["server"] }
+open = "5.4.5"
+dirs = "7.0.0"
+nanoid = "0.5"
+chrono = { workspace = true }
+reqwest = { workspace = true }
+sysproxy = { git = "https://github.com/clash-verge-rev/sysproxy-rs.git", rev = "995ad8130bc6b9c5afb6ee46196dc60111baae76", version = "0.7.3", features = [
+  "guard",
+] }
+network-interface = "2.0.5"
+zip = { workspace = true }
+flate2 = "1.1.11"
+reqwest_dav = "0.4.0"
+aes-gcm = { version = "0.11.1" }
+base64 = "0.23.1"
+getrandom = "0.4.4"
+futures = { workspace = true }
+gethostname = "1.1.0"
+backon = { version = "1.7.1", features = ["tokio-sleep"] }
+tracing = { workspace = true }
+async-trait = "0.1.92"
+clash_verge_service_ipc = { git = "https://github.com/clash-verge-rev/clash-verge-service-ipc.git", branch = "main", version = "2.8.2", default-features = false, features = ["client"] }
+arc-swap = "1.9.5"
+tokio-rustls = "0.26.6"
+rustls = { version = "0.23.49", features = ["aws_lc_rs"] }
+bytes = "1.12.2"
+tokio-util = { version = "0.7.20", features = ["time"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+rfd = "0.18.0"
+# Upstream has no session-end signal support on Linux; see crates/clash-verge-signal.
+clash-verge-signal = { workspace = true }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+rfd = { version = "0.18.0", default-features = false, features = ["common-controls-v6"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tar = "0.4.46"
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", features = [
+  "NSString",
+  "NSDictionary",
+  "NSAttributedString",
+] }
+objc2-app-kit = { version = "0.3.2", features = [
+  "NSAttributedString",
+  "NSStatusItem",
+  "NSStatusBarButton",
+  "NSButton",
+  "NSControl",
+  "NSResponder",
+  "NSView",
+  "NSFont",
+  "NSFontDescriptor",
+  "NSColor",
+  "NSParagraphStyle",
+  "NSStringDrawing",
+  "NSText",
+] }
+
+[target.'cfg(windows)'.dependencies]
+dunce = "1.0.5"
+deelevate = { workspace = true }
+quick-xml = "0.42.0"
+runas = "=1.2.0"
+winreg = "0.56.0"
+windows-service = "0.8.1"
+windows = { version = "0.101.0", features = [
+  "Win32_System_Com",
+  "Win32_System_Ole",
+  "Win32_System_TaskScheduler",
+  "Win32_System_Variant",
+] }
+raw-window-handle = "0.6"
+windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Graphics_Dwm"] }
+
+[target.'cfg(not(windows))'.dependencies]
+auto-launch = "0.6.0"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+warp = { version = "0.4.4", features = ["test"] }
+
+[lints]
+workspace = true

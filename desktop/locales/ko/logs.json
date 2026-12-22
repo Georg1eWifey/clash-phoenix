@@ -1,0 +1,9 @@
+{
+  "page": {
+    "title": "로그"
+  },
+  "actions": {
+    "showDescending": "최신순",
+    "showAscending": "오래된 순"
+  }
+}

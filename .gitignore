@@ -1,0 +1,13 @@
+.DS_Store
+dist
+*.local
+update.json
+.vscode
+.idea
+.old
+.changelog_backups
+target
+.vfox.toml
+.vfox
+.claude
+.zed

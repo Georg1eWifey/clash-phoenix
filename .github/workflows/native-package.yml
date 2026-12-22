@@ -1,0 +1,229 @@
+name: Native Packages
+
+# Builds unpublished packages. Callers decide what to sign for updates and where
+# to upload, so nothing here holds a write token or the updater signing key.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to build; defaults to the caller's commit
+        type: string
+        default: ''
+      version:
+        description: Version accepted by scripts/release/version.sh
+        type: string
+        default: current
+      targets:
+        description: Whitespace-separated Rust target triples
+        type: string
+        default: >-
+          x86_64-pc-windows-msvc
+          aarch64-pc-windows-msvc
+          x86_64-apple-darwin
+          aarch64-apple-darwin
+          x86_64-unknown-linux-gnu
+          aarch64-unknown-linux-gnu
+          armv7-unknown-linux-gnueabihf
+      updates:
+        description: Embed this repository's update feed when it is configured
+        type: boolean
+        default: false
+    secrets:
+      APPLE_CERTIFICATE:
+        required: false
+      APPLE_CERTIFICATE_PASSWORD:
+        required: false
+      APPLE_SIGNING_IDENTITY:
+        required: false
+      APPLE_ID:
+        required: false
+      APPLE_PASSWORD:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
+    outputs:
+      version:
+        description: Version stamped into every package
+        value: ${{ jobs.plan.outputs.version }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: short
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      version: ${{ steps.plan.outputs.version }}
+      updates: ${{ steps.plan.outputs.updates }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve targets, version and update feed
+        id: plan
+        env:
+          TARGETS: ${{ inputs.targets }}
+          VERSION: ${{ inputs.version }}
+          UPDATES: ${{ inputs.updates }}
+          PUBKEY: ${{ vars.CVR_UPDATE_PUBKEY }}
+          ENDPOINT: ${{ vars.CVR_UPDATE_ENDPOINT }}
+          PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          entries=()
+          seen=' '
+          for target in $TARGETS; do
+            case "$target" in
+              x86_64-pc-windows-msvc | aarch64-pc-windows-msvc) os=windows-latest ;;
+              x86_64-apple-darwin | aarch64-apple-darwin) os=macos-latest ;;
+              x86_64-unknown-linux-gnu | aarch64-unknown-linux-gnu | armv7-unknown-linux-gnueabihf) os=ubuntu-22.04 ;;
+              *) echo "::error::Unsupported target $target"; exit 1 ;;
+            esac
+            if [[ "$seen" == *" $target "* ]]; then
+              echo "::error::Duplicate target $target"
+              exit 1
+            fi
+            seen+="$target "
+            entries+=("{\"os\":\"$os\",\"target\":\"$target\"}")
+          done
+          if (( ${#entries[@]} == 0 )); then
+            echo '::error::No targets selected.'
+            exit 1
+          fi
+
+          version="$(bash scripts/release/version.sh resolve "$VERSION")"
+
+          updates=false
+          if [[ "$UPDATES" == true && -z "$PUBKEY$ENDPOINT" ]]; then
+            echo '::warning::CVR_UPDATE_PUBKEY and CVR_UPDATE_ENDPOINT are not set; in-app updates are disabled in this build.'
+          elif [[ "$UPDATES" == true ]]; then
+            feed="github.com/$GITHUB_REPOSITORY/releases/download/updater/native-latest.json"
+            if [[ -z "$PUBKEY" || "$PUBKEY" == *$'\n'* ]]; then
+              echo '::error::CVR_UPDATE_PUBKEY must be a single-line minisign public key.'
+              exit 1
+            elif [[ "$ENDPOINT" != "https://$feed" && "$ENDPOINT" != https://*/"$feed" ]]; then
+              echo "::error::CVR_UPDATE_ENDPOINT must serve https://$feed, directly or through a mirror."
+              exit 1
+            elif [[ "$PRIVATE" == true ]]; then
+              echo '::error::Installed applications cannot download updates from a private repository. Unset the CVR_UPDATE_* variables or make the repository public.'
+              exit 1
+            fi
+            updates=true
+          fi
+
+          {
+            echo "matrix=[$(IFS=,; echo "${entries[*]}")]"
+            echo "version=$version"
+            echo "updates=$updates"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.target }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+          targets: ${{ matrix.target }}
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          prefix-key: 'v1-native'
+          shared-key: ${{ matrix.os }}-${{ matrix.target }}
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: bash scripts/release/linux-deps.sh "$TARGET"
+
+      - name: Install NSIS
+        if: runner.os == 'Windows'
+        env:
+          NSIS_VERSION: '3.13'
+          NSIS_SHA256: ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8
+        run: |
+          cd "$(cygpath "$RUNNER_TEMP")"
+          curl --fail --location --silent --show-error --retry 5 --output nsis.zip \
+            "https://downloads.sourceforge.net/project/nsis/NSIS%203/$NSIS_VERSION/nsis-$NSIS_VERSION.zip"
+          echo "$NSIS_SHA256  nsis.zip" | sha256sum --check
+          unzip -oq nsis.zip
+          echo "CVR_MAKENSIS=$(cygpath -w "$PWD/nsis-$NSIS_VERSION/makensis.exe")" >> "$GITHUB_ENV"
+
+      - name: Stamp version
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: bash scripts/release/version.sh set "$VERSION"
+
+      - name: Prepare core, service and resources
+        run: cargo run -p xtask --locked -- prepare --release --target "$TARGET"
+
+      - name: Build application
+        env:
+          CVR_UPDATE_ENDPOINT: ${{ needs.plan.outputs.updates == 'true' && vars.CVR_UPDATE_ENDPOINT || '' }}
+          CVR_UPDATE_PUBKEY: ${{ needs.plan.outputs.updates == 'true' && vars.CVR_UPDATE_PUBKEY || '' }}
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
+        run: |
+          cargo build --release --locked -p clash-phoenix --target "$TARGET"
+
+          # Updates are either fully configured in the binary or not shipped.
+          if [[ -n "$CVR_UPDATE_ENDPOINT" ]]; then
+            binary="${CARGO_TARGET_DIR:-target}/$TARGET/release/clash-phoenix"
+            [[ "$RUNNER_OS" != Windows ]] || binary+=.exe
+            for value in "$CVR_UPDATE_ENDPOINT" "$CVR_UPDATE_PUBKEY"; do
+              if ! LC_ALL=C grep -qaF -- "$value" "$binary"; then
+                echo "::error::The application does not embed the configured update setting: $value"
+                exit 1
+              fi
+            done
+          fi
+
+      - name: Package
+        if: runner.os != 'macOS'
+        run: cargo run -p xtask --locked -- package --installer --target "$TARGET"
+
+      - name: Package, sign and notarize
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          cargo run -p xtask --locked -- package --target "$TARGET"
+          bash scripts/release/macos-package.sh "$TARGET"
+
+      - name: Collect packages
+        run: bash scripts/release/collect-packages.sh "$TARGET" packages
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.target }}
+          path: packages/*
+          if-no-files-found: error
+          compression-level: 0

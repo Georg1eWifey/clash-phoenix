@@ -1,0 +1,44 @@
+name: 问题反馈 / Bug report
+description: Report a reproducible Clash Phoenix problem
+title: '[Bug] '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先查找类似问题，移除所有凭证和订阅链接。请勿提交完整配置、备份或原始日志。
+        Search existing Phoenix issues first. Remove credentials and subscription links.
+        Never attach complete profiles, backups or raw logs.
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述 / What happened?
+      description: Include the expected result and what you observed.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      description: Use a small artificial example where possible.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Phoenix 和内核版本 / Phoenix and Mihomo versions
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: 操作系统和版本 / Operating system and version
+      description: For Linux, include the desktop environment and X11 or Wayland.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 脱敏诊断信息 / Sanitized diagnostics
+      description: For display issues, include the renderer and GPU shown in Settings → Graphics & display.
+      render: text

@@ -1,0 +1,33 @@
+name: Backend Guardrails
+
+on:
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "xtask/src/checks.rs"
+      - "xtask/src/checks/**"
+      - ".github/workflows/backend-guardrails.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  banned-patterns:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: xtask
+          save-if: false
+
+      - name: Check application source rules
+        run: cargo xtask check guardrails
+
+      - name: Check that app languages define the same keys
+        if: ${{ !cancelled() }}
+        run: cargo xtask check locales

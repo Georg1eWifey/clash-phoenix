@@ -1,0 +1,293 @@
+name: Release Build
+
+on:
+  # Selecting the publication checkbox on a merged version PR. The definition and
+  # tooling always come from main, never from the PR branch.
+  pull_request_target:
+    types: [edited]
+    branches: [main]
+  push:
+    # -rc tag 时预览发布, 跳过 telegram 通知、跳过 winget 提交、跳过更新源文件更新
+    tags:
+      - 'v*.*.*'
+permissions:
+  contents: read
+concurrency:
+  group: release-publication
+  cancel-in-progress: false
+
+jobs:
+  prepare_release:
+    name: Approve Snapshot and Prepare Draft Release
+    if: >-
+      ${{ github.event_name == 'push' ||
+          (github.event.changes.body &&
+           github.event.pull_request.merged == true &&
+           github.event.pull_request.head.repo.full_name == github.repository &&
+           github.event.pull_request.user.login == 'github-actions[bot]' &&
+           startsWith(github.event.pull_request.head.ref, 'release/v') &&
+           contains(github.event.pull_request.body, '[x] Publish this approved release')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    outputs:
+      release_tag: ${{ steps.source.outputs.release_tag }}
+      source_sha: ${{ steps.source.outputs.source_sha }}
+      channel: ${{ steps.source.outputs.channel }}
+      release_id: ${{ steps.draft.outputs.id }}
+    steps:
+      - name: Checkout trusted release tooling
+        uses: actions/checkout@v7
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26.15.1'
+      - name: Check update signing configuration
+        env:
+          CVR_UPDATE_PUBKEY: ${{ vars.CVR_UPDATE_PUBKEY }}
+          CVR_UPDATE_ENDPOINT: ${{ vars.CVR_UPDATE_ENDPOINT }}
+          UPDATER_PRIVATE_KEY: ${{ secrets.UPDATER_PRIVATE_KEY }}
+          PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          if [[ -n "$CVR_UPDATE_PUBKEY$CVR_UPDATE_ENDPOINT" ]]; then
+            feed="github.com/$GITHUB_REPOSITORY/releases/download/updater/native-latest.json"
+            if [[ -z "$CVR_UPDATE_PUBKEY" || "$CVR_UPDATE_PUBKEY" == *$'\n'* ]]; then
+              echo '::error::CVR_UPDATE_PUBKEY must be a single-line minisign public key.'
+              exit 1
+            elif [[ "$CVR_UPDATE_ENDPOINT" != "https://$feed" && "$CVR_UPDATE_ENDPOINT" != https://*/"$feed" ]]; then
+              echo "::error::CVR_UPDATE_ENDPOINT must serve https://$feed, directly or through a mirror."
+              exit 1
+            elif [[ "$PRIVATE" == true ]]; then
+              echo '::error::Installed applications cannot download updates from a private repository. Unset the CVR_UPDATE_* variables or make the repository public.'
+              exit 1
+            elif [[ -z "$UPDATER_PRIVATE_KEY" ]]; then
+              echo '::error::CVR_UPDATE_PUBKEY is set without the UPDATER_PRIVATE_KEY secret.'
+              exit 1
+            fi
+          fi
+      - name: Validate source and publish the approved snapshot
+        id: source
+        env:
+          RELEASE_COMMAND: ${{ github.event_name == 'push' && 'validate-tag' || 'publish' }}
+        run: node scripts/release/release.mjs "$RELEASE_COMMAND"
+
+      - name: Create or reuse draft release
+        id: draft
+        env:
+          RELEASE_TAG: ${{ steps.source.outputs.release_tag }}
+          SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
+        run: node scripts/release/release.mjs prepare-draft
+
+  build:
+    name: Build
+    needs: [prepare_release]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/native-package.yml
+    with:
+      ref: ${{ needs.prepare_release.outputs.source_sha }}
+      updates: true
+    secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+  upload_packages:
+    name: Attest and Upload Packages
+    needs: [prepare_release, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare_release.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26.15.1'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: packages
+          merge-multiple: true
+      - name: Sign update packages and build the feed
+        if: ${{ needs.prepare_release.outputs.channel == 'stable' && vars.CVR_UPDATE_PUBKEY != '' }}
+        env:
+          CVR_UPDATE_PUBKEY: ${{ vars.CVR_UPDATE_PUBKEY }}
+          UPDATER_PRIVATE_KEY: ${{ secrets.UPDATER_PRIVATE_KEY }}
+          UPDATER_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_PRIVATE_KEY_PASSWORD }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
+          bash scripts/release/sign-updates.sh packages
+          node scripts/release/native-feed.mjs build packages "$VERSION"
+      # GitHub does not offer attestations to private personal repositories.
+      - name: Attest packages
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: packages/*
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.prepare_release.outputs.release_tag }}
+        run: gh release upload "$RELEASE_TAG" packages/* --clobber
+
+  update_tag:
+    name: Publish Completed Release
+    outputs:
+      source_sha: ${{ needs.prepare_release.outputs.source_sha }}
+      channel: ${{ needs.prepare_release.outputs.channel }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    needs: [prepare_release, upload_packages]
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ needs.prepare_release.outputs.release_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare_release.outputs.source_sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26.15.1'
+
+      - name: Group changelog platforms
+        run: bash ./scripts/release/group-platforms.sh
+
+      - name: Fetch UPDATE logs
+        run: bash ./scripts/release/extract-update-logs.sh
+
+      - name: Generate release.txt
+        run: |
+          VERSION="${RELEASE_TAG#v}" \
+          DOWNLOAD_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG" \
+            bash scripts/release/render-release-notes.sh > release.txt
+
+      - name: Verify release tag still points to the approved source
+        env:
+          SOURCE_SHA: ${{ needs.prepare_release.outputs.source_sha }}
+        run: node scripts/release/release.mjs verify-target
+
+      - name: Publish Release
+        env:
+          RELEASE_ID: ${{ needs.prepare_release.outputs.release_id }}
+          PRERELEASE: ${{ needs.prepare_release.outputs.channel == 'rc' }}
+        run: |
+          if [ -z "$RELEASE_ID" ]; then
+            echo "::error::No prepared release ID found for $RELEASE_TAG."
+            exit 1
+          fi
+
+          release_info=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq '[.tag_name, .draft, (.assets | length), .html_url] | @tsv')
+          IFS=$'\t' read -r release_tag _ asset_count release_url <<< "$release_info"
+
+          if [ "$release_tag" != "$RELEASE_TAG" ]; then
+            echo "::error::Prepared release $RELEASE_ID belongs to $release_tag, expected $RELEASE_TAG."
+            exit 1
+          fi
+
+          if [ "$asset_count" -eq 0 ]; then
+            echo "::error::Prepared release $RELEASE_ID has no uploaded assets."
+            exit 1
+          fi
+
+          echo "Publishing release $RELEASE_ID ($release_url) with $asset_count assets."
+
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+            -f name="Clash Phoenix $RELEASE_TAG" \
+            -F body=@release.txt \
+            -F draft=false \
+            -F prerelease="$PRERELEASE" \
+            --silent
+
+  prepare-next-dev:
+    name: Prepare Next Dev Version
+    if: ${{ needs.update_tag.outputs.channel == 'stable' }}
+    needs: [prepare_release, update_tag]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    concurrency:
+      group: prepare-release
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE_TAG: ${{ needs.prepare_release.outputs.release_tag }}
+      SOURCE_SHA: ${{ needs.prepare_release.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26.15.1'
+      - name: Prepare version and changelog PR
+        run: node scripts/release/release.mjs next-dev
+
+  release-update:
+    if: ${{ needs.update_tag.outputs.channel == 'stable' && vars.CVR_UPDATE_PUBKEY != '' }}
+    name: Promote Update Feed
+    needs: [prepare_release, update_tag]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/updater.yml
+    with:
+      tag: ${{ needs.prepare_release.outputs.release_tag }}
+
+  submit-to-winget:
+    # Opt-in: set WINGET_IDENTIFIER to this project's own package identifier.
+    if: >-
+      ${{ !failure() && !cancelled() && needs.update_tag.result == 'success' &&
+          needs.update_tag.outputs.channel == 'stable' && vars.WINGET_IDENTIFIER != '' }}
+    name: Submit to Winget
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    needs: [prepare_release, build, update_tag, release-update]
+    steps:
+      - name: Submit to Winget
+        uses: vedantmgoyal9/winget-releaser@main
+        with:
+          identifier: ${{ vars.WINGET_IDENTIFIER }}
+          version: ${{ needs.build.outputs.version }}
+          release-tag: ${{ needs.prepare_release.outputs.release_tag }}
+          installers-regex: '_(arm64|x64|x86)-setup\.exe$'
+          token: ${{ secrets.WINGET_TOKEN }}
+
+  notify-telegram:
+    # Opt-in: set TELEGRAM_CHAT_ID to this project's own channel.
+    if: >-
+      ${{ !failure() && !cancelled() && needs.update_tag.result == 'success' &&
+          needs.update_tag.outputs.channel == 'stable' && vars.TELEGRAM_CHAT_ID != '' }}
+    name: Notify Telegram
+    needs: [build, update_tag, release-update, submit-to-winget]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/telegram-notify.yml
+    with:
+      ref: ${{ needs.update_tag.outputs.source_sha }}
+      version: ${{ needs.build.outputs.version }}
+      build_type: release
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

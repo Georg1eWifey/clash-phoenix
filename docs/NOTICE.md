@@ -1,0 +1,31 @@
+# Licensing and credits
+
+Clash Phoenix is a modified distribution of Clash Verge Rev under the
+[GNU General Public License version 3](../LICENSE). Copyright in the upstream
+work remains with its respective authors, including the Clash Verge and Clash
+Verge Rev contributors. Phoenix replaces the desktop interface, integration,
+branding and build system and adapts the Rust backend. See the
+[upstream starting point](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c)
+and [upstream history](Changelog.history.md).
+
+The controller client in [crates/clash-verge-mihomo](../crates/clash-verge-mihomo)
+includes adapted code from the [original Mihomo integration](https://github.com/clash-verge-rev/tauri-plugin-mihomo/tree/43648f00f599762d7db96179d6737046cbf293b4).
+Its source notices identify the original authors and revision.
+
+## Bundled artwork and type
+
+- [Phoenix artwork](../desktop/icons/phoenix.svg) is the source for the application
+  and status icons. It is distributed with this project under the project license.
+- [Maple Mono NF](https://github.com/subframe7536/maple-font) uses the
+  [SIL Open Font License](../desktop/assets/fonts/MapleMono-LICENSE.txt).
+- [Google Material icons](https://github.com/google/material-design-icons) use the
+  [Apache License 2.0](../desktop/assets/material/LICENSE).
+- The palettes are based on the published [Rosé Pine colors](https://rosepinetheme.com/en/palette/).
+
+## Runtime components
+
+Rust dependency versions and source locations are recorded in [Cargo.lock](../Cargo.lock).
+The core, privileged service helpers and geographic data have separate release cycles.
+[Preparation metadata](../xtask/src/config.rs) identifies their sources and versions.
+Redistributors should retain license and attribution files and provide corresponding
+source for the specific binaries they distribute.

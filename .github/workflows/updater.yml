@@ -1,0 +1,42 @@
+name: Updater CI
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable tag; defaults to the latest release
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: Published stable tag; defaults to the latest release
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    name: Verify and Promote Update Feed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26.15.1'
+      - name: Promote the signed feed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CVR_UPDATE_PUBKEY: ${{ vars.CVR_UPDATE_PUBKEY }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          if [[ "$PRIVATE" == true ]]; then
+            echo '::error::Installed applications cannot download updates from a private repository.'
+            exit 1
+          fi
+          node scripts/release/native-feed.mjs promote ${RELEASE_TAG:+"$RELEASE_TAG"}

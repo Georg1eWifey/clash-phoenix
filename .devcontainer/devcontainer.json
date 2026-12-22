@@ -1,0 +1,59 @@
+{
+  "name": "Clash Phoenix",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu26.04",
+  "features": {
+    "ghcr.io/devcontainers/features/rust:1": {
+      "version": "1.100.1",
+      "profile": "default"
+    },
+    "ghcr.io/devcontainers/features/git:1": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "rust-lang.rust-analyzer",
+        "redhat.vscode-yaml",
+        "ms-vscode.hexeditor",
+        "streetsidesoftware.code-spell-checker"
+      ],
+      "settings": {
+        "rust-analyzer.check.command": "clippy",
+        "editor.formatOnSave": true,
+        "[rust]": {
+          "editor.defaultFormatter": "rust-lang.rust-analyzer"
+        }
+      }
+    }
+  },
+  "forwardPorts": [
+    7890,
+    7891,
+    9090
+  ],
+  "portsAttributes": {
+    "7890": {
+      "label": "Clash HTTP Proxy",
+      "onAutoForward": "silent"
+    },
+    "7891": {
+      "label": "Clash SOCKS Proxy",
+      "onAutoForward": "silent"
+    },
+    "9090": {
+      "label": "Clash API",
+      "onAutoForward": "silent"
+    }
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "mounts": [
+    "source=clash-phoenix-cargo-registry,target=/home/vscode/.cargo/registry,type=volume",
+    "source=clash-phoenix-cargo-git,target=/home/vscode/.cargo/git,type=volume"
+  ],
+  "containerEnv": {
+    "RUST_BACKTRACE": "1"
+  },
+  "containerUser": "vscode",
+  "remoteUser": "vscode",
+  "shutdownAction": "stopContainer"
+}

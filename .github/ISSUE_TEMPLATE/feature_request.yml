@@ -1,0 +1,19 @@
+name: 功能请求 / Feature request
+description: Suggest an improvement to Clash Phoenix
+title: '[Feature] '
+labels: ['enhancement']
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: 使用场景 / What are you trying to do?
+      description: Describe the task and the limitation you encounter in Phoenix.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 期望结果 / What should change?
+      description: Explain the expected result. Remove any credentials and private URLs.
+    validations:
+      required: true

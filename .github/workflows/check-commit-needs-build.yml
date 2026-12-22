@@ -1,0 +1,81 @@
+name: Check Commit Needs Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag name to check against (default: autobuild)'
+        required: false
+        default: 'autobuild'
+        type: string
+      force_build:
+        description: 'Force build regardless of checks'
+        required: false
+        default: false
+        type: boolean
+  workflow_call:
+    inputs:
+      tag_name:
+        description: 'Release tag name to check against (default: autobuild)'
+        required: false
+        default: 'autobuild'
+        type: string
+      force_build:
+        description: 'Force build regardless of checks'
+        required: false
+        default: false
+        type: boolean
+    outputs:
+      should_run:
+        description: 'Whether the build should run'
+        value: ${{ jobs.check_commit.outputs.should_run }}
+      autobuild_version:
+        description: 'The generated autobuild version string'
+        value: ${{ jobs.check_commit.outputs.autobuild_version }}
+
+permissions:
+  contents: read
+
+jobs:
+  check_commit:
+    name: Check Commit Needs Build
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+      autobuild_version: ${{ steps.check.outputs.autobuild_version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compare the latest application change with published packages
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ inputs.tag_name || 'autobuild' }}
+          FORCE_BUILD: ${{ inputs.force_build }}
+        run: |
+          version="$(bash scripts/release/version.sh resolve autobuild)"
+          base="${version%%+*}"
+          commit="${version##*.}"
+          echo "🏷️  Autobuild version: $version"
+          echo "autobuild_version=$version" >> "$GITHUB_OUTPUT"
+
+          # Package names carry the version, so they show what was last published.
+          # GitHub Releases sanitizes '+' to '.' in uploaded asset filenames.
+          assets="$(gh release view "$TAG_NAME" --json assets --jq '.assets[].name' 2>/dev/null || true)"
+          published="[_-]${base//./\\.}[.+]autobuild\\.[0-9]{4}\\.${commit}[_-]"
+          if [[ "$FORCE_BUILD" == true ]]; then
+            echo '🚀 Force build requested'
+            should_run=true
+          elif grep -qE "$published" <<< "$assets"; then
+            echo "❌ $base at $commit is already published, no build needed"
+            should_run=false
+          else
+            echo "✅ No packages for $base at $commit, build needed"
+            should_run=true
+          fi
+          echo "should_run=$should_run" >> "$GITHUB_OUTPUT"

@@ -1,0 +1,83 @@
+name: SignPath Test
+
+# Requires this project's own SignPath account: the SIGNPATH_ORGANIZATION_ID and
+# SIGNPATH_PROJECT_SLUG variables and the SIGNPATH_API_TOKEN secret.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  configuration:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a SignPath project
+        env:
+          ORGANIZATION: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: |
+          if [[ -z "$ORGANIZATION" || -z "$PROJECT" || -z "$TOKEN" ]]; then
+            echo '::error::Set SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG and SIGNPATH_API_TOKEN first.'
+            exit 1
+          fi
+
+  build:
+    needs: configuration
+    permissions:
+      contents: read
+    uses: ./.github/workflows/native-package.yml
+    with:
+      targets: x86_64-pc-windows-msvc
+
+  sign-windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Find unsigned installer
+        id: unsigned
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          id="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=native-x86_64-pc-windows-msvc" \
+            --jq '.artifacts | sort_by(.created_at) | last | .id // empty')"
+          [[ -n "$id" ]] || { echo '::error::The unsigned installer artifact is missing.'; exit 1; }
+          echo "artifact-id=$id" >> "$GITHUB_OUTPUT"
+
+      - name: Sign with SignPath test certificate
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: 'test-signing'
+          artifact-configuration-slug: 'initial'
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Inspect installer signature
+        shell: pwsh
+        run: |
+          $installers = @(Get-ChildItem -Path signed/*-setup.exe)
+          if ($installers.Count -eq 0) {
+            throw 'No signed *-setup.exe installer found in signed/'
+          }
+          $installers | ForEach-Object {
+            $signature = Get-AuthenticodeSignature -LiteralPath $_.FullName
+            if (-not $signature.SignerCertificate) {
+              throw "No Authenticode signer certificate found for $($_.Name)"
+            }
+            $signature | Format-List Path, Status, StatusMessage, SignerCertificate
+          }
+
+      - name: Upload signed test installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-x64-test-signed
+          path: signed/*-setup.exe
+          if-no-files-found: error

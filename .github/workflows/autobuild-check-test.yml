@@ -1,0 +1,25 @@
+name: Autobuild Check Logic Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check_commit:
+    name: Check Autobuild Should Run Logic
+    uses: ./.github/workflows/check-commit-needs-build.yml
+
+  report:
+    name: Report
+    needs: check_commit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Output should_run result
+        env:
+          SHOULD_RUN: ${{ needs.check_commit.outputs.should_run }}
+          VERSION: ${{ needs.check_commit.outputs.autobuild_version }}
+        run: |
+          echo "Result: $SHOULD_RUN ($VERSION)"
+          [[ "$SHOULD_RUN" == true || "$SHOULD_RUN" == false ]]

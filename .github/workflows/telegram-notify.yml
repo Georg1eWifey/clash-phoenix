@@ -1,0 +1,75 @@
+name: Telegram Notify
+
+# Sends nothing unless the repository defines its own chat: TELEGRAM_CHAT_ID for
+# releases, TELEGRAM_AUTOBUILD_CHAT_ID for AutoBuild.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to notify (e.g. 2.4.7), defaults to the desktop/Cargo.toml version'
+        required: false
+        default: current
+        type: string
+      build_type:
+        description: 'Build type'
+        required: false
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - autobuild
+  workflow_call:
+    inputs:
+      ref:
+        required: false
+        type: string
+      version:
+        required: true
+        type: string
+      build_type:
+        required: true
+        type: string
+    secrets:
+      TELEGRAM_BOT_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  notify-telegram:
+    name: Notify Telegram
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Group changelog platforms
+        run: bash ./scripts/release/group-platforms.sh
+
+      - name: Fetch UPDATE logs
+        run: bash ./scripts/release/extract-update-logs.sh
+
+      - name: Install Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26.15.1'
+
+      - name: Send Telegram Notification
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ inputs.build_type == 'autobuild' && vars.TELEGRAM_AUTOBUILD_CHAT_ID || inputs.build_type == 'release' && vars.TELEGRAM_CHAT_ID || '' }}
+          BUILD_TYPE: ${{ inputs.build_type }}
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="$(bash scripts/release/version.sh resolve "$REQUESTED_VERSION")"
+          tag="v$VERSION"
+          [[ "$BUILD_TYPE" != autobuild ]] || tag=autobuild
+          DOWNLOAD_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
+          export VERSION DOWNLOAD_URL
+          bash scripts/release/render-release-notes.sh > release.txt
+          node scripts/release/telegram.mjs

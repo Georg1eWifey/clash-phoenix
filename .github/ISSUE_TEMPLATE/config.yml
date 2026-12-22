@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用指南 / Getting started
+    url: https://github.com/Georg1eWifey/clash-phoenix#readme
+    about: Read the setup, migration and shortcut guide for Clash Phoenix.

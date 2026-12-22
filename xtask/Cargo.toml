@@ -1,0 +1,22 @@
+[package]
+name = "xtask"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[package.metadata.cvr]
+platform = "native"
+
+[dependencies]
+anyhow = { workspace = true }
+flate2 = "1.1.11"
+reqwest = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tokio = { workspace = true, features = ["signal"] }
+toml = "0.8.23"
+zip = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,127 @@
+name: Auto Build
+
+on:
+  workflow_dispatch:
+  # Scheduled publishing is opt-in: set AUTOBUILD_ENABLED to 'true'.
+  schedule:
+    # UTC+8 06:00, 18:00 -> UTC 22:00, 10:00
+    - cron: '0 10,22 * * *'
+permissions: write-all
+env:
+  TAG_NAME: autobuild
+  TAG_CHANNEL: AutoBuild
+concurrency:
+  group: '${{ github.workflow }} - ${{ github.head_ref || github.ref }}'
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check_commit:
+    name: Check Commit Needs Build
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.AUTOBUILD_ENABLED == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/check-commit-needs-build.yml
+    with:
+      tag_name: autobuild
+      force_build: ${{ github.event_name == 'workflow_dispatch' }}
+
+  update_tag:
+    name: Update tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    needs: check_commit
+    if: ${{ needs.check_commit.outputs.should_run == 'true' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Group changelog platforms
+        run: bash ./scripts/release/group-platforms.sh
+
+      - name: Fetch UPDATE logs
+        run: bash ./scripts/release/extract-update-logs.sh
+
+      - name: Generate release.txt
+        env:
+          VERSION: ${{ needs.check_commit.outputs.autobuild_version }}
+        run: |
+          DOWNLOAD_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG_NAME" \
+            bash scripts/release/render-release-notes.sh > release.txt
+
+      - name: Upload Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ env.TAG_NAME }}
+          target_commitish: ${{ github.sha }}
+          name: 'Clash Phoenix ${{ env.TAG_CHANNEL }}'
+          body_path: release.txt
+          prerelease: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+          generate_release_notes: false
+
+  clean_old_assets:
+    name: Clean Old Release Assets
+    needs: [check_commit, update_tag]
+    if: ${{ needs.check_commit.outputs.should_run == 'true' && needs.update_tag.result == 'success' }}
+
+    uses: ./.github/workflows/clean-old-assets.yml
+    with:
+      tag_name: autobuild
+      dry_run: false
+      autobuild_version: ${{ needs.check_commit.outputs.autobuild_version }}
+
+  build:
+    name: Build
+    needs: [check_commit, update_tag]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/native-package.yml
+    with:
+      ref: ${{ github.sha }}
+      version: ${{ needs.check_commit.outputs.autobuild_version }}
+      updates: true
+    secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+  upload_packages:
+    name: Upload Packages
+    needs: [update_tag, clean_old_assets, build]
+    # One failing platform must not withhold test packages for the others.
+    if: ${{ !cancelled() && needs.update_tag.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: packages
+          merge-multiple: true
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$TAG_NAME" packages/* --clobber
+
+  notify-telegram:
+    # Opt-in: set TELEGRAM_AUTOBUILD_CHAT_ID to this project's own channel.
+    if: ${{ vars.TELEGRAM_AUTOBUILD_CHAT_ID != '' }}
+    name: Notify Telegram
+    needs: [check_commit, build, upload_packages]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/telegram-notify.yml
+    with:
+      ref: ${{ github.sha }}
+      version: ${{ needs.check_commit.outputs.autobuild_version }}
+      build_type: autobuild
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
