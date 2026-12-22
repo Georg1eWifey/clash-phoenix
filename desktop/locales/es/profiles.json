@@ -4,7 +4,8 @@
       "updateAll": "Actualizar todas las suscripciones",
       "viewRuntimeConfig": "Ver configuración en tiempo de ejecución",
       "reactivate": "Reactivar suscripciones",
-      "import": "Importar"
+      "import": "Importar",
+      "addNodes": "Añadir nodos"
     },
     "batch": {
       "actions": {
@@ -20,7 +21,7 @@
       "title": "Batch Operations"
     },
     "importForm": {
-      "placeholder": "Enlace del archivo de suscripción",
+      "placeholder": "URL o enlaces",
       "actions": {
         "paste": "Pegar"
       }
@@ -247,6 +248,23 @@
       "errors": {
         "invalidYaml": "No es un YAML válido: {{message}}"
       }
+    },
+    "nodes": {
+      "destination": "Añadir a",
+      "newProfile": "Nuevo perfil local",
+      "copyRules": "Copiar reglas de",
+      "noCopy": "No copiar reglas",
+      "links": "Enlaces de nodos",
+      "placeholder": "Uno por línea o Base64",
+      "remoteHint": "Los nodos añadidos se conservan al actualizar la suscripción.",
+      "localHint": "Los nodos añadidos se guardan con el perfil. El archivo YAML no cambia.",
+      "copyHint": "Se copian una sola vez las reglas, los proveedores de reglas y los grupos. Los grupos usarán los nodos del nuevo perfil.",
+      "defaultHint": "Un perfil creado solo con enlaces dirige todo el tráfico al nodo seleccionado.",
+      "invalid": "Revisa cada enlace. Introduce un enlace compatible por línea o una lista en Base64.",
+      "invalidLine": "La línea {{line}} no es un enlace de nodo compatible.",
+      "conflict": "Ya se usa el nombre de un nodo o grupo. Asigna un nombre único a cada nodo.",
+      "noRules": "Este perfil no tiene reglas guardadas. Elige otro origen.",
+      "noNodes": "Añade nodos o un proveedor de proxies antes de copiar las reglas."
     }
   }
 }

@@ -15,7 +15,7 @@ use crate::{
     },
 };
 use anyhow::{Context as _, Result, anyhow, bail};
-use clash_verge_logging::{Type, logging};
+use phoenix_logging::{Type, logging};
 use std::{
     ffi::OsStr,
     fs::File,
@@ -406,7 +406,7 @@ fn stage_core(target: &Path, package: &[u8], version: &str) -> Result<StagedCore
 }
 
 fn create_staging_file(directory: &Path, core_name: &OsStr) -> Result<(PathBuf, File)> {
-    use clash_verge_task::retry::{RetryError, RetryPolicy, retry_sync};
+    use phoenix_task::retry::{RetryError, RetryPolicy, retry_sync};
     retry_sync(
         RetryPolicy::fixed(
             std::num::NonZeroUsize::MIN.saturating_add(31),

@@ -4,7 +4,8 @@
       "updateAll": "更新所有訂閱",
       "viewRuntimeConfig": "查看執行時訂閱",
       "reactivate": "重新啟用訂閱",
-      "import": "匯入"
+      "import": "匯入",
+      "addNodes": "新增節點"
     },
     "batch": {
       "actions": {
@@ -20,7 +21,7 @@
       "title": "批次操作"
     },
     "importForm": {
-      "placeholder": "訂閱檔網址",
+      "placeholder": "訂閱網址或節點連結",
       "actions": {
         "paste": "貼上"
       }
@@ -247,6 +248,23 @@
       "errors": {
         "invalidYaml": "YAML 格式無效：{{message}}"
       }
+    },
+    "nodes": {
+      "destination": "新增至",
+      "newProfile": "建立本機訂閱",
+      "copyRules": "複製規則來源",
+      "noCopy": "不複製規則",
+      "links": "節點連結",
+      "placeholder": "每行一條，支援 Base64",
+      "remoteHint": "更新訂閱後，新增的節點仍會保留。",
+      "localHint": "新增的節點會隨設定檔儲存，YAML 檔案保持不變。",
+      "copyHint": "一次複製規則、規則集和代理群組。群組會使用新訂閱的節點。",
+      "defaultHint": "僅使用連結建立訂閱時，所有流量都會通過所選節點。",
+      "invalid": "請檢查節點連結。每行輸入一條支援的連結，或貼上 Base64 清單。",
+      "invalidLine": "第 {{line}} 行不是支援的節點連結。",
+      "conflict": "節點或群組名稱已被使用，請為每個節點設定不同的名稱。",
+      "noRules": "此訂閱沒有已儲存的規則，請選擇其他訂閱。",
+      "noNodes": "複製規則前，請新增節點或代理集合。"
     }
   }
 }

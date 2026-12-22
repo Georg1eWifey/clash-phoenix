@@ -1,12 +1,12 @@
 use anyhow::Result;
-use clash_verge_logging::{LoggerConfig, Type, logging};
+use phoenix_logging::{LoggerConfig, Type, logging};
 
 use crate::{
     core::{CoreManager, manager::RunningMode, service},
     utils::dirs,
 };
 
-pub use clash_verge_logging::Logger;
+pub use phoenix_logging::Logger;
 
 const fn should_sync_service_writer(running_mode: RunningMode) -> bool {
     matches!(running_mode, RunningMode::Service)

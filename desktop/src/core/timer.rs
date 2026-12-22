@@ -6,10 +6,10 @@ use crate::{
     utils::resolve::is_resolve_done,
 };
 use anyhow::{Context as _, Result};
-use clash_verge_draft::Draft;
-use clash_verge_logging::{Type, logging, logging_error};
-use clash_verge_profile::SubscriptionSchedule as TaskSchedule;
 use futures::{FutureExt as _, StreamExt as _};
+use phoenix_draft::Draft;
+use phoenix_logging::{Type, logging, logging_error};
+use phoenix_profile::SubscriptionSchedule as TaskSchedule;
 use std::{collections::HashMap, panic::AssertUnwindSafe, time::Duration};
 use tokio::{
     sync::{mpsc, oneshot},

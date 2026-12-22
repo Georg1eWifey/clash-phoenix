@@ -14,8 +14,8 @@ use crate::config::Config;
 use crate::core::handle;
 use crate::singleton;
 use crate::utils::{dirs, help};
-use clash_verge_logging::{Type, logging};
-use clash_verge_profile_script::MainDeclaration;
+use phoenix_logging::{Type, logging};
+use phoenix_profile_script::MainDeclaration;
 
 const SYNTAX_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -29,7 +29,7 @@ async fn validation_fingerprint(yaml: &str) -> u64 {
     let binary = dirs::clash_core_path(core.as_str());
     // The test run reads geo databases from the app dir; a geo update must revalidate.
     let geo = dirs::app_home_dir().into_iter().flat_map(|dir| {
-        clash_verge_runtime_bundle::GEO_ASSETS
+        phoenix_runtime_bundle::GEO_ASSETS
             .iter()
             .map(move |asset| dir.join(asset))
     });
@@ -253,8 +253,7 @@ impl CoreConfigValidator {
         };
 
         logging!(debug, Type::Validate, "验证脚本文件: {}", path);
-        let syntax =
-            crate::process::AsyncHandler::spawn_blocking(move || clash_verge_profile_script::validate(&content));
+        let syntax = crate::process::AsyncHandler::spawn_blocking(move || phoenix_profile_script::validate(&content));
         let result = match tokio::time::timeout(SYNTAX_CHECK_TIMEOUT, syntax).await {
             Ok(Ok(evaluated)) => evaluated,
             Ok(Err(join_err)) => Err(format!("syntax check task failed: {join_err}")),

@@ -24,6 +24,7 @@ fn rejects_ambiguous_or_empty_requests() {
         "validate --deep",
         "validate extra",
         "cross",
+        "cross --target a --task test",
         "pre-push",
         "format other",
     ] {

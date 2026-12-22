@@ -4,7 +4,7 @@
 use std::net::IpAddr;
 
 use anyhow::{Result, bail};
-use clash_verge_mihomo::models::ConnectionMetaData;
+use phoenix_mihomo::models::ConnectionMetaData;
 use serde::Deserialize as _;
 use serde_yaml_ng::{Mapping, Value};
 

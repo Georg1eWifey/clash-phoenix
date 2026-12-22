@@ -173,14 +173,17 @@
           "showTrayMenu": "Show Tray Menu",
           "disable": "Disable"
         },
+        "logoOptions": {
+          "moveWindow": "Move Window"
+        },
         "fields": {
           "language": "Language",
-          "themeMode": "Theme Mode",
+          "themeMode": "Color Scheme",
           "trayClickEvent": "Tray Click Event",
           "copyEnvType": "Copy Env Type",
           "startPage": "Start Page",
+          "logoAction": "Logo Click",
           "startupScript": "Startup Script",
-          "themeSetting": "Theme Setting",
           "layoutSetting": "Layout Setting",
           "misc": "Miscellaneous",
           "hotkeySetting": "Hotkey Setting"
@@ -221,6 +224,8 @@
       "theme": {
         "title": "Theme Setting",
         "fields": {
+          "background": "Background",
+          "surface": "Surface",
           "primaryColor": "Primary Color",
           "secondaryColor": "Secondary Color",
           "primaryText": "Primary Text",
@@ -229,10 +234,29 @@
           "warningColor": "Warning Color",
           "errorColor": "Error Color",
           "successColor": "Success Color",
-          "fontFamily": "Font Family"
+          "fontFamily": "Font Family",
+          "startFrom": "Start from",
+          "hue": "Hue",
+          "saturation": "Saturation and brightness"
+        },
+        "groups": {
+          "custom": "My Themes",
+          "overrides": "Color Overrides"
+        },
+        "actions": {
+          "create": "New Theme",
+          "edit": "Edit Theme",
+          "back": "Back to themes"
         },
         "messages": {
-          "colorHint": "Leave a field empty to use the default color. Use #RGB, #RRGGBB or #RRGGBBAA."
+          "colorHint": "Leave a field empty to use the default color. Use #RGB, #RRGGBB or #RRGGBBAA.",
+          "search": "Search themes",
+          "noMatch": "No themes match your search",
+          "systemHint": "Follows the light or dark mode of your system",
+          "overrideHint": "Applies to System, Rosé Pine, Rosé Pine Dawn and Rosé Pine Moon. Other themes keep their own colors.",
+          "invalidHex": "Use #RGB or #RRGGBB",
+          "lowContrast": "Text may be hard to read on these backgrounds",
+          "confirmDelete": "Delete \"{{name}}\"? This cannot be undone."
         }
       },
       "layout": {

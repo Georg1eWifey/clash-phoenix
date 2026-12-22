@@ -8,9 +8,9 @@ use crate::{
     core::{CoreManager, proxy_control},
     process::AsyncHandler,
 };
-use clash_verge_logging::{Type, logging};
-use clash_verge_task::scheduled_task::{self, CoalescingJob};
 use parking_lot::Mutex;
+use phoenix_logging::{Type, logging};
+use phoenix_task::scheduled_task::{self, CoalescingJob};
 use std::sync::LazyLock;
 use sysproxy::NetworkServiceMonitor;
 

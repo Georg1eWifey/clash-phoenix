@@ -14,8 +14,8 @@ use crate::{
     },
 };
 use anyhow::{Result, bail};
-use clash_verge_logging::{Type, logging};
-use clash_verge_profile::RemoteUpdate;
+use phoenix_logging::{Type, logging};
+use phoenix_profile::RemoteUpdate;
 use tristr::alias::String;
 
 async fn should_update_profile(uid: &str, ignore_auto_update: bool) -> Result<Option<(String, Option<PrfOption>)>> {
@@ -66,7 +66,7 @@ async fn perform_profile_update(
         System,
     }
 
-    let result = clash_verge_task::retry::try_strategies(
+    let result = phoenix_task::retry::try_strategies(
         Strategy::Configured,
         [Strategy::Clash, Strategy::System],
         |strategy| async move {
@@ -113,11 +113,14 @@ async fn perform_profile_update(
     let last_err = match result {
         Ok((strategy, downloaded)) => {
             // A persistence error must not replay a successful download with another transport.
+            let _write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
             let profiles = Config::profiles().await;
             let snapshot = profiles.latest_arc();
             let current = snapshot.get_item(uid)?;
             current.check_remote_source(url)?;
-            let refresh = prepare_remote_refresh(downloaded, options).await?;
+            // Local additions may have created a companion while the download was in flight.
+            let current_options = PrfOption::merge(current.option.as_ref(), overrides);
+            let refresh = prepare_remote_refresh(downloaded, current_options.as_ref()).await?;
             save_remote_refresh(uid, url, refresh).await?;
             if !matches!(strategy, Strategy::Configured) {
                 handle::Handle::notice(NoticeStatus::UpdateWithClashProxy, profile_name.as_str());

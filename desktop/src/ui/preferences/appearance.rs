@@ -10,14 +10,10 @@ use crate::ui::kit;
 
 use super::{
     Preferences,
-    fields::{Choice, InputKey, Toggle},
+    fields::{Choice, Toggle},
     general::icon_button,
-    interaction::mark,
-    model::{
-        HOME_CARD_DEFS, THEME_COLOR_DEFS, TrayIconKind, display_file_name, is_default_menu_order, nav_item_label,
-        parse_hex_color,
-    },
-    widgets::{field_error, list_item, row, section},
+    model::{HOME_CARD_DEFS, TrayIconKind, display_file_name, is_default_menu_order, nav_item_label},
+    widgets::{list_item, row, section},
 };
 
 impl Preferences {
@@ -28,111 +24,6 @@ impl Preferences {
             .child(self.navigation_section(cx))
             .child(self.home_cards_section(cx))
             .child(self.tray_section(cx))
-    }
-
-    pub(super) fn theme_section(&self, cx: &Context<Self>) -> Div {
-        let colors = crate::ui::style::Palette::current(cx);
-        let dirty = self.theme_dirty();
-        let pending = self.is_pending("theme_setting");
-        let swatches: Vec<_> = THEME_COLOR_DEFS
-            .iter()
-            .enumerate()
-            .map(|(ix, def)| {
-                let key = InputKey::ThemeColor(ix as u8);
-                let raw = self.input_value(key, cx);
-                let fallback = def.field.default_hex(colors);
-                let preview = parse_hex_color(if raw.trim().is_empty() { &fallback } else { &raw });
-                let swatch = div()
-                    .size(px(22.))
-                    .flex_shrink_0()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .when_some(preview, |el, color| el.bg(color));
-                let label = kit::tr(def.label_key, def.fallback);
-                let field = div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .w(px(196.))
-                    .child(kit::muted(label.clone(), cx))
-                    .child(
-                        kit::row()
-                            .child(swatch)
-                            .child(div().flex_1().min_w_0().child(self.text_input(key, None, None, cx))),
-                    );
-                mark(field, &label, cx)
-            })
-            .collect();
-
-        let font_label = kit::tr("settings.components.verge.theme.fields.fontFamily", "Font Family");
-        let font = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(kit::muted(font_label.clone(), cx))
-            .child(self.text_input(InputKey::FontFamily, None, None, cx));
-
-        section(
-            kit::tr("settings.components.verge.theme.title", "Theme Setting"),
-            None,
-            cx,
-        )
-        .child(
-            kit::column()
-                .gap_3()
-                .py_2()
-                .border_t_1()
-                .border_color(cx.theme().border.opacity(0.7))
-                .child(
-                    kit::row()
-                        .flex_wrap()
-                        .child(kit::heading(colors.name()))
-                        .child(div().flex_1())
-                        .children(
-                            colors
-                                .swatches()
-                                .into_iter()
-                                .map(|value| div().size(px(18.)).rounded_full().bg(gpui::rgb(value))),
-                        ),
-                )
-                .child(kit::muted(
-                    kit::tr(
-                        "settings.components.verge.theme.messages.colorHint",
-                        "Leave a field empty to use the default color. Use #RGB, #RRGGBB or #RRGGBBAA.",
-                    ),
-                    cx,
-                ))
-                .child(div().flex().flex_wrap().gap_3().children(swatches))
-                .child(mark(font, &font_label, cx))
-                .when_some(self.theme_error.clone(), |el, err| el.child(field_error(err, cx)))
-                .child(
-                    kit::row()
-                        .justify_end()
-                        .child(
-                            kit::button(
-                                "theme-reset",
-                                kit::tr("shared.actions.resetToDefault", "Reset to Default"),
-                            )
-                            .ghost()
-                            .disabled(!self.loaded || pending)
-                            .on_click(cx.listener(|this, _, window, cx| this.reset_theme(window, cx))),
-                        )
-                        .child(
-                            kit::button("theme-revert", kit::tr("shared.actions.cancel", "Cancel"))
-                                .ghost()
-                                .disabled(!dirty)
-                                .on_click(cx.listener(|this, _, window, cx| this.revert_theme_inputs(window, cx))),
-                        )
-                        .child(
-                            kit::button("theme-save", kit::tr("shared.actions.save", "Save"))
-                                .primary()
-                                .loading(pending)
-                                .disabled(!self.loaded || !dirty || pending)
-                                .on_click(cx.listener(|this, _, window, cx| this.save_theme(window, cx))),
-                        ),
-                ),
-        )
     }
 
     fn display_section(&self, cx: &Context<Self>) -> Div {

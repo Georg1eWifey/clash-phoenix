@@ -68,6 +68,7 @@ verge_registry! {
     tray_event => [TrayClick];
     env_type => NoEffect;
     start_page => NoEffect;
+    logo_action => NoEffect;
     startup_script => NoEffect;
     traffic_graph => NoEffect;
     enable_memory_usage => NoEffect;
@@ -145,7 +146,7 @@ verge_registry! {
 }
 
 pub(super) fn clash_effects(patch: &serde_yaml_ng::Mapping) -> EffectPlan {
-    use clash_verge_logging::{Type, logging};
+    use phoenix_logging::{Type, logging};
     let mut effects = Effects::new();
     for key in patch.keys() {
         effects.extend(match key.as_str() {

@@ -5,7 +5,7 @@ use crate::{
     utils::server,
 };
 use anyhow::Result;
-use clash_verge_logging::{Type, logging};
+use phoenix_logging::{Type, logging};
 use std::{
     mem::DropGuard,
     sync::atomic::{AtomicBool, Ordering},

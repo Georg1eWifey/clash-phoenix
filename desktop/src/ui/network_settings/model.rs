@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use clash_verge_mihomo::models::BaseConfig;
-use clash_verge_proxy_view::ProxyViewV1;
+use phoenix_mihomo::models::BaseConfig;
+use phoenix_proxy_view::ProxyViewV1;
 use serde_yaml_ng::{Mapping, Value};
 
 use crate::cmd::{AutoProxy, SystemProxy};
@@ -1149,9 +1149,9 @@ pub(super) fn resolve_tunnel_group_members(proxy_view: &ProxyViewV1, group_name:
     let mut members = Vec::new();
     for member in &group.members {
         let (name, interactable) = match member {
-            clash_verge_proxy_view::ProxyMemberRef::Group { name } => (name.as_str(), true),
-            clash_verge_proxy_view::ProxyMemberRef::Node { name, .. } => (name.as_str(), true),
-            clash_verge_proxy_view::ProxyMemberRef::Unresolved { name, .. } => (name.as_str(), false),
+            phoenix_proxy_view::ProxyMemberRef::Group { name } => (name.as_str(), true),
+            phoenix_proxy_view::ProxyMemberRef::Node { name, .. } => (name.as_str(), true),
+            phoenix_proxy_view::ProxyMemberRef::Unresolved { name, .. } => (name.as_str(), false),
         };
         if super::validation::is_chain_node_name(name) {
             continue;

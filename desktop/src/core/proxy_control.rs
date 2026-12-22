@@ -16,9 +16,9 @@ use crate::{
     },
 };
 use anyhow::{Result, ensure};
-use clash_verge_logging::{Type, logging};
 use clash_verge_service_ipc::{MacosProxyConfig, OwnerSessionProof, ProxyApplyOutcome};
-use clash_verge_task::watch_task;
+use phoenix_logging::{Type, logging};
+use phoenix_task::watch_task;
 use std::{
     borrow::Borrow,
     future::Future,
@@ -555,7 +555,7 @@ pub async fn clear() -> Result<()> {
 
 /// A failed system call is usually a transient RPC hiccup, so give it a few tries.
 async fn clear_with_retry() -> Result<()> {
-    use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
+    use phoenix_task::retry::{RetryError, RetryPolicy, retry};
     retry(
         RetryPolicy::fixed(
             std::num::NonZeroUsize::MIN.saturating_add((CLEAR_ATTEMPTS - 1) as usize),

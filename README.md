@@ -14,9 +14,19 @@
   <img src="docs/preview_dark.png" alt="Clash Phoenix">
 </picture>
 
-I forked [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) and replaced the Tauri/React UI with native Rust and GPUI. It still runs Mihomo underneath and keeps the same config and profile formats.
+Clash Phoenix is a native desktop client for Mihomo written in Rust and GPUI. It is its own project, and it still reads the same config and profile formats as Clash Verge, so you can move your profiles over.
 
-Measured on one Windows 11 machine (RTX 4070 SUPER) against the original Tauri build: Home is usable in 220 ms vs 577 ms and uses around 81 MiB vs 263 MiB of memory. A 100k-rule list is visible in 345 ms vs 1,015 ms. That's just one machine; the method is in [scripts/perf/GUIDE.md](scripts/perf/GUIDE.md).
+Measured on v2.6.1 on one Windows 11 machine (RTX 4070 SUPER) against the Tauri build of Clash Verge Rev: Home is usable in 220 ms vs 577 ms and uses around 81 MiB vs 263 MiB of memory. A 100k-rule list is visible in 345 ms vs 1,015 ms. That's just one machine; the method is in [scripts/perf/GUIDE.md](scripts/perf/GUIDE.md).
+
+## Themes and node links
+
+![Six Clash Phoenix Home pages side by side in different themes](docs/themes.png)
+
+The theme picker has 22 presets with search and keyboard control, plus custom themes built from ten colors. The logo, tray icon, charts, and code editors follow the theme.
+
+![The Add nodes dialog creating a new profile from pasted links with rules copied from another profile](docs/add_nodes.png)
+
+You can paste share links (`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `wireguard`, `http`, `socks`) or a Base64 list into an existing profile or a new one. Web subscription URLs still import as subscriptions. A new profile can copy the rules, rule providers, and proxy groups of another profile, and the copied groups use the new profile's nodes. Added nodes survive subscription refreshes, show up under Edit Proxies, and leave local YAML files unchanged, comments included.
 
 ## Install
 
@@ -41,6 +51,10 @@ Close any other proxy manager before turning on system proxy or TUN, or they'll 
 | `Ctrl+B` | `⌘B` | Toggle sidebar |
 | `Ctrl+W` | `⌘W` | Hide window to tray |
 
+Mouse side buttons go back and forward through pages. Hold the middle button and move to scroll, or click it once to keep scrolling until the next click. Middle-button scrolling is off on Linux, where it pastes.
+
+Clicking the logo opens search by default. Settings > Logo Click changes it to the theme picker, Home, Settings, moving the window on Windows, or nothing on other systems.
+
 ## Build
 
 Install Rust through rustup (pinned in [rust-toolchain.toml](rust-toolchain.toml)) and the native prerequisites listed in [CONTRIBUTING.md](CONTRIBUTING.md#development-setup).
@@ -57,6 +71,6 @@ Pushing a version tag has GitHub Actions build and publish every target; see [Re
 
 ## Credits
 
-Forked from [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) at [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). Uses [Mihomo](https://github.com/MetaCubeX/mihomo), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component), [Rosé Pine](https://rosepinetheme.com/en/palette/), and [Maple Mono](https://github.com/subframe7536/maple-font). Full licensing and attribution are in [docs/NOTICE.md](docs/NOTICE.md).
+Started from [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) at [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). Uses [Mihomo](https://github.com/MetaCubeX/mihomo), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component), and [Maple Mono](https://github.com/subframe7536/maple-font). The built-in themes use the [Rosé Pine](https://rosepinetheme.com/en/palette/) palette and others. Every source, with full licensing and attribution, is in [docs/NOTICE.md](docs/NOTICE.md).
 
 [Privacy](PRIVACY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](Changelog.md) · [GPL-3.0](LICENSE)

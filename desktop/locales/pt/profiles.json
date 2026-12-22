@@ -4,7 +4,8 @@
       "updateAll": "Atualizar todos os perfis",
       "viewRuntimeConfig": "Ver configuração em execução",
       "reactivate": "Reativar perfis",
-      "import": "Importar"
+      "import": "Importar",
+      "addNodes": "Adicionar nós"
     },
     "batch": {
       "actions": {
@@ -20,7 +21,7 @@
       "title": "Operações em lote"
     },
     "importForm": {
-      "placeholder": "URL do perfil",
+      "placeholder": "URL ou links de nós",
       "actions": {
         "paste": "Colar"
       }
@@ -247,6 +248,23 @@
       "errors": {
         "invalidYaml": "Este YAML não é válido: {{message}}"
       }
+    },
+    "nodes": {
+      "destination": "Adicionar a",
+      "newProfile": "Novo perfil local",
+      "copyRules": "Copiar regras de",
+      "noCopy": "Não copiar regras",
+      "links": "Links de nós",
+      "placeholder": "Um por linha ou Base64",
+      "remoteHint": "Os nós adicionados permanecem no perfil após as atualizações da assinatura.",
+      "localHint": "Os nós adicionados são salvos com o perfil. O arquivo YAML não é alterado.",
+      "copyHint": "As regras, os provedores de regras e os grupos serão copiados uma única vez. Os grupos usarão os nós do novo perfil.",
+      "defaultHint": "Um perfil criado apenas com links encaminha todo o tráfego pelo nó selecionado.",
+      "invalid": "Verifique cada link. Insira um link compatível por linha ou uma lista em Base64.",
+      "invalidLine": "A linha {{line}} não é um link de nó compatível.",
+      "conflict": "Um nome de nó ou grupo já está em uso. Escolha um nome exclusivo para cada nó.",
+      "noRules": "Este perfil não tem regras salvas. Escolha outra origem.",
+      "noNodes": "Adicione nós ou um provedor de proxies antes de copiar as regras."
     }
   }
 }

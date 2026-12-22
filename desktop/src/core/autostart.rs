@@ -1,12 +1,12 @@
 use crate::config::Config;
 use anyhow::Result;
-use clash_verge_logging::{Type, logging};
+use phoenix_logging::{Type, logging};
 
 pub async fn update_launch() -> Result<()> {
     let enabled = Config::verge().await.latest_arc().enable_auto_launch.unwrap_or(false);
     logging!(info, Type::System, "Setting auto-launch enabled state to: {enabled}");
     #[cfg(windows)]
-    crate::utils::schtasks::set_auto_launch(enabled, clash_verge_sysinfo::is_admin()).await?;
+    crate::utils::schtasks::set_auto_launch(enabled, phoenix_sysinfo::is_admin()).await?;
 
     #[cfg(not(windows))]
     tokio::task::spawn_blocking(move || -> Result<()> {
@@ -16,7 +16,7 @@ pub async fn update_launch() -> Result<()> {
         #[cfg(target_os = "macos")]
         builder
             .set_app_name(crate::utils::dirs::APP_ID)
-            .set_use_launch_agent(true);
+            .set_macos_launch_mode(auto_launch::MacOSLaunchMode::LaunchAgent);
         #[cfg(not(target_os = "macos"))]
         builder.set_app_name("Clash Phoenix");
         let launcher = builder.build()?;

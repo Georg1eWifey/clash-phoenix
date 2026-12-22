@@ -10,12 +10,12 @@ use crate::{
 };
 use anyhow::{Result, bail};
 use arc_swap::ArcSwap;
-use clash_verge_logging::{Type, logging};
 use global_hotkey::{
     GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
     hotkey::{Code, HotKey},
 };
 use parking_lot::RwLock;
+use phoenix_logging::{Type, logging};
 use std::{
     cell::RefCell,
     collections::HashMap,

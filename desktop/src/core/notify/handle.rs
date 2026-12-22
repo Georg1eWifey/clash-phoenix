@@ -1,6 +1,6 @@
 use super::NoticeStatus;
 use crate::singleton;
-use clash_verge_mihomo::Mihomo;
+use phoenix_mihomo::Mihomo;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},

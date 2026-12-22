@@ -421,6 +421,7 @@ impl NetworkSettings {
             let dismissed = pending.clone();
             dialog
                 .centered()
+                .entrance(gpui_component::dialog::DialogEntrance::Fade)
                 .width(px(460.))
                 .show_cancel(true)
                 .title(tr("settings.modals.dns.protection.title", "Enable DNS Overwrite?"))

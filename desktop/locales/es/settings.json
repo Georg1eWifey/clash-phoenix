@@ -99,9 +99,9 @@
       }
     },
     "appearance": {
-      "light": "Light",
-      "dark": "Dark",
-      "system": "System"
+      "light": "Claro",
+      "dark": "Oscuro",
+      "system": "Sistema"
     },
     "clash": {
       "title": "Ajustes de Clash",
@@ -173,14 +173,17 @@
           "showTrayMenu": "Mostrar menú de la bandeja",
           "disable": "Deshabilitar"
         },
+        "logoOptions": {
+          "moveWindow": "Mover la ventana"
+        },
         "fields": {
           "language": "Configuración de idioma",
-          "themeMode": "Modo de tema",
+          "themeMode": "Esquema de colores",
           "trayClickEvent": "Evento de clic en el icono de la bandeja",
           "copyEnvType": "Copiar tipo de variable de entorno",
           "startPage": "Página de inicio",
+          "logoAction": "Clic en el logotipo",
           "startupScript": "Script de inicio",
-          "themeSetting": "Configuración de tema",
           "layoutSetting": "Configuración de la interfaz",
           "misc": "Ajustes varios",
           "hotkeySetting": "Configuración de atajos de teclado"
@@ -221,6 +224,8 @@
       "theme": {
         "title": "Configuración de tema",
         "fields": {
+          "background": "Fondo",
+          "surface": "Superficie",
           "primaryColor": "Color principal",
           "secondaryColor": "Color secundario",
           "primaryText": "Color principal del texto",
@@ -229,10 +234,29 @@
           "warningColor": "Color de advertencia",
           "errorColor": "Color de error",
           "successColor": "Color de éxito",
-          "fontFamily": "Familia tipográfica"
+          "fontFamily": "Familia tipográfica",
+          "startFrom": "Partir de",
+          "hue": "Tono",
+          "saturation": "Saturación y brillo"
+        },
+        "groups": {
+          "custom": "Mis temas",
+          "overrides": "Colores personalizados"
+        },
+        "actions": {
+          "create": "Nuevo tema",
+          "edit": "Editar tema",
+          "back": "Volver a los temas"
         },
         "messages": {
-          "colorHint": "Deje un campo vacío para usar el color predeterminado. Use #RGB, #RRGGBB o #RRGGBBAA."
+          "colorHint": "Deje un campo vacío para usar el color predeterminado. Use #RGB, #RRGGBB o #RRGGBBAA.",
+          "search": "Buscar temas",
+          "noMatch": "Ningún tema coincide con la búsqueda",
+          "systemHint": "Sigue el modo claro u oscuro del sistema",
+          "overrideHint": "Se aplica a Sistema, Rosé Pine, Rosé Pine Dawn y Rosé Pine Moon. Los demás temas conservan sus propios colores.",
+          "invalidHex": "Use #RGB o #RRGGBB",
+          "lowContrast": "El texto puede ser difícil de leer sobre estos fondos",
+          "confirmDelete": "¿Eliminar \"{{name}}\"? Esta acción no se puede deshacer."
         }
       },
       "layout": {

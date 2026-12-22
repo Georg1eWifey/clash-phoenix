@@ -5,7 +5,7 @@ use crate::core::manager::CLASH_LOGGER;
 use crate::core::proxy_control::{self, SysproxyFailure};
 use crate::core::service::{SERVICE_MANAGER, ServiceStatus};
 use anyhow::Result;
-use clash_verge_logging::{Type, logging};
+use phoenix_logging::{Type, logging};
 use std::{mem::DropGuard, path::Path};
 use tristr::alias::String;
 

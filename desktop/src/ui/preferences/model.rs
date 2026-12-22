@@ -7,7 +7,7 @@ use gpui_component::select::SelectItem;
 use tristr::alias::String as TriString;
 
 use crate::{
-    config::{ClashInfo, IVerge, IVergeTestItem, IVergeTheme},
+    config::{ClashInfo, ColorScheme, IVerge, IVergeTestItem, IVergeTheme},
     feat,
     ui::kit,
 };
@@ -255,6 +255,7 @@ pub(super) const HOTKEY_FUNCTIONS: &[HotkeyFuncDef] = &[
     },
 ];
 
+use super::theme::scheme;
 pub(super) use crate::ui::style::{ThemeColorField, parse_hex_color};
 
 #[derive(Clone, Copy, Debug)]
@@ -454,7 +455,8 @@ impl ThemePaletteDraft {
         }
     }
 
-    pub(super) fn validate_and_build(&self, preserved_css: Option<&str>) -> Result<(Self, IVergeTheme), ThemeColorDef> {
+    /// The colours in the form they are stored, or the first field that is not a colour.
+    pub(super) fn normalized(&self) -> Result<Self, ThemeColorDef> {
         let mut normalized = Self {
             font_family: self.font_family.trim().to_owned(),
             ..Self::default()
@@ -464,19 +466,7 @@ impl ThemePaletteDraft {
             let parsed = normalize_hex_color(raw).map_err(|()| *def)?;
             normalized.set_color(def.field, parsed.unwrap_or_default());
         }
-        let payload = IVergeTheme {
-            primary_color: non_empty_tristr(&normalized.primary_color),
-            secondary_color: non_empty_tristr(&normalized.secondary_color),
-            primary_text: non_empty_tristr(&normalized.primary_text),
-            secondary_text: non_empty_tristr(&normalized.secondary_text),
-            info_color: non_empty_tristr(&normalized.info_color),
-            warning_color: non_empty_tristr(&normalized.warning_color),
-            error_color: non_empty_tristr(&normalized.error_color),
-            success_color: non_empty_tristr(&normalized.success_color),
-            font_family: non_empty_tristr(&normalized.font_family),
-            css_injection: preserved_css.map(TriString::from),
-        };
-        Ok((normalized, payload))
+        Ok(normalized)
     }
 }
 
@@ -566,6 +556,7 @@ pub(super) struct PreferencesSnapshot {
     pub(super) language: String,
     pub(super) env_type: String,
     pub(super) start_page: String,
+    pub(super) logo_action: String,
     pub(super) auto_check_update: bool,
 
     // Lightweight mode
@@ -604,6 +595,7 @@ pub(super) struct PreferencesSnapshot {
     // Appearance: Theme
     pub(super) theme_mode: String,
     pub(super) theme_palette: ThemePaletteDraft,
+    pub(super) custom_schemes: Vec<ColorScheme>,
     pub(super) preserved_css_injection: Option<String>,
 
     // Appearance: Traffic & Display
@@ -651,6 +643,12 @@ impl PreferencesSnapshot {
             .unwrap_or(default_env)
             .to_owned();
         let start_page = normalize_start_page(verge.start_page.as_deref());
+        let logo_action = verge
+            .logo_action
+            .as_deref()
+            .filter(|action| ["theme", "home", "settings", "none"].contains(action))
+            .unwrap_or("search")
+            .to_owned();
         let app_log_level = verge
             .app_log_level
             .as_deref()
@@ -679,13 +677,16 @@ impl PreferencesSnapshot {
             None => (false, default_test_items()),
         };
 
-        let theme_mode = match verge.theme_mode.as_deref() {
-            Some("light") => "light",
-            Some("dark") => "dark",
-            Some("moon") => "moon",
-            _ => "system",
-        }
-        .to_owned();
+        let custom_schemes = verge
+            .theme_setting
+            .as_ref()
+            .map_or_default(|theme| theme.custom_schemes.clone());
+        let theme_mode = verge
+            .theme_mode
+            .as_deref()
+            .filter(|id| scheme::find(id, &custom_schemes).is_some())
+            .unwrap_or(scheme::SYSTEM)
+            .to_owned();
         let theme_palette = ThemePaletteDraft::from_theme(verge.theme_setting.as_ref());
         let preserved_css_injection = verge
             .theme_setting
@@ -737,6 +738,7 @@ impl PreferencesSnapshot {
             language,
             env_type,
             start_page,
+            logo_action,
             auto_check_update: verge.auto_check_update.unwrap_or(true),
 
             enable_auto_light_weight_mode: verge.enable_auto_light_weight_mode.unwrap_or(false),
@@ -786,6 +788,7 @@ impl PreferencesSnapshot {
 
             theme_mode,
             theme_palette,
+            custom_schemes,
             preserved_css_injection,
 
             traffic_graph: verge.traffic_graph.unwrap_or(true),
@@ -814,6 +817,24 @@ impl PreferencesSnapshot {
             common_tray_icon: verge.common_tray_icon.unwrap_or(false),
             sysproxy_tray_icon: verge.sysproxy_tray_icon.unwrap_or(false),
             tun_tray_icon: verge.tun_tray_icon.unwrap_or(false),
+        }
+    }
+
+    /// `theme_setting` is replaced as a whole, so each patch carries everything stored in it.
+    pub(super) fn theme_setting(&self) -> IVergeTheme {
+        let palette = &self.theme_palette;
+        IVergeTheme {
+            primary_color: non_empty_tristr(&palette.primary_color),
+            secondary_color: non_empty_tristr(&palette.secondary_color),
+            primary_text: non_empty_tristr(&palette.primary_text),
+            secondary_text: non_empty_tristr(&palette.secondary_text),
+            info_color: non_empty_tristr(&palette.info_color),
+            warning_color: non_empty_tristr(&palette.warning_color),
+            error_color: non_empty_tristr(&palette.error_color),
+            success_color: non_empty_tristr(&palette.success_color),
+            font_family: non_empty_tristr(&palette.font_family),
+            css_injection: self.preserved_css_injection.as_deref().map(TriString::from),
+            custom_schemes: self.custom_schemes.clone(),
         }
     }
 
@@ -860,6 +881,30 @@ pub(super) fn start_page_options() -> Vec<SelectOption> {
         .iter()
         .map(|def| SelectOption::new(def.path, kit::tr(def.label_key, def.fallback)))
         .collect()
+}
+
+pub(super) fn logo_action_options() -> Vec<SelectOption> {
+    vec![
+        SelectOption::new("search", kit::tr("layout.components.navigation.find", "Search")),
+        SelectOption::new(
+            "theme",
+            kit::tr("settings.components.verge.basic.fields.themeMode", "Color Scheme"),
+        ),
+        SelectOption::new("home", kit::tr("layout.components.navigation.tabs.home", "Home")),
+        SelectOption::new(
+            "settings",
+            kit::tr("layout.components.navigation.tabs.settings", "Settings"),
+        ),
+        SelectOption::new(
+            "none",
+            // Only the Windows title bar is part of the sidebar.
+            if cfg!(windows) {
+                kit::tr("settings.components.verge.basic.logoOptions.moveWindow", "Move Window")
+            } else {
+                kit::tr("settings.components.verge.basic.trayOptions.disable", "Disable")
+            },
+        ),
+    ]
 }
 
 pub(super) fn app_log_level_options() -> Vec<SelectOption> {
@@ -1059,7 +1104,7 @@ fn parse_home_cards(value: Option<&serde_json::Value>) -> serde_json::Map<String
 }
 
 fn normalize_language_code(raw: Option<&str>) -> String {
-    let resolved = clash_verge_i18n::current_language(raw);
+    let resolved = phoenix_i18n::current_language(raw);
     if LANGUAGE_DEFS.iter().any(|d| d.code == resolved.as_ref()) {
         resolved.into_owned()
     } else {
@@ -1469,6 +1514,35 @@ mod tests {
         assert!(parse_hex_color("#3C3C4399").is_some());
         assert!(parse_hex_color("#abc").is_some());
         assert!(parse_hex_color("not-a-color").is_none());
+    }
+
+    #[test]
+    fn theme_patches_keep_everything_stored_with_the_theme() {
+        let mine = ColorScheme {
+            id: "custom:a".to_owned(),
+            name: "Mine".to_owned(),
+            dark: true,
+            colors: [7; 10],
+        };
+        let stored = IVergeTheme {
+            // Not a colour this form accepts, but still the user's data.
+            primary_color: Some("rebeccapurple".into()),
+            font_family: Some("Inter".into()),
+            css_injection: Some("body {}".into()),
+            custom_schemes: vec![mine],
+            ..IVergeTheme::default()
+        };
+        let verge = |mode: &str| IVerge {
+            theme_mode: Some(mode.into()),
+            theme_setting: Some(stored.clone()),
+            ..IVerge::default()
+        };
+        let snapshot = PreferencesSnapshot::from_verge(&verge("custom:a"));
+        assert_eq!(snapshot.theme_mode, "custom:a");
+        assert_eq!(snapshot.theme_setting(), stored);
+        for (mode, shown) in [("moon", "moon"), ("custom:gone", "system"), ("system", "system")] {
+            assert_eq!(PreferencesSnapshot::from_verge(&verge(mode)).theme_mode, shown);
+        }
     }
 
     #[test]

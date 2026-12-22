@@ -77,7 +77,8 @@
   },
   "window": {
     "maximize": "Büyüt",
-    "minimize": "Küçült"
+    "minimize": "Küçült",
+    "restore": "Önceki Boyut"
   },
   "editorModes": {
     "visualization": "Görselleştirme",

@@ -17,8 +17,8 @@ crate-type = ["rlib"]
 [features]
 ui-test = []
 frame-metrics = ["ui-test", "gpui/profiler"]
-tokio-trace = ["clash-verge-logging/tokio-trace"]
-chrome-trace = ["clash-verge-logging/chrome-trace"]
+tokio-trace = ["phoenix-logging/tokio-trace"]
+chrome-trace = ["phoenix-logging/chrome-trace"]
 
 [package.metadata.bundle]
 identifier = "io.github.georg1ewifey.clash-phoenix"
@@ -27,23 +27,23 @@ identifier = "io.github.georg1ewifey.clash-phoenix"
 winresource = "0.1"
 
 [dependencies]
-clash-verge-dns-policy = { workspace = true }
-clash-verge-draft = { workspace = true }
-clash-verge-task = { workspace = true }
-clash-verge-media-unlock = { workspace = true }
-clash-verge-logging = { workspace = true }
-clash-verge-i18n = { workspace = true }
-clash-verge-limiter = { workspace = true }
-clash-verge-subscription = { workspace = true }
-clash-verge-runtime-bundle = { workspace = true }
-clash-verge-config-render = { workspace = true }
-clash-verge-profile-script = { workspace = true }
-clash-verge-proxy-view = { workspace = true }
-clash-verge-profile = { workspace = true }
-clash-verge-backup-archive = { workspace = true }
-clash-verge-network = { workspace = true }
-clash-verge-sysinfo = { workspace = true }
-clash-verge-mihomo = { workspace = true }
+phoenix-dns-policy = { workspace = true }
+phoenix-draft = { workspace = true }
+phoenix-task = { workspace = true }
+phoenix-media-unlock = { workspace = true }
+phoenix-logging = { workspace = true }
+phoenix-i18n = { workspace = true }
+phoenix-limiter = { workspace = true }
+phoenix-subscription = { workspace = true }
+phoenix-runtime-bundle = { workspace = true }
+phoenix-config-render = { workspace = true }
+phoenix-profile-script = { workspace = true }
+phoenix-proxy-view = { workspace = true }
+phoenix-profile = { workspace = true }
+phoenix-backup-archive = { workspace = true }
+phoenix-network = { workspace = true }
+phoenix-sysinfo = { workspace = true }
+phoenix-mihomo = { workspace = true }
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "runtime_shaders"] }
 gpui-kit-assets = { version = "=1.1.0", features = ["bundled"] }
@@ -84,7 +84,7 @@ zip = { workspace = true }
 flate2 = "1.1.11"
 reqwest_dav = "0.4.0"
 aes-gcm = { version = "0.11.1" }
-base64 = "0.23.1"
+base64 = { workspace = true }
 getrandom = "0.4.4"
 futures = { workspace = true }
 gethostname = "1.1.0"
@@ -104,8 +104,8 @@ libc = "0.2.191"
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
 rfd = "0.18.0"
-# Upstream has no session-end signal support on Linux; see crates/clash-verge-signal.
-clash-verge-signal = { workspace = true }
+# Upstream has no session-end signal support on Linux; see crates/phoenix-signal.
+phoenix-signal = { workspace = true }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 rfd = { version = "0.18.0", default-features = false, features = ["common-controls-v6"] }

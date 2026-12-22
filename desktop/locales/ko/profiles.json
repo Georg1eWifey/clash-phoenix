@@ -4,7 +4,8 @@
       "updateAll": "모든 프로필 업데이트",
       "viewRuntimeConfig": "런타임 설정 보기",
       "reactivate": "프로필 재활성화",
-      "import": "가져오기"
+      "import": "가져오기",
+      "addNodes": "노드 추가"
     },
     "batch": {
       "actions": {
@@ -20,7 +21,7 @@
       "title": "일괄 작업"
     },
     "importForm": {
-      "placeholder": "프로필 URL",
+      "placeholder": "URL 또는 노드 링크",
       "actions": {
         "paste": "붙여넣기"
       }
@@ -247,6 +248,23 @@
       "errors": {
         "invalidYaml": "유효한 YAML이 아닙니다: {{message}}"
       }
+    },
+    "nodes": {
+      "destination": "추가할 프로필",
+      "newProfile": "새 로컬 프로필",
+      "copyRules": "규칙을 복사할 원본",
+      "noCopy": "규칙 복사 안 함",
+      "links": "노드 링크",
+      "placeholder": "한 줄에 하나 또는 Base64",
+      "remoteHint": "구독을 갱신해도 추가한 노드는 유지됩니다.",
+      "localHint": "추가한 노드는 프로필과 함께 저장되며 YAML 파일은 변경되지 않습니다.",
+      "copyHint": "규칙, 규칙 공급자, 그룹을 한 번 복사합니다. 그룹은 새 프로필의 노드를 사용합니다.",
+      "defaultHint": "링크로만 만든 프로필은 선택한 노드를 통해 모든 트래픽을 전송합니다.",
+      "invalid": "각 노드 링크를 확인하세요. 한 줄에 지원되는 링크 하나씩 입력하거나 Base64 목록을 붙여넣으세요.",
+      "invalidLine": "{{line}}번째 줄은 지원되는 노드 링크가 아닙니다.",
+      "conflict": "이미 사용 중인 노드 또는 그룹 이름입니다. 노드마다 다른 이름을 지정하세요.",
+      "noRules": "이 프로필에는 저장된 규칙이 없습니다. 다른 프로필을 선택하세요.",
+      "noNodes": "규칙을 복사하기 전에 노드나 프록시 공급자를 추가하세요."
     }
   }
 }

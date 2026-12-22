@@ -23,18 +23,87 @@ pub(crate) fn column() -> Div {
     div().flex().flex_col().gap_3()
 }
 
+/// Holds a scrolling element and its scrollbar. The bar must stay outside that element, or it
+/// scrolls away with the content.
+#[track_caller]
+pub(crate) fn scroll_frame(area: impl gpui::IntoElement, handle: &gpui::ScrollHandle) -> Div {
+    use gpui_component::scroll::ScrollableElement as _;
+    div().relative().child(area).vertical_scrollbar(handle)
+}
+
 pub(crate) fn heading(text: impl Into<SharedString>) -> Div {
     div()
         .text_size(px(15.))
         .font_weight(gpui::FontWeight::SEMIBOLD)
-        .child(text.into())
+        .child(name(text))
 }
 
 pub(crate) fn muted(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .text_size(px(12.))
         .text_color(cx.theme().muted_foreground)
-        .child(text.into())
+        .child(name(text))
+}
+
+/// Text that may contain country flags, such as a node or group name.
+#[derive(gpui::IntoElement)]
+pub(crate) struct Name(SharedString);
+
+pub(crate) fn name(text: impl Into<SharedString>) -> Name {
+    Name(text.into())
+}
+
+impl gpui::RenderOnce for Name {
+    #[cfg(windows)]
+    fn render(self, window: &mut gpui::Window, _: &mut App) -> impl gpui::IntoElement {
+        use gpui::IntoElement as _;
+        let flags = flags(&self.0);
+        if flags.is_empty() {
+            return self.0.into_any_element();
+        }
+        let style = window.text_style();
+        let mut runs = Vec::with_capacity(flags.len() * 2 + 1);
+        let mut end = 0;
+        for flag in flags {
+            if flag.start > end {
+                runs.push(style.to_run(flag.start - end));
+            }
+            let mut run = style.to_run(flag.len());
+            run.font.family = super::style::FLAG_FONT.into();
+            run.font.weight = gpui::FontWeight::NORMAL;
+            end = flag.end;
+            runs.push(run);
+        }
+        if self.0.len() > end {
+            runs.push(style.to_run(self.0.len() - end));
+        }
+        gpui::StyledText::new(self.0).with_runs(runs).into_any_element()
+    }
+
+    #[cfg(not(windows))]
+    fn render(self, _: &mut gpui::Window, _: &mut App) -> impl gpui::IntoElement {
+        self.0
+    }
+}
+
+/// Byte ranges of country flags, which are pairs of regional indicators.
+#[cfg(any(windows, test))]
+fn flags(text: &str) -> Vec<std::ops::Range<usize>> {
+    const REGION: std::ops::RangeInclusive<char> = '\u{1F1E6}'..='\u{1F1FF}';
+    let mut found = Vec::new();
+    // Every indicator starts with this byte, which most names do not contain.
+    if !text.as_bytes().contains(&0xF0) {
+        return found;
+    }
+    let mut chars = text.char_indices().peekable();
+    while let Some((start, first)) = chars.next() {
+        if REGION.contains(&first)
+            && let Some((second, letter)) = chars.next_if(|(_, next)| REGION.contains(next))
+        {
+            found.push(start..second + letter.len_utf8());
+        }
+    }
+    found
 }
 
 pub(crate) fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
@@ -84,18 +153,24 @@ pub(crate) fn page(
                 .w_full()
                 .h(px(58.))
                 .flex_shrink_0()
-                .px(px(20.))
+                .pr(px(if cfg!(windows) { super::caption::WIDTH + 6. } else { 20. }))
                 .border_b_1()
                 .border_color(cx.theme().foreground.opacity(0.06))
                 .child(
-                    div()
+                    super::caption::drag(row())
                         .flex_1()
                         .min_w_0()
-                        .truncate()
-                        .text_size(px(20.))
-                        .line_height(px(30.))
-                        .font_weight(gpui::FontWeight::BOLD)
-                        .child(title),
+                        .h_full()
+                        .pl(px(20.))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(20.))
+                                .line_height(px(30.))
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .child(title),
+                        ),
                 )
                 .child(actions),
         )
@@ -130,7 +205,13 @@ pub(crate) fn icon_button(id: impl Into<ElementId>, name: &str, label: impl Into
         .rounded_full()
         .accessibility_label(label.clone())
         .tooltip(label)
-        .child(material(name, 24., cx.theme().foreground))
+        .child(super::motion::icon(
+            format!("material/{name}.svg"),
+            24.,
+            34.,
+            17.,
+            cx.theme().foreground,
+        ))
 }
 
 pub(crate) fn empty(cx: &App) -> Div {
@@ -154,29 +235,41 @@ pub(crate) fn toggle(
     id: impl Into<ElementId>,
     checked: bool,
     enabled: bool,
-    cx: &App,
+    _: &App,
     action: impl Fn(&bool, &mut gpui::Window, &mut App) + 'static,
 ) -> gpui::Stateful<Div> {
     use gpui::{InteractiveElement as _, StatefulInteractiveElement as _, prelude::FluentBuilder as _};
-    let tint = if checked { cx.theme().primary } else { cx.theme().switch };
     row()
         .id(id)
+        .relative()
         .flex_shrink_0()
         .w(px(42.))
         .h(px(26.))
         .rounded_full()
-        .p(px(2.))
-        .bg(tint)
-        .when(checked, |d| d.justify_end())
-        .when_else(
-            enabled,
-            |d| {
-                d.focusable()
-                    .tab_stop(true)
-                    .cursor_pointer()
-                    .on_click(move |_, window, cx| action(&!checked, window, cx))
-            },
-            |d| d.opacity(0.5),
-        )
-        .child(div().size(px(22.)).rounded_full().bg(cx.theme().switch_thumb))
+        .when(enabled, |d| {
+            d.focusable()
+                .tab_stop(true)
+                .cursor_pointer()
+                .on_click(move |_, window, cx| action(&!checked, window, cx))
+        })
+        .child(super::motion::Knob { on: checked, enabled })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::flags;
+
+    #[test]
+    fn flags_are_pairs_of_regional_letters() {
+        let found = |text: &str| {
+            flags(text)
+                .into_iter()
+                .map(|at| text[at].to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(found("🇹🇼 GCP Taiwan"), ["🇹🇼"]);
+        assert_eq!(found("A 🇯🇵🇺🇸 → B"), ["🇯🇵", "🇺🇸"]);
+        assert!(found("🚀 Proxy 🇹").is_empty());
+        assert!(found("plain").is_empty());
+    }
 }

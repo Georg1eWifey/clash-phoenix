@@ -12,8 +12,8 @@ use crate::{
     enhance::proxy_chain::PREFIX,
 };
 use anyhow::{Context as _, Result, ensure};
-use clash_verge_mihomo::models::{Proxies, Proxy, ProxyType};
-use clash_verge_profile::ProxyChain;
+use phoenix_mihomo::models::{Proxies, Proxy, ProxyType};
+use phoenix_profile::ProxyChain;
 use tristr::alias::String;
 
 #[derive(serde::Deserialize)]
@@ -37,7 +37,7 @@ impl std::fmt::Display for UnavailableChainNode {
 }
 
 // Saved chains remain selectable in the app and tray without adding idle hops to Mihomo.
-pub(crate) async fn selectable_proxies() -> clash_verge_mihomo::Result<Proxies> {
+pub(crate) async fn selectable_proxies() -> phoenix_mihomo::Result<Proxies> {
     let mut snapshot = Handle::mihomo().get_proxies().await?;
     let profiles = Config::profiles().await.data_arc();
     if let Some(item) = profiles.current.as_ref().and_then(|uid| profiles.get_item(uid).ok()) {

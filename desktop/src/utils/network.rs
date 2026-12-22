@@ -1,10 +1,10 @@
 use crate::config::MixedPort;
 use anyhow::Result;
-use clash_verge_network::NetworkClient;
+use phoenix_network::NetworkClient;
 use std::string::String;
 use sysproxy::Sysproxy;
 
-pub use clash_verge_network::HttpResponse;
+pub use phoenix_network::HttpResponse;
 
 #[derive(Debug, Clone, Copy)]
 pub enum ProxyType {

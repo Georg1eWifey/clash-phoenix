@@ -11,10 +11,10 @@ use crate::{
     utils::{dirs, help},
 };
 use anyhow::{Result, anyhow};
-use clash_verge_draft::DraftTransaction;
-use clash_verge_logging::{Type, logging};
-use clash_verge_mihomo::Error as MihomoError;
 use clash_verge_service_ipc::StageRuntimeOutcome;
+use phoenix_draft::DraftTransaction;
+use phoenix_logging::{Type, logging};
+use phoenix_mihomo::Error as MihomoError;
 use std::{
     collections::HashSet,
     mem::DropGuard,
@@ -250,7 +250,7 @@ impl CoreManager {
             let result = match node {
                 Some(node) => mihomo.select_node_for_group(group, node).await,
                 None => match mihomo.get_proxy_by_name(group).await {
-                    Ok(proxy) if proxy.proxy_type == clash_verge_mihomo::models::ProxyType::Selector => Ok(()),
+                    Ok(proxy) if proxy.proxy_type == phoenix_mihomo::models::ProxyType::Selector => Ok(()),
                     Ok(_) => mihomo.unfixed_proxy(group).await,
                     Err(error) => Err(error),
                 },
@@ -371,7 +371,7 @@ impl CoreManager {
 
     fn retain_applied_runtime(
         &self,
-        runtime: &clash_verge_draft::Draft<IRuntime>,
+        runtime: &phoenix_draft::Draft<IRuntime>,
         previous: Option<u64>,
         result: &Result<()>,
     ) {
@@ -489,7 +489,7 @@ mod tests {
     #[test]
     fn a_ready_replacement_keeps_the_applied_runtime_when_proxy_restore_fails() -> anyhow::Result<()> {
         use crate::{config::runtime::IRuntime, core::CoreManager};
-        use clash_verge_draft::{Draft, DraftTransaction};
+        use phoenix_draft::{Draft, DraftTransaction};
 
         for replaced in [false, true] {
             let manager = CoreManager::default();

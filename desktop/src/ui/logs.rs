@@ -161,17 +161,13 @@ impl Logs {
                 },
             );
         }
-        let lines = receive(
-            "/logs?level=debug",
-            MAX_LOGS,
-            |data: clash_verge_mihomo::models::Log| {
-                Some(Entry {
-                    time: chrono::Local::now().format("%H:%M:%S").to_string(),
-                    level: data.log_type.to_ascii_lowercase(),
-                    text: data.payload,
-                })
-            },
-        );
+        let lines = receive("/logs?level=debug", MAX_LOGS, |data: phoenix_mihomo::models::Log| {
+            Some(Entry {
+                time: chrono::Local::now().format("%H:%M:%S").to_string(),
+                level: data.log_type.to_ascii_lowercase(),
+                text: data.payload,
+            })
+        });
         self.stream = Some(cx.spawn(async move |this, cx| {
             // One UI update for a burst. While idle no timer or polling task runs.
             while let Ok(first) = lines.recv().await {

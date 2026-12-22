@@ -6,6 +6,7 @@ use gpui::{
     Window, canvas, div, fill, linear_color_stop, linear_gradient, point, prelude::FluentBuilder as _, px, size,
 };
 use gpui_component::ActiveTheme as _;
+use phoenix_logging::{Type, logging};
 use std::{
     cell::RefCell,
     collections::VecDeque,
@@ -36,7 +37,7 @@ pub(super) fn receive<M: serde::de::DeserializeOwned + Send + 'static, T: Send +
                             }
                         }
                     }
-                    Err(err) => log::debug!("Could not subscribe to {endpoint}: {err}"),
+                    Err(err) => logging!(debug, Type::Core, "Could not subscribe to {endpoint}: {err}"),
                 }
                 tokio::time::sleep(backoff).await;
                 backoff = (backoff * 2).min(Duration::from_secs(5));
@@ -134,14 +135,23 @@ pub(super) struct Meter {
     pub memory: u64,
     pub graph_enabled: bool,
     pub memory_enabled: bool,
+    /// Whether anyone can see the readings. Recording continues either way.
+    visible: bool,
     linear: bool,
     graph: Graph,
 }
 
 impl Meter {
-    pub(super) fn set_active(&mut self, active: bool, memory: bool, cx: &Context<Self>) {
+    /// Records traffic while the core runs, and redraws only while `visible`. Stopping the
+    /// recording in the background would leave a hole for every visit to another window.
+    pub(super) fn set_active(&mut self, running: bool, visible: bool, memory: bool, cx: &mut Context<Self>) {
         self.memory_enabled = memory;
-        if !active {
+        if visible && !self.visible {
+            cx.emit(Sampled);
+            cx.notify();
+        }
+        self.visible = visible;
+        if !running {
             self.traffic = None;
             self.memory_stream = None;
             return;
@@ -152,22 +162,14 @@ impl Meter {
                 "/traffic",
                 |sample: Sample| Some((sample, Reading::new(sample))),
                 |this, (data, reading), cx| {
-                    let changed = this.current != data;
-                    this.current = data;
-                    if this.graph_enabled {
-                        if this.history.len() == HISTORY {
-                            this.history.pop_front();
-                        }
-                        this.history.push_back(reading);
-                    }
-                    if changed || this.graph_enabled {
+                    if this.record(data, reading) {
                         cx.emit(Sampled);
                         cx.notify();
                     }
                 },
             ));
         }
-        if !memory {
+        if !memory || !visible {
             self.memory_stream = None;
         } else if self.memory_stream.is_none() {
             self.memory_stream = Some(subscribe(
@@ -183,6 +185,19 @@ impl Meter {
                 },
             ));
         }
+    }
+
+    /// Keeps a sample and reports whether it changes what is on screen.
+    fn record(&mut self, data: Sample, reading: Reading) -> bool {
+        let changed = self.current != data;
+        self.current = data;
+        if self.graph_enabled {
+            if self.history.len() == HISTORY {
+                self.history.pop_front();
+            }
+            self.history.push_back(reading);
+        }
+        self.visible && (changed || self.graph_enabled)
     }
 
     pub(super) fn clear(&mut self, cx: &mut Context<Self>) {
@@ -273,7 +288,7 @@ impl Frame {
 }
 
 /// Grow the visible interval with the recording, then scroll at the selected limit.
-/// A gap between samples is missing data, including while the app is in the tray.
+/// A gap between samples is missing data, such as a core restart or a sleeping computer.
 #[derive(Default)]
 struct Plot {
     style: Style,
@@ -777,6 +792,22 @@ mod tests {
                 .selected
                 .is_none()
         );
+    }
+
+    #[test]
+    fn readings_are_kept_in_the_background_without_redrawing() {
+        let mut meter = Meter {
+            graph_enabled: true,
+            ..Meter::default()
+        };
+        let sample = Sample {
+            down: 5,
+            ..Sample::default()
+        };
+        assert!(!meter.record(sample, Reading::new(sample)));
+        meter.visible = true;
+        assert!(meter.record(sample, Reading::new(sample)));
+        assert_eq!(meter.history.len(), 2);
     }
 
     #[test]

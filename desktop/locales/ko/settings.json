@@ -173,14 +173,17 @@
           "showTrayMenu": "트레이 메뉴 표시",
           "disable": "비활성화"
         },
+        "logoOptions": {
+          "moveWindow": "창 이동"
+        },
         "fields": {
           "language": "언어",
-          "themeMode": "테마 모드",
+          "themeMode": "색 구성표",
           "trayClickEvent": "트레이 클릭 이벤트",
           "copyEnvType": "환경 유형 복사",
           "startPage": "시작 페이지",
+          "logoAction": "로고 클릭",
           "startupScript": "시작 스크립트",
-          "themeSetting": "테마 설정",
           "layoutSetting": "레이아웃 설정",
           "misc": "기타",
           "hotkeySetting": "단축키 설정"
@@ -221,6 +224,8 @@
       "theme": {
         "title": "테마 설정",
         "fields": {
+          "background": "배경",
+          "surface": "표면",
           "primaryColor": "기본 색상",
           "secondaryColor": "보조 색상",
           "primaryText": "기본 텍스트",
@@ -229,10 +234,29 @@
           "warningColor": "경고 색상",
           "errorColor": "오류 색상",
           "successColor": "성공 색상",
-          "fontFamily": "글꼴"
+          "fontFamily": "글꼴",
+          "startFrom": "기반 테마",
+          "hue": "색조",
+          "saturation": "채도 및 명도"
+        },
+        "groups": {
+          "custom": "내 테마",
+          "overrides": "색상 재정의"
+        },
+        "actions": {
+          "create": "새 테마",
+          "edit": "테마 편집",
+          "back": "테마 목록으로 돌아가기"
         },
         "messages": {
-          "colorHint": "기본 색상을 사용하려면 필드를 비워 두세요. #RGB, #RRGGBB 또는 #RRGGBBAA 형식을 사용하세요."
+          "colorHint": "기본 색상을 사용하려면 필드를 비워 두세요. #RGB, #RRGGBB 또는 #RRGGBBAA 형식을 사용하세요.",
+          "search": "테마 검색",
+          "noMatch": "일치하는 테마가 없습니다",
+          "systemHint": "시스템의 라이트 또는 다크 모드를 따릅니다",
+          "overrideHint": "시스템, Rosé Pine, Rosé Pine Dawn, Rosé Pine Moon에 적용됩니다. 다른 테마는 고유한 색상을 유지합니다.",
+          "invalidHex": "#RGB 또는 #RRGGBB 형식을 사용하세요",
+          "lowContrast": "이 배경에서는 텍스트를 읽기 어려울 수 있습니다",
+          "confirmDelete": "\"{{name}}\"을(를) 삭제할까요? 이 작업은 되돌릴 수 없습니다."
         }
       },
       "layout": {

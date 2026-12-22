@@ -77,7 +77,8 @@
   },
   "window": {
     "maximize": "最大化",
-    "minimize": "最小化"
+    "minimize": "最小化",
+    "restore": "元に戻す"
   },
   "editorModes": {
     "visualization": "可視化",

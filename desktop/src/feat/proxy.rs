@@ -12,7 +12,7 @@ use crate::{
     },
 };
 use anyhow::Context as _;
-use clash_verge_logging::{Type, logging};
+use phoenix_logging::{Type, logging};
 use std::env;
 
 pub async fn toggle_system_proxy() -> Option<bool> {
@@ -96,7 +96,10 @@ pub async fn toggle_tun_mode(not_save_file: Option<bool>) -> bool {
 }
 
 pub async fn copy_clash_env() -> anyhow::Result<()> {
-    let env_ip = env::var("CLASH_VERGE_REV_IP").ok();
+    // The second name is the one Clash Verge Rev reads, for setups that already define it.
+    let env_ip = env::var("CLASH_PHOENIX_IP")
+        .or_else(|_| env::var("CLASH_VERGE_REV_IP"))
+        .ok();
     let verge_cfg = Config::verge().await.latest_arc();
     let ip = env_ip
         .as_deref()

@@ -99,9 +99,9 @@
       }
     },
     "appearance": {
-      "light": "Light",
-      "dark": "Dark",
-      "system": "System"
+      "light": "روشن",
+      "dark": "تاریک",
+      "system": "سیستم"
     },
     "clash": {
       "title": "تنظیمات Clash",
@@ -173,14 +173,17 @@
           "showTrayMenu": "Show Tray Menu",
           "disable": "غیرفعال کردن"
         },
+        "logoOptions": {
+          "moveWindow": "جابه‌جایی پنجره"
+        },
         "fields": {
           "language": "زبان",
-          "themeMode": "حالت تم",
+          "themeMode": "طرح رنگ",
           "trayClickEvent": "رویداد کلیک در سینی سیستم",
           "copyEnvType": "کپی نوع محیط",
           "startPage": "صفحه شروع",
+          "logoAction": "کلیک روی نشان",
           "startupScript": "اسکریپت راه‌اندازی",
-          "themeSetting": "تنظیمات تم",
           "layoutSetting": "تنظیمات چیدمان",
           "misc": "متفرقه",
           "hotkeySetting": "تنظیمات کلیدهای میانبر"
@@ -221,6 +224,8 @@
       "theme": {
         "title": "تنظیمات تم",
         "fields": {
+          "background": "پس‌زمینه",
+          "surface": "سطح",
           "primaryColor": "رنگ اصلی",
           "secondaryColor": "رنگ ثانویه",
           "primaryText": "متن اصلی",
@@ -229,10 +234,29 @@
           "warningColor": "رنگ هشدار",
           "errorColor": "رنگ خطا",
           "successColor": "رنگ موفقیت",
-          "fontFamily": "خانواده فونت"
+          "fontFamily": "خانواده فونت",
+          "startFrom": "شروع از",
+          "hue": "فام",
+          "saturation": "اشباع و روشنایی"
+        },
+        "groups": {
+          "custom": "تم‌های من",
+          "overrides": "بازنویسی رنگ‌ها"
+        },
+        "actions": {
+          "create": "تم جدید",
+          "edit": "ویرایش تم",
+          "back": "بازگشت به تم‌ها"
         },
         "messages": {
-          "colorHint": "برای استفاده از رنگ پیش‌فرض، فیلد را خالی بگذارید. از #RGB، #RRGGBB یا #RRGGBBAA استفاده کنید."
+          "colorHint": "برای استفاده از رنگ پیش‌فرض، فیلد را خالی بگذارید. از #RGB، #RRGGBB یا #RRGGBBAA استفاده کنید.",
+          "search": "جستجوی تم‌ها",
+          "noMatch": "تمی با جستجوی شما مطابقت ندارد",
+          "systemHint": "از حالت روشن یا تاریک سیستم پیروی می‌کند",
+          "overrideHint": "برای سیستم، Rosé Pine، Rosé Pine Dawn و Rosé Pine Moon اعمال می‌شود. تم‌های دیگر رنگ‌های خود را حفظ می‌کنند.",
+          "invalidHex": "از #RGB یا #RRGGBB استفاده کنید",
+          "lowContrast": "ممکن است خواندن متن روی این پس‌زمینه‌ها دشوار باشد",
+          "confirmDelete": "«{{name}}» حذف شود؟ این کار قابل بازگشت نیست."
         }
       },
       "layout": {

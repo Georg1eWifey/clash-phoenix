@@ -22,11 +22,11 @@
 ## Dependencies and API
 
 - Under `crates/`, the only permitted dependency on another workspace member
-  is `clash-verge-logging`;
+  is `phoenix-logging`;
   logging itself depends on no member. This covers normal, build, dev,
   optional, renamed and target-specific dependencies. Never import sources,
   generated bindings or fixtures from siblings or `desktop`.
-- Prefix product libraries with `clash-verge-`, inherit workspace lints,
+- Prefix product libraries with `phoenix-`, inherit workspace lints,
   reuse workspace dependency versions and enable only required features.
 - Design for current callers. Prefer concrete inputs and typed outcomes over
   speculative DTOs or generic helpers. Use closures for single operations,
@@ -42,7 +42,7 @@
 ## Background work and failures
 
 - One owner orders start, replacement, shutdown and cleanup. In the app use
-  [`clash-verge-task`](clash-verge-task/src/lib.rs) for coalescing jobs and
+  [`phoenix-task`](phoenix-task/src/lib.rs) for coalescing jobs and
   replaceable sessions. Call sites supply policy, callbacks and runtime.
   Match delivery guarantees to callers; coalesce only skippable requests.
 - Use typed requests and distinguish requested from completed effects. Return

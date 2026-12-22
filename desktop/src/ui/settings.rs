@@ -10,11 +10,11 @@ use gpui::{
 use gpui_component::{
     ActiveTheme as _, WindowExt as _,
     input::{Editor, EditorState, InputEvent, InputState},
-    scroll::ScrollableElement as _,
 };
 
 use super::{
     backups::{Backups, Section as Backup},
+    caption,
     core_settings::{CoreSettings, Section as Core, UpdateAvailable},
     kit::{self, tr},
     network_settings::{NetworkSettings, Section as Network},
@@ -130,6 +130,11 @@ impl Settings {
         self.open(Panel::Core(Core::Core), window, cx);
     }
 
+    pub(super) fn open_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.preferences.update(cx, Preferences::refresh);
+        self.open(Panel::Preference(Preference::Theme), window, cx);
+    }
+
     pub(super) fn open_update(&mut self, version: String, window: &mut Window, cx: &mut Context<Self>) {
         self.core.update(cx, |core, cx| core.offer_update(version, cx));
         self.open(Panel::Core(Core::Update), window, cx);
@@ -159,7 +164,8 @@ impl Settings {
                 (self.network.clone().into(), section.title(), width, height)
             }
             Panel::Preference(section) => {
-                self.preferences.update(cx, |view, cx| view.select_section(section, cx));
+                self.preferences
+                    .update(cx, |view, cx| view.select_section(section, window, cx));
                 let (width, height) = section.dimensions();
                 (self.preferences.clone().into(), section.title(), width, height)
             }
@@ -205,8 +211,12 @@ impl Settings {
         window.open_dialog(cx, move |dialog, window, cx| {
             let page = page.clone();
             let available = window.viewport_size();
+            // Centering leaves equal space above and below, next to 78 for the title and padding.
+            let under_caption = px(width) > available.width - px(caption::WIDTH * 2.);
+            let margins = if under_caption { caption::CLEARANCE } else { 0. }.max(35.) * 2.;
             dialog
                 .centered()
+                .entrance(gpui_component::dialog::DialogEntrance::Fade)
                 .w(px(width).min(available.width - px(40.)))
                 .title(
                     div()
@@ -218,7 +228,7 @@ impl Settings {
                 .child(
                     div()
                         .w_full()
-                        .h(px(height).min((available.height - px(148.)).max(px(100.))))
+                        .h(px(height).min((available.height - px(78. + margins)).max(px(100.))))
                         .overflow_hidden()
                         .child(view.clone()),
                 )
@@ -246,15 +256,14 @@ impl Render for Settings {
         let body = if self.search.showing_results() {
             self.results(cx).into_any_element()
         } else {
-            div()
+            let area = div()
                 .id("settings-scroll")
                 .size_full()
                 .overflow_y_scroll()
                 .track_scroll(&self.scroll)
                 .on_scroll(self.wheel.listener(&self.scroll, cx))
-                .child(self.cards(window, cx))
-                .vertical_scrollbar(&self.scroll)
-                .into_any_element()
+                .child(self.cards(window, cx));
+            kit::scroll_frame(area, &self.scroll).size_full().into_any_element()
         };
         kit::page(tr("settings.page.title", "Settings"), actions, body, cx).on_key_down(cx.listener(Self::on_page_key))
     }

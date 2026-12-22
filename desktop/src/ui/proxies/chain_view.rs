@@ -3,7 +3,9 @@ use super::delay::GroupDelays;
 use super::model::{
     ChainOverviewEntry, ClashModeKind, DelayValue, Member, SortKind, effective_latency_timeout, member_at, tr_count,
 };
-use super::views::{batch_progress_button, delay_color, micro_tag, only_measures, spinner};
+use super::views::{
+    PING, batch_progress_button, delay_color, micro_tag, only_measures, sort_icon, spinner, tool_button,
+};
 use crate::feat::ChainAction;
 use crate::ui::kit::tr;
 use gpui::{
@@ -88,11 +90,6 @@ impl ProxiesPage {
         let g_delay = group_name.to_owned();
         let g_sort = group_name.to_owned();
         let next_sort = head.sort.next();
-        let sort_icon = match head.sort {
-            SortKind::Default => IconName::ChevronsUpDown,
-            SortKind::Delay => IconName::SortAscending,
-            SortKind::Name => IconName::ALargeSmall,
-        };
         let invalid_regex = !self.filter_valid && head.use_regex && !head.filter_text.trim().is_empty();
 
         v_flex()
@@ -157,7 +154,8 @@ impl ProxiesPage {
                                         let selected = name == group_name;
                                         let mut btn = Button::new(("chain-group-tab", ix))
                                             .xsmall()
-                                            .label(name.clone())
+                                            .accessibility_label(name.clone())
+                                            .child(crate::ui::kit::name(name.clone()))
                                             .selected(selected);
                                         btn = if selected { btn.primary() } else { btn.ghost() };
                                         btn.on_click(cx.listener(move |this, _, window, cx| {
@@ -193,30 +191,21 @@ impl ProxiesPage {
                                 let btn = if let Some((done, total)) = batch_progress {
                                     batch_progress_button("chain-delay-check", done, total, cx)
                                 } else {
-                                    Button::new("chain-delay-check")
-                                        .small()
-                                        .ghost()
-                                        .icon(Icon::new(IconName::Network))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                    tool_button("chain-delay-check", PING, false, cx).on_click(cx.listener(
+                                        move |this, _, _, cx| {
                                             this.check_group_delays(g_delay.clone(), cx);
-                                        }))
+                                        },
+                                    ))
                                 };
                                 btn.tooltip(tr("proxies.page.tooltips.delayCheck", "Delay check"))
                             })
                             .child({
-                                let mut btn = Button::new("chain-sort")
-                                    .small()
-                                    .icon(Icon::new(sort_icon))
+                                tool_button("chain-sort", sort_icon(head.sort), false, cx)
+                                    .selected(head.sort != SortKind::Default)
                                     .tooltip(head.sort.tooltip())
-                                    .selected(head.sort != SortKind::Default);
-                                btn = if head.sort != SortKind::Default {
-                                    btn.primary()
-                                } else {
-                                    btn.ghost()
-                                };
-                                btn.on_click(cx.listener(move |this, _, _, cx| {
-                                    this.update_head_state(&g_sort, |s| s.sort = next_sort, cx);
-                                }))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.update_head_state(&g_sort, |s| s.sort = next_sort, cx);
+                                    }))
                             }),
                     )
                     .when(invalid_regex, |this| {
@@ -343,7 +332,8 @@ impl ProxiesPage {
             .border_color(border)
             .bg(card_bg)
             .overflow_hidden()
-            .hover(|s| if in_chain { s } else { s.bg(theme.list_hover) })
+            .relative()
+            .child(crate::ui::motion::wash(theme.primary.opacity(0.12), 7.).enabled(!in_chain))
             .child(
                 div()
                     .id("add")
@@ -382,7 +372,7 @@ impl ProxiesPage {
                                             .text_size(px(13.))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(if in_chain { theme.primary } else { theme.foreground })
-                                            .child(name),
+                                            .child(crate::ui::kit::name(name)),
                                     ),
                             )
                             .child(
@@ -753,7 +743,7 @@ impl ProxiesPage {
                                             .text_size(px(13.))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(if missing { theme.danger } else { theme.foreground })
-                                            .child(hop_name.to_owned()),
+                                            .child(crate::ui::kit::name(hop_name.to_owned())),
                                     )
                                     .child(
                                         div()
@@ -895,7 +885,7 @@ impl ProxiesPage {
                                                 .on_click(cx.listener(move |view, _, _, cx| {
                                                     view.chain_replace_hop(&group, index, replacement.clone(), cx);
                                                 }))
-                                                .child(name),
+                                                .child(crate::ui::kit::name(name)),
                                         )
                                     })
                                     .collect()
@@ -919,6 +909,7 @@ impl ProxiesPage {
             .items_center()
             .justify_center()
             .p(px(16.))
+            .pt(px(crate::ui::caption::CLEARANCE.max(16.)))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.chain_confirm_enable_open = false;
                 cx.notify();
@@ -1005,6 +996,7 @@ impl ProxiesPage {
             .items_center()
             .justify_center()
             .p(px(16.))
+            .pt(px(crate::ui::caption::CLEARANCE.max(16.)))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.chain_overview_open = false;
                 this.chain_clear_unused_confirm = None;
@@ -1241,14 +1233,14 @@ impl ProxiesPage {
                                             .text_size(px(13.))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(theme.foreground)
-                                            .child(entry.group_name.clone()),
+                                            .child(crate::ui::kit::name(entry.group_name.clone())),
                                     )
                                     .child(
                                         div()
                                             .truncate()
                                             .text_size(px(11.))
                                             .text_color(theme.muted_foreground)
-                                            .child(path),
+                                            .child(crate::ui::kit::name(path)),
                                     ),
                             ),
                     )

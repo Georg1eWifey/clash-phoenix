@@ -9,7 +9,6 @@ use gpui_component::{
     ActiveTheme as _,
     button::ButtonVariants as _,
     input::{Input, InputState},
-    scroll::ScrollableElement as _,
 };
 
 use super::{Panel, Settings, catalog, kit, tr};
@@ -177,8 +176,9 @@ impl Settings {
         let fg = cx.theme().foreground;
         let accent = cx.theme().primary;
         let label = self.search.placeholder.clone();
-        let compact = window.viewport_size().width < px(645.);
-        let show_links = !searching || window.viewport_size().width >= px(980.);
+        let available = window.viewport_size().width - px(crate::ui::caption::WIDTH);
+        let compact = available < px(645.);
+        let show_links = !searching || available >= px(980.);
         let show_back = self.search.target.is_some();
         let narrow_search = compact && show_links;
         let width = if narrow_search {
@@ -272,7 +272,7 @@ impl Settings {
         let hover = cx.theme().foreground.opacity(0.06);
         let secondary = cx.theme().muted_foreground;
         let focus = accent.opacity(0.2);
-        div()
+        let area = div()
             .id("settings-results")
             .size_full()
             .overflow_y_scroll()
@@ -330,7 +330,7 @@ impl Settings {
                             _ => {}
                         }
                     }))
-            }))
-            .vertical_scrollbar(&self.search.scroll)
+            }));
+        kit::scroll_frame(area, &self.search.scroll).size_full()
     }
 }

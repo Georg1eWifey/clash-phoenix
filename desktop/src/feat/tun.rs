@@ -10,8 +10,8 @@ use std::{
     },
 };
 
-use clash_verge_logging::{Type, logging};
-use clash_verge_task::scheduled_task::{self, CoalescingJob};
+use phoenix_logging::{Type, logging};
+use phoenix_task::scheduled_task::{self, CoalescingJob};
 
 use crate::{
     config::{Config, IVerge},

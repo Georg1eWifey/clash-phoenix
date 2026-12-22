@@ -1,6 +1,7 @@
 mod groups;
 mod rows;
-mod share_links;
+
+use phoenix_subscription::share_links;
 
 use self::groups::{GroupForm, render_groups_builder};
 use self::rows::render_sequence_list_panel;

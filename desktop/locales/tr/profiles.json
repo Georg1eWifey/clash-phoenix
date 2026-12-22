@@ -4,7 +4,8 @@
       "updateAll": "Tüm Profilleri Güncelle",
       "viewRuntimeConfig": "Çalışma Zamanı Yapılandırmasını Görüntüle",
       "reactivate": "Profilleri Yeniden Etkinleştir",
-      "import": "İçe Aktar"
+      "import": "İçe Aktar",
+      "addNodes": "Düğüm ekle"
     },
     "batch": {
       "actions": {
@@ -20,7 +21,7 @@
       "title": "Toplu İşlemler"
     },
     "importForm": {
-      "placeholder": "Profil URL'si",
+      "placeholder": "URL veya bağlantılar",
       "actions": {
         "paste": "Yapıştır"
       }
@@ -247,6 +248,23 @@
       "errors": {
         "invalidYaml": "Geçerli bir YAML değil: {{message}}"
       }
+    },
+    "nodes": {
+      "destination": "Eklenecek profil",
+      "newProfile": "Yeni yerel profil",
+      "copyRules": "Kuralların kopyalanacağı kaynak",
+      "noCopy": "Kuralları kopyalama",
+      "links": "Düğüm bağlantıları",
+      "placeholder": "Her satıra bir tane veya Base64",
+      "remoteHint": "Abonelik yenilendiğinde eklenen düğümler bu profilde kalır.",
+      "localHint": "Eklenen düğümler profille birlikte kaydedilir. YAML dosyası değişmez.",
+      "copyHint": "Kurallar, kural sağlayıcıları ve gruplar bir kez kopyalanır. Gruplar yeni profilin düğümlerini kullanır.",
+      "defaultHint": "Yalnızca bağlantılardan oluşturulan bir profilde tüm trafik seçili düğümden geçer.",
+      "invalid": "Bağlantıları kontrol edin. Her satıra desteklenen bir bağlantı girin veya bir Base64 listesi yapıştırın.",
+      "invalidLine": "{{line}}. satır desteklenen bir düğüm bağlantısı değil.",
+      "conflict": "Bir düğüm veya grup adı zaten kullanılıyor. Her düğüme benzersiz bir ad verin.",
+      "noRules": "Bu profilde kayıtlı kural yok. Başka bir kaynak seçin.",
+      "noNodes": "Kuralları kopyalamadan önce düğüm veya bir proxy sağlayıcısı ekleyin."
     }
   }
 }

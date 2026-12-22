@@ -76,7 +76,7 @@ changes, a package name, a base/head pair or the entire workspace.
 | Show the plan | `cargo xtask check scope` |
 | Run relevant checks | `cargo xtask check validate` |
 | Desktop | `cargo xtask check desktop` |
-| One reusable crate | `cargo xtask check crate clash-verge-proxy-view` |
+| One reusable crate | `cargo xtask check crate phoenix-proxy-view` |
 | Ownership and source rules | `cargo xtask check boundaries` and `cargo xtask check guardrails` |
 | UI translations | `cargo xtask check locales` |
 | Release notes | `cargo xtask check changelog` |
@@ -84,6 +84,9 @@ changes, a package name, a base/head pair or the entire workspace.
 | Full tests | `cargo test --workspace --locked` |
 | Lint | `cargo clippy --workspace --locked --all-targets -- -D warnings` |
 | Cross-target verification | `cargo xtask check cross --target TRIPLE` |
+
+Pull requests lint the macOS code from a Linux runner. macOS tests run in the
+weekly validation or when you start **Clippy Lint** from the Actions tab.
 
 Changes to the UI test entry also need a build with `--features ui-test`.
 For changes to the frame sampler, check `--features frame-metrics`. Test compact

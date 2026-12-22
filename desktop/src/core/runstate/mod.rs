@@ -15,8 +15,8 @@ use std::{
 
 use anyhow::{Context as _, Result, bail};
 use arc_swap::ArcSwap;
-use clash_verge_logging::{Type, logging};
 use parking_lot::Mutex;
+use phoenix_logging::{Type, logging};
 use tokio::sync::Notify;
 
 #[cfg(test)]
@@ -135,7 +135,7 @@ impl<E: RunStateEnv> RunStateStore<E> {
 
     /// Retries transport failures but stops at the first readable reply, including a rejection.
     pub async fn await_ready(&self, attempts: usize, interval: Duration) -> Result<RunState, ReadyWaitError> {
-        use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
+        use phoenix_task::retry::{RetryError, RetryPolicy, retry};
         let attempts = std::num::NonZeroUsize::new(attempts).ok_or_else(|| {
             ReadyWaitError::Unreachable(anyhow::anyhow!(
                 "service readiness wait was configured with no attempts"

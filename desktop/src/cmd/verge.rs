@@ -5,7 +5,7 @@ use crate::{
     core::notification::{self, FailedOperation},
     feat,
 };
-use clash_verge_draft::SharedDraft;
+use phoenix_draft::SharedDraft;
 
 /// 获取Verge配置
 pub async fn get_verge_config() -> CmdResult<SharedDraft<IVerge>> {

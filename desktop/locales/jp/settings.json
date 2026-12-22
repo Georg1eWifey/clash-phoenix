@@ -99,9 +99,9 @@
       }
     },
     "appearance": {
-      "light": "Light",
-      "dark": "Dark",
-      "system": "System"
+      "light": "ライト",
+      "dark": "ダーク",
+      "system": "システム"
     },
     "clash": {
       "title": "Clash設定",
@@ -173,14 +173,17 @@
           "showTrayMenu": "トレイメニューを表示",
           "disable": "無効にする"
         },
+        "logoOptions": {
+          "moveWindow": "ウィンドウを移動"
+        },
         "fields": {
           "language": "言語設定",
-          "themeMode": "テーマモード",
+          "themeMode": "配色",
           "trayClickEvent": "トレイアイコンクリックイベント",
           "copyEnvType": "環境変数タイプをコピー",
           "startPage": "起動ページ",
+          "logoAction": "ロゴのクリック",
           "startupScript": "起動スクリプト",
-          "themeSetting": "テーマ設定",
           "layoutSetting": "レイアウト設定",
           "misc": "その他の設定",
           "hotkeySetting": "ホットキー設定"
@@ -221,6 +224,8 @@
       "theme": {
         "title": "テーマ設定",
         "fields": {
+          "background": "背景",
+          "surface": "サーフェス",
           "primaryColor": "主要色",
           "secondaryColor": "次要色",
           "primaryText": "テキスト主要色",
@@ -229,10 +234,29 @@
           "warningColor": "警告色",
           "errorColor": "エラー色",
           "successColor": "成功色",
-          "fontFamily": "フォントファミリー"
+          "fontFamily": "フォントファミリー",
+          "startFrom": "ベース",
+          "hue": "色相",
+          "saturation": "彩度と明度"
+        },
+        "groups": {
+          "custom": "マイテーマ",
+          "overrides": "色の上書き"
+        },
+        "actions": {
+          "create": "新しいテーマ",
+          "edit": "テーマを編集",
+          "back": "テーマ一覧に戻る"
         },
         "messages": {
-          "colorHint": "空欄にするとデフォルトの色が使用されます。#RGB、#RRGGBB、または #RRGGBBAA を使用してください。"
+          "colorHint": "空欄にするとデフォルトの色が使用されます。#RGB、#RRGGBB、または #RRGGBBAA を使用してください。",
+          "search": "テーマを検索",
+          "noMatch": "一致するテーマがありません",
+          "systemHint": "システムのライト／ダークモードに従います",
+          "overrideHint": "「システム」、Rosé Pine、Rosé Pine Dawn、Rosé Pine Moon に適用されます。他のテーマは独自の色を使用します。",
+          "invalidHex": "#RGB または #RRGGBB を使用してください",
+          "lowContrast": "この背景では文字が読みにくい可能性があります",
+          "confirmDelete": "「{{name}}」を削除しますか？この操作は元に戻せません。"
         }
       },
       "layout": {

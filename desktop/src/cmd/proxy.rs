@@ -1,6 +1,6 @@
 use super::{CmdResult, CommandFailure};
 use crate::{cmd::StringifyErr as _, config::Config, core::handle::Handle};
-use clash_verge_proxy_view::ProxyViewV1;
+use phoenix_proxy_view::ProxyViewV1;
 
 fn selection_error(error: anyhow::Error) -> CommandFailure {
     if error.is::<crate::feat::UnavailableChainNode>() {

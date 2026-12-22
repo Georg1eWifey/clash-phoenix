@@ -12,6 +12,7 @@ use gpui_component::{
     button::{Button, ButtonVariants as _},
     scroll::ScrollableElement as _,
 };
+use phoenix_logging::{Type, logging};
 use std::collections::HashSet;
 
 pub(super) struct Unlock {
@@ -83,7 +84,7 @@ impl Unlock {
                     continue;
                 };
                 if let Err(err) = tokio::fs::write(&path, data).await {
-                    log::warn!("Could not cache media check results: {err}");
+                    logging!(warn, Type::File, "Could not cache media check results: {err}");
                 }
             }
         });
@@ -184,7 +185,7 @@ impl Unlock {
         };
         let name = item.name.clone();
         let outline = t.border;
-        let on_badge = color.map_or_else(|| t.foreground.opacity(0.7), super::style::on_color);
+        let on_badge = color.map_or_else(|| t.foreground.opacity(0.7), |color| super::style::on_color(color, cx));
         let badge = row()
             .gap(px(4.))
             .h(px(24.))

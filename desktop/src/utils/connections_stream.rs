@@ -1,6 +1,6 @@
 use crate::{Type, core::handle, logging};
 use anyhow::Result;
-use clash_verge_mihomo::models::WsConnectionId;
+use phoenix_mihomo::models::WsConnectionId;
 use serde::Deserialize;
 use std::time::Duration;
 use tokio::sync::mpsc;

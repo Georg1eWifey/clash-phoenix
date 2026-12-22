@@ -2,6 +2,8 @@
 
 use crate::{config::IVerge, ui::kit};
 
+use super::theme::scheme;
+
 use super::model::{
     self, MAX_DELAY_INTERVAL_MINUTES, MAX_HOVER_DELAY_MS, MAX_LIGHTWEIGHT_MINUTES, MAX_LOG_MAX_COUNT,
     MAX_LOG_MAX_SIZE_KB, MIN_DELAY_INTERVAL_MINUTES, MIN_LIGHTWEIGHT_MINUTES, MIN_LOG_MAX_COUNT, MIN_LOG_MAX_SIZE_KB,
@@ -64,6 +66,7 @@ pub(super) enum Choice {
     Language,
     EnvType,
     StartPage,
+    LogoAction,
     AppLogLevel,
     AutoLogClean,
     #[cfg(not(target_os = "linux"))]
@@ -72,7 +75,6 @@ pub(super) enum Choice {
     NoticePosition,
     ProxyColumns,
     TrayProxyGroups,
-    ThemeMode,
     #[cfg(target_os = "macos")]
     TrayIcon,
 }
@@ -85,6 +87,7 @@ impl Choice {
             Self::Language,
             Self::EnvType,
             Self::StartPage,
+            Self::LogoAction,
             Self::AppLogLevel,
             Self::AutoLogClean,
             Self::MenuIcon,
@@ -102,6 +105,7 @@ impl Choice {
             Self::Language => "language",
             Self::EnvType => "env_type",
             Self::StartPage => "start_page",
+            Self::LogoAction => "logo_action",
             Self::AppLogLevel => "app_log_level",
             Self::AutoLogClean => "auto_log_clean",
             #[cfg(not(target_os = "linux"))]
@@ -110,7 +114,6 @@ impl Choice {
             Self::NoticePosition => "notice_position",
             Self::ProxyColumns => "proxy_layout_column",
             Self::TrayProxyGroups => "tray_proxy_groups_display_mode",
-            Self::ThemeMode => "theme_mode",
             #[cfg(target_os = "macos")]
             Self::TrayIcon => "tray_icon",
         }
@@ -121,6 +124,7 @@ impl Choice {
             Self::Language => model::language_options(),
             Self::EnvType => model::env_type_options(),
             Self::StartPage => model::start_page_options(),
+            Self::LogoAction => model::logo_action_options(),
             Self::AppLogLevel => model::app_log_level_options(),
             Self::AutoLogClean => model::auto_log_clean_options(),
             #[cfg(not(target_os = "linux"))]
@@ -129,12 +133,6 @@ impl Choice {
             Self::NoticePosition => model::notice_position_options(),
             Self::ProxyColumns => model::proxy_layout_column_options(),
             Self::TrayProxyGroups => model::tray_proxy_groups_options(),
-            Self::ThemeMode => vec![
-                SelectOption::new("light", kit::tr("settings.sections.appearance.light", "Light")),
-                SelectOption::new("dark", kit::tr("settings.sections.appearance.dark", "Dark")),
-                SelectOption::new("moon", "Moon".to_owned()),
-                SelectOption::new("system", kit::tr("settings.sections.appearance.system", "System")),
-            ],
             #[cfg(target_os = "macos")]
             Self::TrayIcon => vec![
                 SelectOption::new(
@@ -154,6 +152,7 @@ impl Choice {
             Self::Language => s.language.clone(),
             Self::EnvType => s.env_type.clone(),
             Self::StartPage => s.start_page.clone(),
+            Self::LogoAction => s.logo_action.clone(),
             Self::AppLogLevel => s.app_log_level.clone(),
             Self::AutoLogClean => s.auto_log_clean.to_string(),
             #[cfg(not(target_os = "linux"))]
@@ -162,7 +161,6 @@ impl Choice {
             Self::NoticePosition => s.notice_position.clone(),
             Self::ProxyColumns => s.proxy_layout_column.to_string(),
             Self::TrayProxyGroups => s.tray_proxy_groups_display_mode.clone(),
-            Self::ThemeMode => s.theme_mode.clone(),
             #[cfg(target_os = "macos")]
             Self::TrayIcon => s.tray_icon.clone(),
         }
@@ -174,6 +172,7 @@ impl Choice {
             Self::Language => s.language = owned,
             Self::EnvType => s.env_type = owned,
             Self::StartPage => s.start_page = owned,
+            Self::LogoAction => s.logo_action = owned,
             Self::AppLogLevel => s.app_log_level = owned,
             Self::AutoLogClean => {
                 if let Ok(days) = value.parse() {
@@ -190,7 +189,6 @@ impl Choice {
                 }
             }
             Self::TrayProxyGroups => s.tray_proxy_groups_display_mode = owned,
-            Self::ThemeMode => s.theme_mode = owned,
             #[cfg(target_os = "macos")]
             Self::TrayIcon => s.tray_icon = owned,
         }
@@ -209,6 +207,10 @@ impl Choice {
             },
             Self::StartPage => IVerge {
                 start_page: text,
+                ..IVerge::default()
+            },
+            Self::LogoAction => IVerge {
+                logo_action: text,
                 ..IVerge::default()
             },
             Self::AppLogLevel => IVerge {
@@ -240,10 +242,6 @@ impl Choice {
                 tray_proxy_groups_display_mode: text,
                 ..IVerge::default()
             },
-            Self::ThemeMode => IVerge {
-                theme_mode: text,
-                ..IVerge::default()
-            },
             #[cfg(target_os = "macos")]
             Self::TrayIcon => IVerge {
                 tray_icon: text,
@@ -265,6 +263,9 @@ pub(super) enum InputKey {
     LogMaxCount,
     ThemeColor(u8),
     FontFamily,
+    SchemeFilter,
+    SchemeName,
+    SchemeHex,
     WebUi,
     TestName,
     TestUrl,
@@ -282,6 +283,9 @@ impl InputKey {
             Self::LogMaxSize,
             Self::LogMaxCount,
             Self::FontFamily,
+            Self::SchemeFilter,
+            Self::SchemeName,
+            Self::SchemeHex,
             Self::WebUi,
             Self::TestName,
             Self::TestUrl,
@@ -309,12 +313,12 @@ impl InputKey {
         )
     }
 
-    pub(super) fn placeholder(self, palette: crate::ui::style::Palette) -> String {
+    /// `mode` and `dark` describe the scheme in use, whose colours an empty override keeps.
+    pub(super) fn placeholder(self, mode: &str, dark: bool) -> String {
         match self {
             Self::LatencyUrl => model::DEFAULT_LATENCY_URL_PLACEHOLDER.to_owned(),
-            Self::ThemeColor(ix) => THEME_COLOR_DEFS
-                .get(usize::from(ix))
-                .map_or_default(|def| def.field.default_hex(palette)),
+            Self::ThemeColor(ix) => scheme::override_default(mode, dark, usize::from(ix)),
+            Self::SchemeFilter => kit::tr("settings.components.verge.theme.messages.search", "Search themes"),
             Self::FontFamily => crate::ui::style::DEFAULT_FONT.to_owned(),
             Self::WebUi => "https://example.com/?hostname=%host&port=%port&secret=%secret".to_owned(),
             Self::TestName => kit::tr("shared.labels.name", "Name"),
@@ -339,7 +343,13 @@ impl InputKey {
                 s.theme_palette.color_str(def.field).to_owned()
             }
             Self::FontFamily => s.theme_palette.font_family.clone(),
-            Self::WebUi | Self::TestName | Self::TestUrl | Self::TestIcon => return None,
+            Self::SchemeFilter
+            | Self::SchemeName
+            | Self::SchemeHex
+            | Self::WebUi
+            | Self::TestName
+            | Self::TestUrl
+            | Self::TestIcon => return None,
         })
     }
 
@@ -352,7 +362,9 @@ impl InputKey {
             Self::LatencyTimeout => "default_latency_timeout",
             Self::LogMaxSize => "app_log_max_size",
             Self::LogMaxCount => "app_log_max_count",
-            Self::ThemeColor(_) | Self::FontFamily => "theme_setting",
+            Self::ThemeColor(_) | Self::FontFamily | Self::SchemeFilter | Self::SchemeName | Self::SchemeHex => {
+                "theme_setting"
+            }
             Self::WebUi => "web_ui_list",
             Self::TestName | Self::TestUrl | Self::TestIcon => "test_list",
         }
@@ -370,6 +382,7 @@ impl InputKey {
             Self::LogMaxSize => dst.app_log_max_size = src.app_log_max_size,
             Self::LogMaxCount => dst.app_log_max_count = src.app_log_max_count,
             Self::ThemeColor(_) | Self::FontFamily => dst.theme_palette.clone_from(&src.theme_palette),
+            Self::SchemeFilter | Self::SchemeName | Self::SchemeHex => {}
             Self::WebUi => dst.web_ui_list.clone_from(&src.web_ui_list),
             Self::TestName | Self::TestUrl | Self::TestIcon => dst.test_list.clone_from(&src.test_list),
         }
@@ -473,9 +486,15 @@ impl InputKey {
                     ..IVerge::default()
                 }
             }
-            Self::ThemeColor(_) | Self::FontFamily | Self::WebUi | Self::TestName | Self::TestUrl | Self::TestIcon => {
-                return Ok(None);
-            }
+            Self::ThemeColor(_)
+            | Self::FontFamily
+            | Self::SchemeFilter
+            | Self::SchemeName
+            | Self::SchemeHex
+            | Self::WebUi
+            | Self::TestName
+            | Self::TestUrl
+            | Self::TestIcon => return Ok(None),
         };
         Ok(Some(payload))
     }

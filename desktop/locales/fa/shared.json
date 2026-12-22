@@ -77,7 +77,8 @@
   },
   "window": {
     "maximize": "بزرگ‌نمایی",
-    "minimize": "کوچک‌نمایی"
+    "minimize": "کوچک‌نمایی",
+    "restore": "بازگردانی"
   },
   "editorModes": {
     "visualization": "تجسم",

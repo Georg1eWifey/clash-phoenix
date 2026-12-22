@@ -9,8 +9,6 @@ mod logs;
 
 use std::collections::{HashMap, HashSet};
 
-use clash_verge_draft::SharedDraft;
-use clash_verge_profile::PrfExtra;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Div, Entity, ExternalPaths, FocusHandle, Focusable as _, FontWeight,
@@ -22,6 +20,8 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::spinner::Spinner;
 use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _};
+use phoenix_draft::SharedDraft;
+use phoenix_profile::PrfExtra;
 
 use self::cards::{
     render_empty_profiles, render_global_enhancements, render_profile_grid, render_virtual_profile_grid,
@@ -35,6 +35,10 @@ use crate::config::IProfiles;
 use crate::ui::kit::{self, tr};
 
 const VIRTUALIZE_THRESHOLD: usize = 24;
+
+fn add_nodes_label() -> String {
+    tr("profiles.page.actions.addNodes", "Add nodes")
+}
 
 pub(super) struct ProfileCardMeta {
     pub(super) uid: String,
@@ -128,14 +132,14 @@ impl ProfilesPage {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let url_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(tr("profiles.page.importForm.placeholder", "Profile URL"))
+                .placeholder(tr("profiles.page.importForm.placeholder", "URL or node links"))
                 .clean_on_escape()
         });
         let sub_url = cx.subscribe_in(
             &url_input,
             window,
-            |this, input, event: &InputEvent, _, cx| match event {
-                InputEvent::PressEnter { .. } => this.import_url_profile(cx),
+            |this, input, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { .. } => this.import_url_profile(window, cx),
                 InputEvent::Change => {
                     let has_text = !input.read(cx).value().is_empty();
                     if has_text != this.url_has_text {
@@ -302,8 +306,17 @@ impl ProfilesPage {
                 }
             }));
 
+        let view = cx.entity().downgrade();
         let field = Input::new(&self.url_input)
             .disabled(self.importing)
+            .on_paste(move |item, window, cx| {
+                let Some(text) = item.text() else { return false };
+                if !phoenix_subscription::share_links::is_node_paste(&text) {
+                    return false;
+                }
+                view.update(cx, |page, cx| page.add_nodes_from_bar(text, window, cx))
+                    .is_ok()
+            })
             .appearance(false)
             .text_size(px(14.))
             .line_height(px(20.))
@@ -320,7 +333,23 @@ impl ProfilesPage {
                 b.bg(theme.muted).text_color(theme.muted_foreground)
             })
             .loading(self.importing)
-            .on_click(cx.listener(|this, _, _, cx| this.import_url_profile(cx)));
+            .on_click(cx.listener(|this, _, window, cx| this.import_url_profile(window, cx)));
+
+        let nodes_btn = if window.viewport_size().width < px(740.) {
+            dialogs::icon_button("profiles-add-nodes", "LinkRounded", add_nodes_label(), theme.foreground)
+        } else {
+            dialogs::outline_button("profiles-add-nodes", add_nodes_label(), cx).h(px(36.))
+        }
+        .disabled(self.importing)
+        .on_click(cx.listener(|this, _, window, cx| {
+            let text = this.url_input.read(cx).value();
+            if phoenix_subscription::share_links::is_node_paste(&text) {
+                this.pending_url_value = Some(String::new());
+                this.add_nodes_from_bar(text.to_string(), window, cx);
+            } else {
+                this.add_nodes_from_bar(String::new(), window, cx);
+            }
+        }));
 
         let new_btn = if has_url {
             dialogs::outline_button("profiles-new", tr("shared.actions.new", "New"), cx)
@@ -355,6 +384,7 @@ impl ProfilesPage {
                     .child(field),
             )
             .child(import_btn)
+            .child(nodes_btn)
             .child(new_btn)
     }
 

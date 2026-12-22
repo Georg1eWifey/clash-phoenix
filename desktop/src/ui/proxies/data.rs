@@ -3,8 +3,8 @@ use crate::cmd;
 use crate::config::{Config, IProfiles, IVerge};
 use crate::core::handle::Handle;
 use crate::core::manager::RunningMode;
-use clash_verge_draft::SharedDraft;
-use clash_verge_proxy_view::{ProxyViewV1, RecordId};
+use phoenix_draft::SharedDraft;
+use phoenix_proxy_view::{ProxyViewV1, RecordId};
 use std::{collections::HashSet, sync::Arc};
 
 pub(super) struct ProxiesSnapshot {

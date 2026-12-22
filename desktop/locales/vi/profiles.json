@@ -4,7 +4,8 @@
       "updateAll": "Cập nhật tất cả cấu hình",
       "viewRuntimeConfig": "Xem cấu hình đang chạy",
       "reactivate": "Kích hoạt lại cấu hình",
-      "import": "Nhập"
+      "import": "Nhập",
+      "addNodes": "Thêm nút"
     },
     "batch": {
       "actions": {
@@ -20,7 +21,7 @@
       "title": "Thao tác hàng loạt"
     },
     "importForm": {
-      "placeholder": "URL cấu hình",
+      "placeholder": "URL hoặc liên kết",
       "actions": {
         "paste": "Dán"
       }
@@ -247,6 +248,23 @@
       "errors": {
         "invalidYaml": "YAML không hợp lệ: {{message}}"
       }
+    },
+    "nodes": {
+      "destination": "Thêm vào",
+      "newProfile": "Hồ sơ cục bộ mới",
+      "copyRules": "Sao chép quy tắc từ",
+      "noCopy": "Không sao chép quy tắc",
+      "links": "Liên kết nút",
+      "placeholder": "Mỗi dòng một liên kết hoặc Base64",
+      "remoteHint": "Các nút đã thêm vẫn được giữ khi cập nhật đăng ký.",
+      "localHint": "Các nút đã thêm được lưu cùng hồ sơ. Tệp YAML không thay đổi.",
+      "copyHint": "Chỉ sao chép quy tắc, nhà cung cấp quy tắc và nhóm một lần. Các nhóm sẽ dùng nút của hồ sơ mới.",
+      "defaultHint": "Hồ sơ chỉ tạo từ liên kết sẽ định tuyến toàn bộ lưu lượng qua nút đã chọn.",
+      "invalid": "Kiểm tra từng liên kết. Nhập một liên kết được hỗ trợ trên mỗi dòng hoặc danh sách Base64.",
+      "invalidLine": "Dòng {{line}} không phải là liên kết nút được hỗ trợ.",
+      "conflict": "Tên nút hoặc nhóm đã được dùng. Hãy đặt tên riêng cho từng nút.",
+      "noRules": "Hồ sơ này không có quy tắc đã lưu. Hãy chọn nguồn khác.",
+      "noNodes": "Thêm nút hoặc nhà cung cấp proxy trước khi sao chép quy tắc."
     }
   }
 }

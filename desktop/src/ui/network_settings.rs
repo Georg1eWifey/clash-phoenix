@@ -14,13 +14,13 @@ mod tunnels;
 mod validation;
 mod widgets;
 
-use clash_verge_mihomo::models::BaseConfig;
-use clash_verge_proxy_view::ProxyViewV1;
 use gpui::{
     Context, Div, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
-use gpui_component::{ActiveTheme as _, Disableable as _, scroll::ScrollableElement as _};
+use gpui_component::{ActiveTheme as _, Disableable as _};
+use phoenix_mihomo::models::BaseConfig;
+use phoenix_proxy_view::ProxyViewV1;
 use serde_yaml_ng::Mapping;
 
 use crate::cmd::{self, AutoProxy, SystemProxy};
@@ -31,8 +31,8 @@ use crate::core::{
 };
 use crate::ui::kit::{self, tr};
 use crate::ui::preferences::interaction;
-use clash_verge_draft::SharedDraft;
 use network_interface::NetworkInterface;
+use phoenix_draft::SharedDraft;
 
 use self::fields::Queue;
 use self::widgets::{ghost_button, primary_button};
@@ -284,6 +284,7 @@ struct SaveState {
 pub(crate) struct NetworkSettings {
     section: Option<Section>,
     scroll: ScrollHandle,
+    wheel: super::wheel::Wheel,
     generation: u64,
     loading: bool,
     loaded: bool,
@@ -307,6 +308,7 @@ impl NetworkSettings {
         Self {
             section: None,
             scroll: ScrollHandle::new(),
+            wheel: Default::default(),
             generation: 0,
             loading: false,
             loaded: false,
@@ -522,22 +524,22 @@ impl Render for NetworkSettings {
             .flex()
             .flex_col()
             .text_size(px(14.))
-            .child(
-                div()
+            .child({
+                let area = div()
                     .id(("network-scroll", index))
-                    .flex_1()
-                    .w_full()
-                    .min_h_0()
+                    .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
+                    .on_scroll(self.wheel.listener(&self.scroll, cx))
                     .child(
                         kit::column()
-                            .px(px(4.))
+                            .pl(px(4.))
+                            .pr(px(14.))
                             .when(bar.is_some(), |d| d.pb_3())
                             .child(section),
-                    )
-                    .vertical_scrollbar(&self.scroll),
-            )
+                    );
+                kit::scroll_frame(area, &self.scroll).flex_1().w_full().min_h_0()
+            })
             .children(bar)
     }
 }

@@ -173,14 +173,17 @@
           "showTrayMenu": "Показать меню в трее",
           "disable": "Отключить"
         },
+        "logoOptions": {
+          "moveWindow": "Перемещение окна"
+        },
         "fields": {
           "language": "Язык",
-          "themeMode": "Цветовая тема",
+          "themeMode": "Цветовая схема",
           "trayClickEvent": "Событие при щелчке по иконке в трее",
           "copyEnvType": "Скопировать тип Env",
           "startPage": "Главная страница",
+          "logoAction": "Нажатие на логотип",
           "startupScript": "Скрипт запуска",
-          "themeSetting": "Настройки темы",
           "layoutSetting": "Настройки раскладки",
           "misc": "Расширенные настройки",
           "hotkeySetting": "Настройки сочетаний клавиш"
@@ -221,6 +224,8 @@
       "theme": {
         "title": "Настройки темы",
         "fields": {
+          "background": "Фон",
+          "surface": "Поверхность",
           "primaryColor": "Основной цвет",
           "secondaryColor": "Вторичный цвет",
           "primaryText": "Основной текст",
@@ -229,10 +234,29 @@
           "warningColor": "Цвет предупреждения",
           "errorColor": "Цвет ошибки",
           "successColor": "Цвет успеха",
-          "fontFamily": "Семейство шрифтов"
+          "fontFamily": "Семейство шрифтов",
+          "startFrom": "На основе",
+          "hue": "Оттенок",
+          "saturation": "Насыщенность и яркость"
+        },
+        "groups": {
+          "custom": "Мои темы",
+          "overrides": "Переопределение цветов"
+        },
+        "actions": {
+          "create": "Новая тема",
+          "edit": "Изменить тему",
+          "back": "Назад к темам"
         },
         "messages": {
-          "colorHint": "Оставьте поле пустым, чтобы использовать цвет по умолчанию. Используйте #RGB, #RRGGBB или #RRGGBBAA."
+          "colorHint": "Оставьте поле пустым, чтобы использовать цвет по умолчанию. Используйте #RGB, #RRGGBB или #RRGGBBAA.",
+          "search": "Поиск тем",
+          "noMatch": "Подходящих тем не найдено",
+          "systemHint": "Следует светлому или тёмному режиму системы",
+          "overrideHint": "Применяется к системной теме, Rosé Pine, Rosé Pine Dawn и Rosé Pine Moon. Остальные темы сохраняют свои цвета.",
+          "invalidHex": "Используйте #RGB или #RRGGBB",
+          "lowContrast": "Текст может плохо читаться на этом фоне",
+          "confirmDelete": "Удалить «{{name}}»? Это действие нельзя отменить."
         }
       },
       "layout": {

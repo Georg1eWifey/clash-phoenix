@@ -4,8 +4,8 @@ use crate::{
     process::AsyncHandler,
 };
 
-use clash_verge_logging::{Type, logging};
-use clash_verge_task::countdown::{self, Countdown};
+use phoenix_logging::{Type, logging};
+use phoenix_task::countdown::{self, Countdown};
 
 use crate::utils::window_manager::WindowManager;
 use anyhow::Result;

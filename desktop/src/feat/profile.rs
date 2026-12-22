@@ -10,9 +10,9 @@ use crate::{
     process::AsyncHandler,
 };
 use anyhow::Result;
-use clash_verge_logging::{Type, logging};
-use clash_verge_mihomo::models::{Proxy, ProxyType, Rule};
-use clash_verge_proxy_view::parent_selector;
+use phoenix_logging::{Type, logging};
+use phoenix_mihomo::models::{Proxy, ProxyType, Rule};
+use phoenix_proxy_view::parent_selector;
 use std::collections::{HashMap, HashSet};
 use tristr::alias::String;
 

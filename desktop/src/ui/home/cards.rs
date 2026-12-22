@@ -72,7 +72,7 @@ fn title_text(text: impl Into<gpui::SharedString>) -> Div {
         .text_size(px(16.))
         .line_height(px(24.))
         .font_weight(FontWeight::SEMIBOLD)
-        .child(text.into())
+        .child(crate::ui::kit::name(text))
 }
 
 fn shell(icon: Div, title: impl IntoElement, action: Option<AnyElement>, body: impl IntoElement, cx: &App) -> Div {
@@ -138,7 +138,13 @@ fn tinted_icon(id: impl Into<gpui::ElementId>, symbol: &str, label: String, colo
         .rounded_full()
         .accessibility_label(label.clone())
         .tooltip(label)
-        .child(material(symbol, 22., color))
+        .child(crate::ui::motion::icon(
+            format!("material/{symbol}.svg"),
+            22.,
+            30.,
+            15.,
+            color,
+        ))
 }
 
 fn chip(text: impl Into<gpui::SharedString>, color: Option<Hsla>, cx: &App) -> Div {
@@ -151,7 +157,7 @@ fn chip(text: impl Into<gpui::SharedString>, color: Option<Hsla>, cx: &App) -> D
         .items_center()
         .text_size(px(13.));
     match color {
-        Some(color) => base.bg(color).text_color(crate::ui::style::on_color(color)),
+        Some(color) => base.bg(color).text_color(crate::ui::style::on_color(color, cx)),
         None => base.border_1().border_color(cx.theme().foreground.opacity(0.23)),
     }
     .child(text.into())
@@ -329,6 +335,7 @@ pub(super) fn open_cards_dialog(home: WeakEntity<Home>, window: &mut Window, cx:
             );
         dialog
             .centered()
+            .entrance(gpui_component::dialog::DialogEntrance::Fade)
             .w(px(444.).min(window.viewport_size().width - px(40.)))
             .title(
                 div()
@@ -411,6 +418,7 @@ impl Home {
         let t = cx.theme();
         let (muted_fg, primary) = (t.muted_foreground, t.primary);
         let Some(item) = current else {
+            let hover = t.foreground.opacity(0.04);
             let empty = column()
                 .gap(px(4.))
                 .items_center()
@@ -418,7 +426,7 @@ impl Home {
                 .rounded(px(8.))
                 .cursor_pointer()
                 .id("profile-empty")
-                .hover(|d| d.bg(gpui::black().opacity(0.04)))
+                .hover(move |d| d.bg(hover))
                 .child(material("CloudUploadOutlined", 60., primary).mb(px(16.)))
                 .child(div().text_size(px(20.)).font_weight(FontWeight::MEDIUM).child(format!(
                     "{} {}",
@@ -712,7 +720,7 @@ impl Home {
                         div()
                             .truncate()
                             .font_weight(FontWeight::MEDIUM)
-                            .child(current.as_ref().map_or_else(
+                            .child(crate::ui::kit::name(current.as_ref().map_or_else(
                                 || {
                                     tr(
                                         "home.components.currentProxy.labels.noActiveNode",
@@ -720,7 +728,7 @@ impl Home {
                                     )
                                 },
                                 |m| m.name.clone(),
-                            )),
+                            ))),
                     )
                     .child(chips),
             )
@@ -759,7 +767,13 @@ impl Home {
         };
         let display = row()
             .gap(px(8.))
-            .child(div().flex_1().min_w_0().truncate().child(selected.clone()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(crate::ui::kit::name(selected.clone())),
+            )
             .children(
                 entry
                     .as_ref()
@@ -799,13 +813,13 @@ impl Home {
                                         .gap_0()
                                         .flex_1()
                                         .min_w_0()
-                                        .child(div().truncate().child(name.clone()))
+                                        .child(div().truncate().child(crate::ui::kit::name(name.clone())))
                                         .children(active.clone().map(|a| {
                                             div()
                                                 .truncate()
                                                 .text_size(px(12.))
                                                 .text_color(cx.theme().muted_foreground)
-                                                .child(format!("→ {a}"))
+                                                .child(crate::ui::kit::name(format!("→ {a}")))
                                         })),
                                 )
                                 .children(summary_text.clone().map(|s| {
@@ -894,7 +908,7 @@ impl Home {
                                                 .gap_0()
                                                 .flex_1()
                                                 .min_w_0()
-                                                .child(div().truncate().child(name.clone()))
+                                                .child(div().truncate().child(crate::ui::kit::name(name.clone())))
                                                 .child(
                                                     div()
                                                         .text_size(px(12.))
@@ -958,7 +972,10 @@ impl Home {
             .bg(if active { primary } else { segment(cx) })
             .text_color(fg)
             .when(active, |d| d.shadow_sm())
-            .hover(|d| d.shadow_sm())
+            .child(crate::ui::motion::wash(
+                fg.opacity(if active { 0.14 } else { 0.09 }),
+                9.,
+            ))
             .child(material(symbol, 20., fg))
             .child(
                 div()
@@ -1549,7 +1566,7 @@ impl Home {
 
     fn clash_card(&self, cx: &Context<Self>) -> Div {
         let t = cx.theme();
-        let uptime = clash_verge_sysinfo::get_app_uptime().as_secs();
+        let uptime = phoenix_sysinfo::get_app_uptime().as_secs();
         let value = |v: String| if v.is_empty() { "-".to_owned() } else { v };
         let port = self.info.proxy.mixed_port;
         let rows = [

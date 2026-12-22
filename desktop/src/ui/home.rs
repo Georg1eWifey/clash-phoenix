@@ -12,12 +12,11 @@ use std::{
 };
 
 use anyhow::{Context as _, Result};
-use clash_verge_proxy_view::ProxyViewV1;
 use gpui::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, Task, Window, div,
 };
-use gpui_component::scroll::ScrollableElement as _;
+use phoenix_proxy_view::ProxyViewV1;
 use serde_json::Value;
 
 use super::{
@@ -163,7 +162,7 @@ impl Home {
             last_update_check: None,
             cards_draft: None,
             ticker: None,
-            os: clash_verge_sysinfo::os_info(),
+            os: phoenix_sysinfo::os_info(),
         }
     }
 
@@ -747,14 +746,14 @@ fn percent_decode(text: &str) -> Vec<u8> {
 impl Render for Home {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let actions = cards::header(cx);
-        let body = div()
+        let area = div()
             .id("home-scroll")
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .on_scroll(self.wheel.listener(&self.scroll, cx))
-            .child(self.grid(window.viewport_size().width.into(), cx))
-            .vertical_scrollbar(&self.scroll);
+            .child(self.grid(window.viewport_size().width.into(), cx));
+        let body = super::kit::scroll_frame(area, &self.scroll).size_full();
         page(tr("home.page.title", "Home"), actions, body, cx)
     }
 }

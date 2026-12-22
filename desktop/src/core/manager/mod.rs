@@ -5,7 +5,7 @@ mod state;
 
 use anyhow::Result;
 use arc_swap::ArcSwapOption;
-use clash_verge_logging::{LogRing, Type, logging};
+use phoenix_logging::{LogRing, Type, logging};
 use std::{
     fmt,
     sync::{
@@ -249,7 +249,7 @@ impl CoreManager {
             anyhow::bail!("core startup blocked after mixed proxy port fallback failure: {reason}");
         }
 
-        use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
+        use phoenix_task::retry::{RetryError, RetryPolicy, retry};
         retry(
             RetryPolicy::fixed(
                 std::num::NonZeroUsize::MIN.saturating_add(MAX_PORT_FALLBACK_RETRIES),

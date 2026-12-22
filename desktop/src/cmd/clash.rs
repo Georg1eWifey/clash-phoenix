@@ -12,7 +12,7 @@ use crate::{
         validate::{CoreConfigValidator, ValidationOutcome},
     },
 };
-use clash_verge_logging::{Type, logging, logging_error};
+use phoenix_logging::{Type, logging, logging_error};
 use tokio::fs;
 use tristr::alias::String;
 

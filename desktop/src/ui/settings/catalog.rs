@@ -64,10 +64,16 @@ fn fallback(key: &str) -> Option<String> {
             "settings.modals.liteMode.toggles.autoEnter",
             "Auto Enter LightWeight Mode",
         ),
+        "settings.components.verge.theme.fields.background" | "settings.components.verge.theme.fields.surface" => {
+            ("settings.components.verge.theme.actions.create", "New Theme")
+        }
         _ => return None,
     };
     Some(tr(key, english))
 }
+
+/// Also found by the name of any scheme it offers.
+const COLOR_SCHEME: &str = "settings.components.verge.basic.fields.themeMode";
 
 pub(super) fn search(query: &str) -> Vec<Match> {
     let query = query.to_lowercase();
@@ -82,11 +88,17 @@ pub(super) fn search(query: &str) -> Vec<Match> {
         let Group { section, path, panel } = entry.group;
         let section_title = tr(section.0, section.1);
         let path_title = tr(path.0, path.1);
-        let other = format!(
+        let mut other = format!(
             "{section_title} {} {} {path_title} {}",
             section.1, entry.aliases, path.1
-        )
-        .to_lowercase();
+        );
+        if entry.key == COLOR_SCHEME {
+            for scheme in crate::ui::style::presets() {
+                other.push(' ');
+                other.push_str(&scheme.name);
+            }
+        }
+        let other = other.to_lowercase();
         if words.iter().all(|word| names.contains(word) || other.contains(word)) {
             results.push(Match {
                 key: entry.key,
@@ -342,13 +354,17 @@ const ENTRIES: &[Entry] = &[
     TUNNELS.entry("settings.sections.clash.form.fields.tunnels.proxyNode", "Proxy Node", "proxy node"),
     TUNNELS.entry("settings.sections.clash.form.fields.tunnels.actions.add", "Add", "add"),
     BASIC.entry("settings.components.verge.basic.fields.language", "Language", "language"),
-    BASIC.entry("settings.components.verge.basic.fields.themeMode", "Theme Mode", "theme mode"),
+    BASIC.entry(COLOR_SCHEME, "Color Scheme", "theme mode setting palette dark light system 主题 外观 配色"),
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     BASIC.entry("settings.components.verge.basic.fields.trayClickEvent", "Tray Click Event", "tray click event"),
     BASIC.entry("settings.components.verge.basic.fields.copyEnvType", "Copy Env Type", "copy env type"),
     BASIC.entry("settings.components.verge.basic.fields.startPage", "Start Page", "start page"),
+    BASIC.entry("settings.components.verge.basic.fields.logoAction", "Logo Click", "logo icon click action phoenix 图标 点击"),
     BASIC.entry("settings.components.verge.basic.fields.startupScript", "Startup Script", "startup script"),
-    BASIC.entry("settings.components.verge.basic.fields.themeSetting", "Theme Setting", "theme setting"),
+    THEME.entry("settings.components.verge.theme.actions.create", "New Theme", "create custom color scheme palette 主题 外观 自定义"),
+    THEME.entry("settings.components.verge.theme.fields.background", "Background", "custom color scheme 主题 外观"),
+    THEME.entry("settings.components.verge.theme.fields.surface", "Surface", "custom color scheme background 主题 外观"),
+    THEME.entry("settings.components.verge.theme.groups.overrides", "Color Overrides", "theme colors"),
     THEME.entry("settings.components.verge.theme.fields.fontFamily", "Font Family", "fontFamily theme 主题 外观"),
     THEME.entry("settings.components.verge.theme.fields.primaryColor", "Primary Color", "theme viewer"),
     THEME.entry("settings.components.verge.theme.fields.secondaryColor", "Secondary Color", "theme viewer"),
@@ -453,6 +469,18 @@ mod tests {
             let found = results.first().and_then(|result| result.fallback.clone());
             assert_eq!(found, Some(tr(expected, "")), "{query}");
         }
+        // A scheme is found by its own name, and its colours by the button that creates one.
+        for preset in crate::ui::style::presets() {
+            assert!(
+                search(&preset.name).iter().any(|result| result.key == COLOR_SCHEME),
+                "{}",
+                preset.name
+            );
+        }
+        assert_eq!(
+            search("surface").first().and_then(|result| result.fallback.clone()),
+            Some("New Theme".to_owned())
+        );
         // The window always uses the native titlebar, so there is no such row to open.
         assert!(search("prefer system titlebar").is_empty());
     }

@@ -87,44 +87,6 @@ impl Preferences {
                     cx,
                 );
             }));
-        let choice = Choice::ThemeMode;
-        let mode = choice.get(&self.draft);
-        let enabled = self.loaded && !self.is_pending(choice.key());
-        let theme = kit::row()
-            .gap_0()
-            .h(px(31.))
-            .rounded(px(4.))
-            .border_1()
-            .border_color(accent.opacity(0.5))
-            .overflow_hidden()
-            .flex_shrink_0()
-            .children(choice.options().into_iter().enumerate().map(|(index, option)| {
-                let selected = mode == option.value;
-                div()
-                    .id(("theme-mode", index))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .h_full()
-                    .text_size(px(12.))
-                    .line_height(px(21.))
-                    .px(px(6.))
-                    .child(option.label)
-                    .when(index > 0, |d| d.border_l_1().border_color(accent.opacity(0.5)))
-                    .when_else(
-                        selected,
-                        |d| d.bg(accent).text_color(cx.theme().primary_foreground),
-                        |d| d.text_color(accent),
-                    )
-                    .when(enabled, |d| {
-                        d.cursor_pointer()
-                            .focusable()
-                            .tab_stop(true)
-                            .focus_visible(move |s| s.bg(accent.opacity(if selected { 0.75 } else { 0.25 })))
-                            .when(!selected, |d| d.hover(move |s| s.bg(accent.opacity(0.06))))
-                            .on_click(cx.listener(move |this, _, _, cx| this.set_choice(choice, &option.value, cx)))
-                    })
-            }));
         let select = |choice: Choice, width: f32| {
             let Some(state) = self.select_state(choice) else {
                 return div().into_any_element();
@@ -135,6 +97,7 @@ impl Preferences {
         super::Controls {
             language: select(Choice::Language, 110.),
             start_page: select(Choice::StartPage, 140.),
+            logo: select(Choice::LogoAction, 140.),
             env: select(Choice::EnvType, 140.),
             #[cfg(not(target_os = "linux"))]
             tray: Some(select(Choice::TrayEvent, 140.)),
@@ -142,7 +105,7 @@ impl Preferences {
             tray: None,
             auto_launch: self.switch(Toggle::AutoLaunch, cx),
             silent_start: self.switch(Toggle::SilentStart, cx),
-            theme,
+            theme: self.scheme_name(),
             copy,
             script,
         }

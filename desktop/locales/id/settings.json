@@ -99,9 +99,9 @@
       }
     },
     "appearance": {
-      "light": "Light",
-      "dark": "Dark",
-      "system": "System"
+      "light": "Terang",
+      "dark": "Gelap",
+      "system": "Sistem"
     },
     "clash": {
       "title": "Pengaturan Clash",
@@ -173,14 +173,17 @@
           "showTrayMenu": "Show Tray Menu",
           "disable": "Nonaktifkan"
         },
+        "logoOptions": {
+          "moveWindow": "Pindahkan Jendela"
+        },
         "fields": {
           "language": "Bahasa",
-          "themeMode": "Mode Tema",
+          "themeMode": "Skema Warna",
           "trayClickEvent": "Acara Klik Tray",
           "copyEnvType": "Salin Jenis Env",
           "startPage": "Halaman Mulai",
+          "logoAction": "Klik Logo",
           "startupScript": "Skrip Startup",
-          "themeSetting": "Pengaturan Tema",
           "layoutSetting": "Pengaturan Tata Letak",
           "misc": "Lain-lain",
           "hotkeySetting": "Pengaturan Pintasan"
@@ -221,6 +224,8 @@
       "theme": {
         "title": "Pengaturan Tema",
         "fields": {
+          "background": "Latar Belakang",
+          "surface": "Permukaan",
           "primaryColor": "Warna Utama",
           "secondaryColor": "Warna Sekunder",
           "primaryText": "Teks Utama",
@@ -229,10 +234,29 @@
           "warningColor": "Warna Peringatan",
           "errorColor": "Warna Kesalahan",
           "successColor": "Warna Keberhasilan",
-          "fontFamily": "Keluarga Font"
+          "fontFamily": "Keluarga Font",
+          "startFrom": "Mulai dari",
+          "hue": "Rona",
+          "saturation": "Saturasi dan kecerahan"
+        },
+        "groups": {
+          "custom": "Tema Saya",
+          "overrides": "Penggantian Warna"
+        },
+        "actions": {
+          "create": "Tema Baru",
+          "edit": "Edit Tema",
+          "back": "Kembali ke daftar tema"
         },
         "messages": {
-          "colorHint": "Kosongkan kolom untuk menggunakan warna default. Gunakan #RGB, #RRGGBB, atau #RRGGBBAA."
+          "colorHint": "Kosongkan kolom untuk menggunakan warna default. Gunakan #RGB, #RRGGBB, atau #RRGGBBAA.",
+          "search": "Cari tema",
+          "noMatch": "Tidak ada tema yang cocok",
+          "systemHint": "Mengikuti mode terang atau gelap sistem Anda",
+          "overrideHint": "Berlaku untuk Sistem, Rosé Pine, Rosé Pine Dawn, dan Rosé Pine Moon. Tema lain tetap memakai warnanya sendiri.",
+          "invalidHex": "Gunakan #RGB atau #RRGGBB",
+          "lowContrast": "Teks mungkin sulit dibaca pada latar ini",
+          "confirmDelete": "Hapus \"{{name}}\"? Tindakan ini tidak dapat dibatalkan."
         }
       },
       "layout": {

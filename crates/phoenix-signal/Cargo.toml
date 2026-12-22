@@ -1,0 +1,16 @@
+[package]
+name = "phoenix-signal"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+
+[package.metadata.cvr]
+platform = "linux"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+phoenix-logging = { workspace = true }
+log = { workspace = true }
+tokio = { workspace = true, features = ["signal"] }
+
+[lints]
+workspace = true

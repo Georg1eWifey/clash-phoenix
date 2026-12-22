@@ -5,8 +5,8 @@ use crate::core::{CoreManager, handle};
 use crate::utils;
 use crate::utils::window_manager::WindowManager;
 use anyhow::{Context as _, anyhow};
-use clash_verge_logging::{Type, logging};
 use parking_lot::Mutex;
+use phoenix_logging::{Type, logging};
 use std::sync::mpsc::RecvTimeoutError;
 use tokio::time::Duration;
 #[cfg(target_os = "macos")]

@@ -178,7 +178,7 @@ impl super::Preferences {
             let value = option.value.clone();
             group = group.child(
                 Button::new(SharedString::from(format!("{}-{}", choice.key(), option.value)))
-                    .label(option.label.clone())
+                    .label(option.label)
                     .selected(current == option.value)
                     .disabled(!self.loaded)
                     .on_click(cx.listener(move |this, _, _, cx| this.set_choice(choice, &value, cx))),
@@ -197,7 +197,7 @@ impl super::Preferences {
         use gpui_component::Sizable as _;
         let input = gpui_component::input::Input::new(self.input(key))
             .small()
-            .disabled(!self.loaded);
+            .disabled(!self.loaded || key.is_theme() && self.theme_busy());
         let field = match width {
             Some(width) => control(width, input),
             None => div().flex_1().min_w_0().child(input),

@@ -173,14 +173,17 @@
           "showTrayMenu": "显示托盘菜单",
           "disable": "禁用"
         },
+        "logoOptions": {
+          "moveWindow": "移动窗口"
+        },
         "fields": {
           "language": "语言设置",
-          "themeMode": "主题模式",
+          "themeMode": "配色方案",
           "trayClickEvent": "托盘点击事件",
           "copyEnvType": "复制环境变量类型",
           "startPage": "启动页面",
+          "logoAction": "点击 Logo",
           "startupScript": "启动脚本",
-          "themeSetting": "主题设置",
           "layoutSetting": "界面设置",
           "misc": "杂项设置",
           "hotkeySetting": "热键设置"
@@ -221,6 +224,8 @@
       "theme": {
         "title": "主题设置",
         "fields": {
+          "background": "背景",
+          "surface": "表面",
           "primaryColor": "主要颜色",
           "secondaryColor": "次要颜色",
           "primaryText": "文本主要颜色",
@@ -229,10 +234,29 @@
           "warningColor": "警告颜色",
           "errorColor": "错误颜色",
           "successColor": "成功颜色",
-          "fontFamily": "字体系列"
+          "fontFamily": "字体系列",
+          "startFrom": "基于",
+          "hue": "色相",
+          "saturation": "饱和度与亮度"
+        },
+        "groups": {
+          "custom": "我的主题",
+          "overrides": "颜色覆盖"
+        },
+        "actions": {
+          "create": "新建主题",
+          "edit": "编辑主题",
+          "back": "返回主题列表"
         },
         "messages": {
-          "colorHint": "留空以使用默认颜色。支持 #RGB、#RRGGBB 或 #RRGGBBAA 格式。"
+          "colorHint": "留空以使用默认颜色。支持 #RGB、#RRGGBB 或 #RRGGBBAA 格式。",
+          "search": "搜索主题",
+          "noMatch": "没有匹配的主题",
+          "systemHint": "跟随系统的浅色或深色模式",
+          "overrideHint": "适用于“系统”、Rosé Pine、Rosé Pine Dawn 和 Rosé Pine Moon。其他主题使用自己的颜色。",
+          "invalidHex": "请使用 #RGB 或 #RRGGBB 格式",
+          "lowContrast": "文字在这些背景上可能难以辨认",
+          "confirmDelete": "删除“{{name}}”？此操作无法撤销。"
         }
       },
       "layout": {

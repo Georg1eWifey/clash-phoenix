@@ -10,11 +10,9 @@ use crate::{
     constants,
 };
 use anyhow::{Context as _, Result};
-use clash_verge_config_render::{
-    ChainItem, RenderChain, RenderProfile, RenderSettings, RenderedConfig, ResultLog, render,
-};
-use clash_verge_dns_policy::{DnsOverrideState, ProfileDnsSettings, dns_override_source};
 use parking_lot::Mutex;
+use phoenix_config_render::{ChainItem, RenderChain, RenderProfile, RenderSettings, RenderedConfig, ResultLog, render};
+use phoenix_dns_policy::{DnsOverrideState, ProfileDnsSettings, dns_override_source};
 use serde_yaml_ng::Mapping;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -193,13 +191,7 @@ pub async fn render_runtime_config(
         exists_keys,
         logs,
         discarded_keys,
-    } = render(
-        profile,
-        settings.render,
-        dns_config,
-        clash_verge_profile_script::execute,
-    )
-    .await;
+    } = render(profile, settings.render, dns_config, phoenix_profile_script::execute).await;
     if let Ok(item) = profiles.get_item(profile_uid) {
         proxy_chain::apply(&mut config, item);
     }

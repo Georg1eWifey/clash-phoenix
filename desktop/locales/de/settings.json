@@ -173,14 +173,17 @@
           "showTrayMenu": "Tray-Menü anzeigen",
           "disable": "Deaktivieren"
         },
+        "logoOptions": {
+          "moveWindow": "Fenster verschieben"
+        },
         "fields": {
           "language": "Spracheinstellungen",
-          "themeMode": "Thema",
+          "themeMode": "Farbschema",
           "trayClickEvent": "Tray-Klickereignis",
           "copyEnvType": "Umgebungsvariablentyp kopieren",
           "startPage": "Startseite",
+          "logoAction": "Klick auf das Logo",
           "startupScript": "Startskript",
-          "themeSetting": "Thema-Einstellungen",
           "layoutSetting": "Layout-Einstellungen",
           "misc": "Sonstige Einstellungen",
           "hotkeySetting": "Tastenkombinationseinstellungen"
@@ -221,6 +224,8 @@
       "theme": {
         "title": "Thema-Einstellungen",
         "fields": {
+          "background": "Hintergrund",
+          "surface": "Oberfläche",
           "primaryColor": "Hauptfarbe",
           "secondaryColor": "Sekundärfarbe",
           "primaryText": "Haupttextfarbe",
@@ -229,10 +234,29 @@
           "warningColor": "Warnfarbe",
           "errorColor": "Fehlerfarbe",
           "successColor": "Erfolgsfarbe",
-          "fontFamily": "Schriftfamilie"
+          "fontFamily": "Schriftfamilie",
+          "startFrom": "Ausgehen von",
+          "hue": "Farbton",
+          "saturation": "Sättigung und Helligkeit"
+        },
+        "groups": {
+          "custom": "Meine Themen",
+          "overrides": "Farbanpassungen"
+        },
+        "actions": {
+          "create": "Neues Thema",
+          "edit": "Thema bearbeiten",
+          "back": "Zurück zu den Themen"
         },
         "messages": {
-          "colorHint": "Lassen Sie ein Feld leer, um die Standardfarbe zu verwenden. Verwenden Sie #RGB, #RRGGBB oder #RRGGBBAA."
+          "colorHint": "Lassen Sie ein Feld leer, um die Standardfarbe zu verwenden. Verwenden Sie #RGB, #RRGGBB oder #RRGGBBAA.",
+          "search": "Themen suchen",
+          "noMatch": "Keine passenden Themen gefunden",
+          "systemHint": "Folgt dem hellen oder dunklen Modus des Systems",
+          "overrideHint": "Gilt für System, Rosé Pine, Rosé Pine Dawn und Rosé Pine Moon. Andere Themen behalten ihre eigenen Farben.",
+          "invalidHex": "Verwenden Sie #RGB oder #RRGGBB",
+          "lowContrast": "Text ist auf diesen Hintergründen möglicherweise schwer lesbar",
+          "confirmDelete": "„{{name}}“ löschen? Dies kann nicht rückgängig gemacht werden."
         }
       },
       "layout": {

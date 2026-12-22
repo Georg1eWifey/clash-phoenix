@@ -2,7 +2,6 @@ use super::ProxiesPage;
 use super::model::{format_bytes, format_expire, format_relative_time};
 use super::views::micro_tag;
 use crate::ui::kit::tr;
-use clash_verge_proxy_view::{ProxyProviderVehicleType, ProxyProviderView};
 use gpui::{
     Context, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
@@ -15,6 +14,7 @@ use gpui_component::{
     scroll::ScrollableElement as _,
     v_flex,
 };
+use phoenix_proxy_view::{ProxyProviderVehicleType, ProxyProviderView};
 
 const fn vehicle_label(vehicle: ProxyProviderVehicleType) -> &'static str {
     match vehicle {
@@ -38,6 +38,7 @@ impl ProxiesPage {
             .items_center()
             .justify_center()
             .p(px(16.))
+            .pt(px(crate::ui::caption::CLEARANCE.max(16.)))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.providers_open = false;
                 cx.notify();
@@ -247,7 +248,7 @@ impl ProxiesPage {
                                             .text_size(px(13.))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(theme.foreground)
-                                            .child(name.to_owned()),
+                                            .child(crate::ui::kit::name(name.to_owned())),
                                     )
                                     .child(micro_tag(
                                         provider.node_count.to_string(),
@@ -283,7 +284,7 @@ impl ProxiesPage {
                         Button::new(("provider-healthcheck", index))
                             .small()
                             .ghost()
-                            .icon(Icon::new(IconName::Network))
+                            .icon(Icon::empty().path(super::views::PING))
                             .tooltip(tr("proxies.page.tooltips.delayCheck", "Delay check"))
                             .loading(healthchecking)
                             .disabled(healthchecking || updating)

@@ -15,7 +15,10 @@ use super::enhancements::render_sequence_editor;
 use super::form::render_form_modal;
 use super::logs::{render_delete_confirm_modal, render_log_viewer_modal};
 use super::{ActiveView, ProfilesModal, ProfilesPage};
-use crate::ui::kit::{self, tr};
+use crate::ui::{
+    caption,
+    kit::{self, tr},
+};
 
 pub(super) struct QrCodeModal {
     pub(super) code: Rc<QrCode>,
@@ -32,7 +35,13 @@ pub(super) fn icon_button(id: impl Into<ElementId>, icon: &str, label: String, c
         .rounded(px(8.))
         .accessibility_label(label.clone())
         .tooltip(label)
-        .child(kit::material(icon, 20., color))
+        .child(crate::ui::motion::icon(
+            format!("material/{icon}.svg"),
+            20.,
+            32.,
+            8.,
+            color,
+        ))
 }
 
 pub(super) fn compact_icon_button(id: impl Into<ElementId>, icon: &str, label: String, color: Hsla) -> Button {
@@ -44,7 +53,13 @@ pub(super) fn compact_icon_button(id: impl Into<ElementId>, icon: &str, label: S
         .rounded(px(6.))
         .accessibility_label(label.clone())
         .tooltip(label)
-        .child(kit::material(icon, 17., color))
+        .child(crate::ui::motion::icon(
+            format!("material/{icon}.svg"),
+            17.,
+            26.,
+            6.,
+            color,
+        ))
 }
 
 /// Puts a clickable element in the Tab order and outlines it for keyboard users.
@@ -393,7 +408,7 @@ impl ProfilesPage {
 
     pub(super) fn render_dialog(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement + use<> {
         let content = match &self.modal {
-            Some(ProfilesModal::Form(form)) => render_form_modal(form, window, cx).into_any_element(),
+            Some(ProfilesModal::Form(form)) => render_form_modal(form, self, window, cx).into_any_element(),
             Some(ProfilesModal::ConfirmDelete(confirm)) => render_delete_confirm_modal(confirm, cx).into_any_element(),
             Some(ProfilesModal::Logs(logs)) => {
                 let entries = self.chain_logs.get(&logs.log_key).map_or(&[][..], Vec::as_slice);
@@ -414,6 +429,7 @@ impl ProfilesPage {
             .w(viewport.width)
             .h(viewport.height)
             .p(padding)
+            .pt(padding.max(px(caption::CLEARANCE)))
             .occlude()
             .flex()
             .items_center()

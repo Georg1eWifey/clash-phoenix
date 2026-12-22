@@ -173,14 +173,17 @@
           "showTrayMenu": "Tepsi Menüsünü Göster",
           "disable": "Devre Dışı Bırak"
         },
+        "logoOptions": {
+          "moveWindow": "Pencereyi Taşı"
+        },
         "fields": {
           "language": "Dil",
-          "themeMode": "Tema Modu",
+          "themeMode": "Renk Şeması",
           "trayClickEvent": "Sistem Tepsisi Tıklama Olayı",
           "copyEnvType": "Env Tipini Kopyala",
           "startPage": "Başlangıç Sayfası",
+          "logoAction": "Logo Tıklaması",
           "startupScript": "Başlangıç Betiği",
-          "themeSetting": "Tema Ayarı",
           "layoutSetting": "Düzen Ayarı",
           "misc": "Çeşitli",
           "hotkeySetting": "Kısayol Tuşu Ayarı"
@@ -221,6 +224,8 @@
       "theme": {
         "title": "Tema Ayarı",
         "fields": {
+          "background": "Arka Plan",
+          "surface": "Yüzey",
           "primaryColor": "Ana Renk",
           "secondaryColor": "İkincil Renk",
           "primaryText": "Ana Metin",
@@ -229,10 +234,29 @@
           "warningColor": "Uyarı Rengi",
           "errorColor": "Hata Rengi",
           "successColor": "Başarı Rengi",
-          "fontFamily": "Yazı Tipi Ailesi"
+          "fontFamily": "Yazı Tipi Ailesi",
+          "startFrom": "Temel alınan",
+          "hue": "Ton",
+          "saturation": "Doygunluk ve parlaklık"
+        },
+        "groups": {
+          "custom": "Temalarım",
+          "overrides": "Renk Değişiklikleri"
+        },
+        "actions": {
+          "create": "Yeni Tema",
+          "edit": "Temayı Düzenle",
+          "back": "Temalara dön"
         },
         "messages": {
-          "colorHint": "Varsayılan rengi kullanmak için alanı boş bırakın. #RGB, #RRGGBB veya #RRGGBBAA kullanın."
+          "colorHint": "Varsayılan rengi kullanmak için alanı boş bırakın. #RGB, #RRGGBB veya #RRGGBBAA kullanın.",
+          "search": "Tema ara",
+          "noMatch": "Aramanızla eşleşen tema yok",
+          "systemHint": "Sisteminizin açık veya koyu modunu izler",
+          "overrideHint": "Sistem, Rosé Pine, Rosé Pine Dawn ve Rosé Pine Moon için geçerlidir. Diğer temalar kendi renklerini korur.",
+          "invalidHex": "#RGB veya #RRGGBB kullanın",
+          "lowContrast": "Metin bu arka planlarda zor okunabilir",
+          "confirmDelete": "\"{{name}}\" silinsin mi? Bu işlem geri alınamaz."
         }
       },
       "layout": {

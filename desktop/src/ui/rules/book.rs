@@ -5,8 +5,8 @@
 
 use std::{array, borrow::Cow, collections::HashMap, iter};
 
-use clash_verge_mihomo::{RuleRef, models::RuleType};
 use memchr::memmem::Finder;
+use phoenix_mihomo::{RuleRef, models::RuleType};
 
 use crate::ui::search::Filter;
 

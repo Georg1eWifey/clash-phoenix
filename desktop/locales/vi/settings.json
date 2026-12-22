@@ -173,14 +173,17 @@
           "showTrayMenu": "Hiện menu khay hệ thống",
           "disable": "Tắt"
         },
+        "logoOptions": {
+          "moveWindow": "Di chuyển cửa sổ"
+        },
         "fields": {
           "language": "Ngôn ngữ",
-          "themeMode": "Chế độ giao diện",
+          "themeMode": "Bảng màu",
           "trayClickEvent": "Sự kiện bấm khay hệ thống",
           "copyEnvType": "Kiểu biến môi trường khi sao chép",
           "startPage": "Trang khởi đầu",
+          "logoAction": "Nhấp vào biểu trưng",
           "startupScript": "Script khởi động",
-          "themeSetting": "Cài đặt giao diện",
           "layoutSetting": "Cài đặt bố cục",
           "misc": "Khác",
           "hotkeySetting": "Cài đặt phím tắt"
@@ -221,6 +224,8 @@
       "theme": {
         "title": "Cài đặt giao diện",
         "fields": {
+          "background": "Nền",
+          "surface": "Bề mặt",
           "primaryColor": "Màu chính",
           "secondaryColor": "Màu phụ",
           "primaryText": "Chữ chính",
@@ -229,10 +234,29 @@
           "warningColor": "Màu cảnh báo",
           "errorColor": "Màu lỗi",
           "successColor": "Màu thành công",
-          "fontFamily": "Phông chữ"
+          "fontFamily": "Phông chữ",
+          "startFrom": "Bắt đầu từ",
+          "hue": "Sắc độ",
+          "saturation": "Độ bão hòa và độ sáng"
+        },
+        "groups": {
+          "custom": "Giao diện của tôi",
+          "overrides": "Ghi đè màu"
+        },
+        "actions": {
+          "create": "Giao diện mới",
+          "edit": "Sửa giao diện",
+          "back": "Quay lại danh sách giao diện"
         },
         "messages": {
-          "colorHint": "Để trống để dùng màu mặc định. Dùng định dạng #RGB, #RRGGBB hoặc #RRGGBBAA."
+          "colorHint": "Để trống để dùng màu mặc định. Dùng định dạng #RGB, #RRGGBB hoặc #RRGGBBAA.",
+          "search": "Tìm giao diện",
+          "noMatch": "Không có giao diện nào phù hợp",
+          "systemHint": "Theo chế độ sáng hoặc tối của hệ thống",
+          "overrideHint": "Áp dụng cho Hệ thống, Rosé Pine, Rosé Pine Dawn và Rosé Pine Moon. Các giao diện khác giữ màu riêng.",
+          "invalidHex": "Dùng định dạng #RGB hoặc #RRGGBB",
+          "lowContrast": "Chữ có thể khó đọc trên các nền này",
+          "confirmDelete": "Xoá \"{{name}}\"? Không thể hoàn tác thao tác này."
         }
       },
       "layout": {

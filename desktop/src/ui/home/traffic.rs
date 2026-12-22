@@ -118,12 +118,19 @@ impl Traffic {
                 .child(material(symbol, 14., color))
                 .child(div().min_w_0().truncate().child(text))
         };
+        let slots = crate::ui::motion::Slots::default();
+        let picked = [1, 5, 10].iter().position(|minutes| *minutes == self.minutes);
         let range = row()
+            .on_children_prepainted({
+                let slots = std::rc::Rc::clone(&slots);
+                move |bounds, _, _| *slots.borrow_mut() = bounds
+            })
             .gap(px(2.))
             .p(px(2.))
             .rounded(px(7.))
             .bg(t.foreground.opacity(0.05))
             .flex_shrink_0()
+            .children(picked.map(|index| crate::ui::motion::slide("range", &slots, index, t.background, 5.)))
             .children([1, 5, 10].into_iter().map(|minutes| {
                 let selected = self.minutes == minutes;
                 div()
@@ -132,11 +139,9 @@ impl Traffic {
                     .px(px(7.))
                     .cursor_pointer()
                     .text_color(if selected { primary } else { muted })
-                    .when_else(
-                        selected,
-                        |d| d.bg(t.background).font_weight(FontWeight::BOLD),
-                        |d| d.hover(move |d| d.bg(primary.opacity(0.08))),
-                    )
+                    .relative()
+                    .when(selected, |d| d.font_weight(FontWeight::BOLD))
+                    .child(crate::ui::motion::wash(primary.opacity(0.14), 5.).enabled(!selected))
                     .child(format!("{minutes}m"))
                     .tooltip(move |window, cx| {
                         gpui_component::tooltip::Tooltip::new(

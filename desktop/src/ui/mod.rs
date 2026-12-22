@@ -1,5 +1,6 @@
 mod backups;
 pub(crate) mod brand;
+mod caption;
 mod connections;
 mod core_settings;
 mod finder;
@@ -7,7 +8,9 @@ mod home;
 pub(crate) mod kit;
 mod locale;
 mod logs;
+mod motion;
 mod network_settings;
+mod pointer;
 mod preferences;
 mod profiles;
 mod proxies;
@@ -17,6 +20,7 @@ mod search;
 mod settings;
 mod state;
 mod streams;
+use phoenix_logging::{Type, logging};
 pub(crate) use state::Store;
 mod style;
 pub(crate) use style::install_fonts;
@@ -36,7 +40,6 @@ use crate::{
     desktop,
     utils::{resolve, window_manager::WindowManager},
 };
-use clash_verge_draft::SharedDraft;
 use gpui::{
     AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, StatefulInteractiveElement as _, Styled as _, Window, div, img, prelude::FluentBuilder as _, px,
@@ -47,6 +50,7 @@ use gpui_component::{
     menu::{ContextMenuExt as _, PopupMenuItem},
 };
 use kit::{button, column, error, row, run, tr};
+use phoenix_draft::SharedDraft;
 use std::{collections::VecDeque, time::Duration};
 use style::icon;
 
@@ -181,6 +185,8 @@ struct Toast {
 pub(crate) struct Workspace {
     snapshot: Snapshot,
     page: Page,
+    history: pointer::History<Page>,
+    autoscroll: pointer::Autoscroll,
     reorder: bool,
     home: Option<Entity<home::Home>>,
     proxies: Option<Entity<proxies::ProxiesPage>>,
@@ -199,6 +205,7 @@ pub(crate) struct Workspace {
     paused: bool,
     focused: bool,
     collapsed: bool,
+    #[cfg(not(target_os = "macos"))]
     quitting: bool,
 }
 
@@ -219,6 +226,9 @@ impl Workspace {
         })
         .detach();
         cx.observe_keystrokes(|view, event, window, cx| {
+            if view.autoscroll.stop() {
+                cx.notify();
+            }
             let key = &event.keystroke;
             if key.modifiers.secondary(cx) && !key.modifiers.alt && !key.modifiers.shift {
                 if window.has_active_dialog(cx) {
@@ -252,6 +262,8 @@ impl Workspace {
         let mut workspace = Self {
             snapshot,
             page,
+            history: pointer::History::new(page),
+            autoscroll: pointer::Autoscroll::default(),
             collapsed,
             meter,
             reorder: false,
@@ -270,6 +282,7 @@ impl Workspace {
             generation: 0,
             paused: false,
             focused: true,
+            #[cfg(not(target_os = "macos"))]
             quitting: false,
         };
         workspace.update_meter(cx);
@@ -279,6 +292,21 @@ impl Workspace {
 
     fn open_finder(&self, window: &mut Window, cx: &mut Context<Self>) {
         finder::Finder::open(Page::order(&self.snapshot.verge), window, cx);
+    }
+
+    fn click_logo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.snapshot.verge.logo_action.as_deref() {
+            Some("theme") => {
+                // The picker opens over the current page.
+                let settings = self
+                    .settings
+                    .get_or_insert_with(|| cx.new(|cx| settings::Settings::new(window, cx)));
+                settings.update(cx, |page, cx| page.open_themes(window, cx));
+            }
+            Some("home") => self.navigate(Page::Home, window, cx),
+            Some("settings") => self.navigate(Page::Settings, window, cx),
+            _ => self.open_finder(window, cx),
+        }
     }
 
     fn focus_search(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -323,6 +351,7 @@ impl Workspace {
         }
         self.stop_page(cx);
         self.page = page;
+        self.history.visit(page);
         let view: gpui::AnyView = match page {
             Page::Home => {
                 let snapshot = self.snapshot.clone();
@@ -371,6 +400,12 @@ impl Workspace {
         self.active_view = Some(view);
         self.refresh_page(cx);
         cx.notify();
+    }
+
+    fn travel(&mut self, direction: gpui::NavigationDirection, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(page) = self.history.step(direction) {
+            self.navigate(page, window, cx);
+        }
     }
 
     pub(crate) fn open_core_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -541,7 +576,7 @@ impl Workspace {
                 }
             }
             FrontendEvent::ProfileChanged { current_profile_id } => {
-                log::debug!("Profile changed to {current_profile_id}");
+                logging!(debug, Type::Config, "Profile changed to {current_profile_id}");
                 self.refresh(cx);
             }
             FrontendEvent::TimerUpdated { profile_index } => {
@@ -558,18 +593,19 @@ impl Workspace {
     fn update_meter(&self, cx: &mut Context<Self>) {
         let config = &self.snapshot.verge;
         let running = self.snapshot.running();
-        let active = !self.paused && (self.focused || !config.pause_render_traffic_stats_on_blur.unwrap_or(true));
+        let visible = !self.paused && (self.focused || !config.pause_render_traffic_stats_on_blur.unwrap_or(true));
         self.meter.update(cx, |meter, cx| {
             meter.graph_enabled = config.traffic_graph.unwrap_or(true);
             if !running {
                 meter.clear(cx);
             }
-            meter.set_active(active && running, config.enable_memory_usage.unwrap_or(true), cx);
+            meter.set_active(running, visible, config.enable_memory_usage.unwrap_or(true), cx);
         });
     }
 
     pub(crate) fn pause(&mut self, cx: &mut Context<Self>) {
         self.paused = true;
+        self.autoscroll.stop();
         self.toast_timeout = None;
         self.stop_page(cx);
         self.update_meter(cx);
@@ -587,6 +623,9 @@ impl Workspace {
 
     pub(crate) fn focus_changed(&mut self, focused: bool, cx: &mut Context<Self>) {
         self.focused = focused;
+        if !focused && self.autoscroll.stop() {
+            cx.notify();
+        }
         self.update_meter(cx);
     }
 
@@ -647,6 +686,8 @@ impl Workspace {
         cx.notify();
     }
 
+    /// On macOS the tray menu has Cmd+Q.
+    #[cfg(not(target_os = "macos"))]
     fn quit(&mut self, cx: &mut Context<Self>) {
         if desktop::is_preview() {
             desktop::exit(false);
@@ -716,10 +757,7 @@ impl Workspace {
             .text_color(text)
             .when_else(compact || no_icon, |d| d.justify_center(), |d| d.pl(px(14.)))
             .gap(px(13.))
-            .when(selected, |d| {
-                d.bg(accent.alpha(if theme.is_dark() { 0.16 } else { 0.10 }))
-            })
-            .when(!selected, |d| d.hover(move |style| style.bg(text.alpha(0.04))))
+            .child(motion::wash(text.alpha(0.09), 11.).enabled(!selected))
             .when(!no_icon && !colorful, |d| {
                 d.child(kit::material(page.details().2, 22., text))
             })
@@ -799,7 +837,13 @@ impl Workspace {
         let original = menu == Page::ALL;
         let owned = cx.weak_entity();
         let heading = tr("layout.components.navigation.findPlaceholder", "Find a page or setting");
-        let hint = format!("{heading} · {} K", finder::MODIFIER);
+        let logo_action = self.snapshot.verge.logo_action.as_deref().unwrap_or_default();
+        let hint = match logo_action {
+            "theme" => tr("settings.components.verge.basic.fields.themeMode", "Color Scheme"),
+            "home" => Page::Home.title(),
+            "settings" => Page::Settings.title(),
+            _ => format!("{heading} · {} K", finder::MODIFIER),
+        };
         let update = SilentUpdater::global().ready_version();
         let show_finder = !compact && available_height >= 645.;
         let brand = row()
@@ -807,9 +851,11 @@ impl Workspace {
             .h(px(68.))
             .gap(px(8.))
             .flex_shrink_0()
-            .cursor_pointer()
-            .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(hint.clone()).build(window, cx))
-            .on_click(cx.listener(|view, _, window, cx| view.open_finder(window, cx)))
+            .when_else(logo_action == "none", caption::drag, |logo| {
+                logo.cursor_pointer()
+                    .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(hint.clone()).build(window, cx))
+                    .on_click(cx.listener(|view, _, window, cx| view.click_logo(window, cx)))
+            })
             .when_else(compact, |d| d.justify_center(), |d| d.pl(px(17.)))
             .child(img(brand::image(cx)).size(px(40.)).flex_shrink_0())
             .when(!compact, |d| {
@@ -844,19 +890,31 @@ impl Workspace {
             - spacing * 7.)
             / 8.)
             .clamp(36., if compact { 52. } else { 48. });
+        let slots = motion::Slots::default();
+        let current = menu.iter().position(|page| *page == self.page).unwrap_or_default();
+        let selection = theme.primary.alpha(if theme.is_dark() { 0.18 } else { 0.11 });
+        // Measure the rows and their highlight inside the same scrolled coordinate space.
+        let entries = column()
+            .flex_shrink_0()
+            .on_children_prepainted({
+                let slots = std::rc::Rc::clone(&slots);
+                move |bounds, _, _| *slots.borrow_mut() = bounds
+            })
+            .gap(px(spacing))
+            .py(px(8.))
+            .px(px(10.))
+            .child(motion::slide("page", &slots, current, selection, 11.))
+            .children(
+                menu.into_iter()
+                    .enumerate()
+                    .map(|(n, page)| self.nav_item(page, n, compact, item_height, cx)),
+            );
         let nav = column()
             .id("navigation")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .gap(px(spacing))
-            .py(px(8.))
-            .px(px(10.))
-            .children(
-                menu.into_iter()
-                    .enumerate()
-                    .map(|(n, page)| self.nav_item(page, n, compact, item_height, cx)),
-            )
+            .child(entries)
             .context_menu(move |menu, _, _| {
                 let collapse = owned.clone();
                 let reorder = owned.clone();
@@ -917,6 +975,7 @@ impl Workspace {
                         .p_1()
                         .text_size(px(12.))
                         .bg(theme.warning)
+                        .text_color(theme.warning_foreground)
                         .rounded_md()
                         .child(tr("layout.components.navigation.menu.reorderMode", "Menu reorder mode")),
                 )
@@ -1027,7 +1086,13 @@ impl Workspace {
                 18.,
                 color,
             ))
-            .child(div().flex_1().min_w_0().line_clamp(6).child(toast.text.clone()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .line_clamp(6)
+                    .child(kit::name(toast.text.clone())),
+            )
             .child(
                 Button::new("dismiss")
                     .ghost()
@@ -1066,7 +1131,7 @@ impl Render for Workspace {
             .pt(px(5.))
             .pr(px(1.));
         if let Some(banner) = self.status_banner(cx) {
-            main = main.child(banner);
+            main = main.child(banner.mr(px(caption::WIDTH)));
         }
         if let Some(page) = &self.active_view {
             // Meter samples should not reconstruct an unrelated list, form or editor.
@@ -1082,7 +1147,9 @@ impl Render for Workspace {
         if let Some(toast) = self.notices.front() {
             main = main.child(self.toast_view(toast, cx));
         }
-        div()
+        #[cfg(windows)]
+        let controls = caption::controls(window, cx);
+        let root = div()
             .flex()
             .size_full()
             .overflow_hidden()
@@ -1096,7 +1163,11 @@ impl Render for Workspace {
                 size.height.into(),
                 cx,
             ))
-            .child(main)
+            .child(main);
+        #[cfg(windows)]
+        let root = root.child(controls);
+        root.child(self.autoscroll.listener(cx))
+            .children(self.autoscroll.marker(cx))
     }
 }
 

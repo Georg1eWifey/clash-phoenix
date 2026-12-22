@@ -7,13 +7,13 @@ use super::{
 use crate::{cmd, core::handle::Handle};
 use book::Builder;
 pub(super) use book::RuleBook;
-use clash_verge_mihomo::models::RuleProvider;
 use gpui::{
     AppContext as _, ClipboardItem, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     ScrollStrategy, StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle, Window, div,
     prelude::FluentBuilder as _, px, uniform_list,
 };
 use gpui_component::{ActiveTheme as _, Disableable as _, button::ButtonVariants as _};
+use phoenix_mihomo::models::RuleProvider;
 use std::{ops::Range, sync::Arc};
 use tokio::sync::OnceCell;
 
@@ -343,7 +343,12 @@ impl Rules {
                                 .text_size(px(14.))
                                 .line_height(px(22.))
                                 .child(div().min_w(px(120.)).text_color(t.muted_foreground).child(kind))
-                                .child(div().truncate().text_color(color).child(rule.proxy.to_owned())),
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_color(color)
+                                        .child(crate::ui::kit::name(rule.proxy.to_owned())),
+                                ),
                         ),
                 )
                 .on_click(move |_, _, cx| {
@@ -490,7 +495,7 @@ impl Render for Rules {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_verge_mihomo::{
+    use phoenix_mihomo::{
         RuleRef,
         models::{Rule, RuleType},
     };

@@ -52,7 +52,7 @@ pub fn get_system_hostname() -> String {
 }
 
 pub fn get_network_interfaces() -> Vec<String> {
-    clash_verge_sysinfo::list_network_interfaces()
+    phoenix_sysinfo::list_network_interfaces()
 }
 
 pub fn get_network_interfaces_info() -> CmdResult<Vec<network_interface::NetworkInterface>> {

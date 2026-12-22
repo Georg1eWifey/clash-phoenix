@@ -156,6 +156,10 @@ fn profile_menu(mut menu: PopupMenu, item: PrfItem, view: &WeakEntity<ProfilesPa
             this.select_profile(select_uid.clone(), true, cx);
         },
     ));
+    let nodes_uid = uid.clone();
+    menu = menu.item(menu_item(view, super::add_nodes_label(), move |this, window, cx| {
+        this.open_add_nodes(Some(nodes_uid.clone()), String::new(), window, cx);
+    }));
     if let Some(url) = url.map(str::to_owned) {
         let share_name = name;
         menu = menu.item(menu_item(
@@ -598,7 +602,7 @@ fn render_header(
             .line_height(px(22.))
             .text_color(if selected { theme.primary } else { theme.foreground })
             .truncate()
-            .child(name.clone())
+            .child(crate::ui::kit::name(name.clone()))
             .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx)),
     );
 

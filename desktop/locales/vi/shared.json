@@ -77,7 +77,8 @@
   },
   "window": {
     "maximize": "Phóng to",
-    "minimize": "Thu nhỏ"
+    "minimize": "Thu nhỏ",
+    "restore": "Khôi phục"
   },
   "editorModes": {
     "visualization": "Trực quan",

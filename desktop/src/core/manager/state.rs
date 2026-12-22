@@ -9,13 +9,13 @@ use crate::{
     utils::dirs,
 };
 use anyhow::{Context as _, Result};
-use clash_verge_logging::Type;
-use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
 use futures::{
     FutureExt as _,
     future::{Map, Shared},
 };
 use log::Level;
+use phoenix_logging::Type;
+use phoenix_task::retry::{RetryError, RetryPolicy, retry};
 use std::num::NonZeroUsize;
 use std::path::Path;
 use std::process::Stdio;
@@ -27,7 +27,7 @@ use tokio::task::{JoinError, JoinHandle};
 pub(super) fn explain_core_occupancy(error: anyhow::Error) -> anyhow::Error {
     let detail = error.to_string();
     if detail.starts_with("process verge-mihomo") && detail.ends_with("; refusing a second core") {
-        error.context(clash_verge_i18n::t!("core.alreadyRunning").into_owned())
+        error.context(phoenix_i18n::t!("core.alreadyRunning").into_owned())
     } else {
         error
     }
@@ -676,7 +676,7 @@ mod readiness_tests {
             "process verge-mihomo-alpha.exe (PID 123) is still running; refusing a second core",
         ] {
             let error = super::explain_core_occupancy(anyhow::anyhow!(detail));
-            assert_eq!(error.to_string(), clash_verge_i18n::t!("core.alreadyRunning"));
+            assert_eq!(error.to_string(), phoenix_i18n::t!("core.alreadyRunning"));
             assert_eq!(error.root_cause().to_string(), detail);
         }
         let error = super::explain_core_occupancy(anyhow::anyhow!("could not inspect remaining cores"));

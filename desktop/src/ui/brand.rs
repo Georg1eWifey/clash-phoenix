@@ -5,6 +5,7 @@ use anyhow::{Context as _, Result};
 use gpui::{App, Global, Hsla, RenderImage, Rgba, WindowAppearance, rgb};
 use gpui_component::ThemeMode;
 use image::RgbaImage;
+use phoenix_logging::{Type, logging};
 use resvg::{tiny_skia, usvg};
 use std::sync::{
     Arc,
@@ -21,7 +22,7 @@ pub(crate) fn system_appearance(appearance: WindowAppearance) {
         crate::AsyncHandler::spawn(|| async {
             let settings = crate::config::Config::verge().await.data_arc();
             if let Err(error) = crate::core::tray::Tray::global().update_icon(&settings).await {
-                log::warn!("Could not refresh the tray theme: {error}");
+                logging!(warn, Type::Window, "Could not refresh the tray theme: {error}");
             }
         });
     }
@@ -77,13 +78,13 @@ impl Colors {
             .unwrap_or_else(|| rgb(0x000000));
         let legible = |fill: Hsla| {
             let requested = bg.blend(fill.to_rgb());
-            for step in 0..=10 {
-                let color = requested.blend(Rgba {
-                    a: step as f32 / 10.,
+            for step in 0..=20 {
+                let candidate = packed(requested.blend(Rgba {
+                    a: step as f32 / 20.,
                     ..ink
-                });
-                if contrast(color, bg) >= 3. {
-                    return packed(color);
+                }));
+                if contrast(rgb(candidate), bg) >= 3. {
+                    return candidate;
                 }
             }
             packed(ink)
@@ -196,7 +197,7 @@ pub(super) fn install(scheme: Scheme, cx: &mut App) {
     let mut pixels = match colors.render(128, None, false) {
         Ok(image) => image,
         Err(error) => {
-            log::warn!("Could not paint themed Phoenix icon: {error}");
+            logging!(warn, Type::Window, "Could not paint themed Phoenix icon: {error}");
             return;
         }
     };
@@ -294,13 +295,14 @@ pub(crate) fn set_window_icon(hwnd: isize, scale: f32, cx: &App) {
         Ok(())
     });
     if let Err(error) = result {
-        log::warn!("Could not set Phoenix title icon: {error}");
+        logging!(warn, Type::Window, "Could not set Phoenix title icon: {error}");
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{ColorScheme, IVergeTheme};
 
     #[test]
     fn icon_covers_themed_and_monochrome_status_variants() -> Result<()> {
@@ -313,7 +315,7 @@ mod tests {
             for bg in [scheme.palette.surface, 0x1c1c1c, 0xeeeeee].map(rgb) {
                 let colors = Colors::new(scheme, bg);
                 for fill in [colors.wing, colors.body, colors.feather, colors.proxy, colors.tun] {
-                    assert!(contrast(rgb(fill), bg) > 2.98);
+                    assert!(contrast(rgb(fill), bg) >= 3.0);
                 }
             }
             let colors = Colors::new(scheme, rgb(scheme.palette.surface));
@@ -339,6 +341,57 @@ mod tests {
             assert!(mask.pixels().all(|p| p.0[..3] == [0; 3]));
             assert!(mask.pixels().any(|p| p.0[3] > 0));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn icon_follows_all_presets_and_custom_schemes_with_contrast() -> Result<()> {
+        let mut distinct_logos = std::collections::HashSet::new();
+        for preset in super::super::style::presets() {
+            let config = IVerge {
+                theme_mode: Some(preset.id.as_str().into()),
+                ..Default::default()
+            };
+            let scheme = Scheme::resolve(&config, ThemeMode::Dark);
+            for bg in [scheme.palette.surface, 0x1c1c1c, 0xeeeeee].map(rgb) {
+                let colors = Colors::new(scheme, bg);
+                for fill in [colors.wing, colors.body, colors.feather, colors.proxy, colors.tun] {
+                    assert!(
+                        contrast(rgb(fill), bg) >= 3.0,
+                        "preset {} failed logo contrast on {:06x}",
+                        preset.id,
+                        packed(bg)
+                    );
+                }
+            }
+            let colors = Colors::new(scheme, rgb(scheme.palette.surface));
+            distinct_logos.insert((colors.wing, colors.body, colors.feather));
+        }
+        assert!(distinct_logos.len() >= 12);
+
+        let custom = ColorScheme {
+            id: "custom:ember".to_owned(),
+            name: "Ember".to_owned(),
+            dark: true,
+            colors: [
+                0x120d0c, 0x1c1412, 0xff6b35, 0xf7c59f, 0xfff5ee, 0xc2a89c, 0x4ecdc4, 0xffe66d, 0xff3b30, 0x70e000,
+            ],
+        };
+        let config = IVerge {
+            theme_mode: Some("custom:ember".into()),
+            theme_setting: Some(IVergeTheme {
+                custom_schemes: vec![custom],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let scheme = Scheme::resolve(&config, ThemeMode::Light);
+        let colors = Colors::new(scheme, rgb(scheme.palette.surface));
+        assert_eq!(colors.wing, 0xff6b35);
+        assert_eq!(colors.body, 0xf7c59f);
+        assert_eq!(colors.feather, 0xff3b30);
+        let rendered = tray(&config, 32, Some(Badge::Proxy), false)?;
+        assert_eq!(rendered.dimensions(), (32, 32));
         Ok(())
     }
 }
