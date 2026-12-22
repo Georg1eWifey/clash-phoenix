@@ -221,7 +221,8 @@ jobs:
 
   prepare-next-dev:
     name: Prepare Next Dev Version
-    if: ${{ needs.update_tag.outputs.channel == 'stable' }}
+    # Opt-in: set NEXT_DEV_PR to 'true' after allowing Actions to create pull requests.
+    if: ${{ needs.update_tag.outputs.channel == 'stable' && vars.NEXT_DEV_PR == 'true' }}
     needs: [prepare_release, update_tag]
     runs-on: ubuntu-latest
     permissions:

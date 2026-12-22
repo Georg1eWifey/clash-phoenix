@@ -104,6 +104,23 @@ builds use manual updates. A distribution with a reachable signed feed
 can set `CVR_UPDATE_ENDPOINT` and `CVR_UPDATE_PUBKEY` at compile time.
 Keep private signing material outside the checkout.
 
+### Releasing
+
+Pushing a version tag builds and publishes every installer:
+
+1. Set the version with `bash scripts/release/version.sh set 2.6.2` and give
+   `Changelog.md` a matching `## v2.6.2` heading. Commit and push to `main`.
+2. Run `git tag v2.6.2` and `git push <remote> v2.6.2`.
+
+The [Release Build](.github/workflows/release.yml) workflow packages Windows,
+macOS and Linux, then publishes the release once every target has succeeded.
+Until then it stays a draft. Tags such as `v2.6.2-rc` publish a pre-release.
+
+To build without publishing, run **Development Test** from the Actions tab and
+choose platforms. Its packages are workflow artifacts that expire after three
+days. **Auto Build** replaces the rolling `autobuild` pre-release. In a private
+repository, macOS runners use ten times the Actions minutes of Linux runners.
+
 ### Before Committing
 
 Use English code, comments, commit messages and PR text. Sign commits with

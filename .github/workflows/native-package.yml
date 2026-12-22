@@ -227,3 +227,5 @@ jobs:
           path: packages/*
           if-no-files-found: error
           compression-level: 0
+          # Releases keep their own copy; private repositories pay for storage.
+          retention-days: 3

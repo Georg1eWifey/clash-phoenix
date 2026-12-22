@@ -8,6 +8,11 @@ on:
         required: false
         type: boolean
         default: true
+      run_macos_x64:
+        description: '运行 macOS x64'
+        required: false
+        type: boolean
+        default: false
       run_macos_aarch64:
         description: '运行 macOS aarch64'
         required: false
@@ -23,6 +28,16 @@ on:
         required: false
         type: boolean
         default: true
+      run_linux_arm64:
+        description: '运行 Linux ARM64'
+        required: false
+        type: boolean
+        default: false
+      run_linux_armv7:
+        description: '运行 Linux ARMv7'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,15 +47,20 @@ concurrency:
 
 jobs:
   dev:
-    if: ${{ inputs.run_windows || inputs.run_macos_aarch64 || inputs.run_windows_arm64 || inputs.run_linux_amd64 }}
+    if: >-
+      ${{ inputs.run_windows || inputs.run_windows_arm64 || inputs.run_macos_x64 || inputs.run_macos_aarch64 ||
+          inputs.run_linux_amd64 || inputs.run_linux_arm64 || inputs.run_linux_armv7 }}
     uses: ./.github/workflows/native-package.yml
     with:
       version: deploytest
       targets: >-
         ${{ inputs.run_windows && 'x86_64-pc-windows-msvc' || '' }}
+        ${{ inputs.run_macos_x64 && 'x86_64-apple-darwin' || '' }}
         ${{ inputs.run_macos_aarch64 && 'aarch64-apple-darwin' || '' }}
         ${{ inputs.run_windows_arm64 && 'aarch64-pc-windows-msvc' || '' }}
         ${{ inputs.run_linux_amd64 && 'x86_64-unknown-linux-gnu' || '' }}
+        ${{ inputs.run_linux_arm64 && 'aarch64-unknown-linux-gnu' || '' }}
+        ${{ inputs.run_linux_armv7 && 'armv7-unknown-linux-gnueabihf' || '' }}
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
