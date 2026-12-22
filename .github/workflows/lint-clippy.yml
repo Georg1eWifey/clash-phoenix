@@ -99,8 +99,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Apple Silicon runners often have no capacity.
-        os: [windows-latest, macos-15-intel, ubuntu-22.04]
+        # Hosted macOS runners often have no capacity, so they must not gate pull requests.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest", "ubuntu-22.04"]' || '["windows-latest", "ubuntu-22.04", "macos-15-intel"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - *checkout
@@ -121,9 +121,26 @@ jobs:
         if: needs.plan.outputs.desktop == 'validate'
         run: cargo xtask check desktop --task logging
 
+  macos-lint:
+    name: macOS lint
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]' || needs.plan.outputs.desktop != 'none'
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: x86_64-apple-darwin
+      - *cache
+      - name: Stand in for the Apple build tools
+        run: bash scripts/ci/macos-lint-env.sh
+      - name: Run Clippy
+        run: cargo xtask check cross --target x86_64-apple-darwin --task clippy
+
   result:
     name: Rust validation
-    needs: [plan, crates, desktop]
+    needs: [plan, crates, desktop, macos-lint]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -132,8 +149,10 @@ jobs:
           PLAN: ${{ needs.plan.result }}
           CRATES: ${{ needs.crates.result }}
           DESKTOP: ${{ needs.desktop.result }}
+          MACOS_LINT: ${{ needs.macos-lint.result }}
           EXPECT_CRATES: ${{ needs.plan.outputs.matrix == '[]' && 'skipped' || 'success' }}
           EXPECT_DESKTOP: ${{ needs.plan.outputs.desktop == 'none' && 'skipped' || 'success' }}
+          EXPECT_MACOS_LINT: ${{ needs.plan.outputs.matrix == '[]' && needs.plan.outputs.desktop == 'none' && 'skipped' || 'success' }}
         run: |
-          echo "Plan: $PLAN; crates: $CRATES (expected $EXPECT_CRATES); desktop: $DESKTOP (expected $EXPECT_DESKTOP)" >> "$GITHUB_STEP_SUMMARY"
-          [[ "$PLAN" == success && "$CRATES" == "$EXPECT_CRATES" && "$DESKTOP" == "$EXPECT_DESKTOP" ]]
+          echo "Plan: $PLAN; crates: $CRATES (expected $EXPECT_CRATES); desktop: $DESKTOP (expected $EXPECT_DESKTOP); macOS lint: $MACOS_LINT (expected $EXPECT_MACOS_LINT)" >> "$GITHUB_STEP_SUMMARY"
+          [[ "$PLAN" == success && "$CRATES" == "$EXPECT_CRATES" && "$DESKTOP" == "$EXPECT_DESKTOP" && "$MACOS_LINT" == "$EXPECT_MACOS_LINT" ]]

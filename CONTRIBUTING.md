@@ -85,6 +85,9 @@ changes, a package name, a base/head pair or the entire workspace.
 | Lint | `cargo clippy --workspace --locked --all-targets -- -D warnings` |
 | Cross-target verification | `cargo xtask check cross --target TRIPLE` |
 
+Pull requests lint the macOS code from a Linux runner. macOS tests run in the
+weekly validation or when you start **Clippy Lint** from the Actions tab.
+
 Changes to the UI test entry also need a build with `--features ui-test`.
 For changes to the frame sampler, check `--features frame-metrics`. Test compact
 and regular window sizes, keyboard-only use, dark and light contrast, repeated

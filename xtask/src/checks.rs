@@ -43,7 +43,7 @@ Individual checks:
   format [workspace|desktop] [--fix]
                             Check or apply rustfmt
   changelog [--fix]         Check or apply platform grouping
-  cross --target TRIPLE [--dry-run]
+  cross --target TRIPLE [--task check|clippy] [--dry-run]
                             Check the workspace for a target, denying warnings
 
 Git hooks:
@@ -93,6 +93,7 @@ enum Action {
     },
     Cross {
         target: String,
+        task: Task,
         dry_run: bool,
     },
     InstallHooks {
@@ -226,7 +227,7 @@ fn parse_action(command: &str, args: &[String]) -> Result<Action> {
         "crate" => (&["--dry-run"], &["--task"], usize::MAX),
         "desktop" => (&["--dry-run"], &["--task"], 0),
         "crates" | "install-hooks" => (&["--dry-run"], &[], 0),
-        "cross" => (&["--dry-run"], &["--target"], 0),
+        "cross" => (&["--dry-run"], &["--target", "--task"], 0),
         "format" => (&["--fix"], &[], 1),
         "changelog" => (&["--fix"], &[], 0),
         "boundaries" | "guardrails" | "locales" | "pre-commit" => (&[], &[], 0),
@@ -291,6 +292,11 @@ fn parse_action(command: &str, args: &[String]) -> Result<Action> {
                 .values
                 .remove("--target")
                 .context("cross requires --target TRIPLE")?,
+            task: match flags.task()? {
+                None => Task::Check,
+                Some(task @ (Task::Check | Task::Clippy)) => task,
+                Some(_) => bail!("cross only supports the check and clippy tasks"),
+            },
             dry_run,
         },
         "install-hooks" => Action::InstallHooks { dry_run },
@@ -583,7 +589,7 @@ pub(crate) fn run(root: &Path, args: &CheckArgs) -> Result<()> {
             let text = fs::read_to_string(&path).with_context(|| format!("failed to read {}", path.display()))?;
             changelog::check(&text)
         }
-        Action::Cross { target, dry_run } => check_cross(&repo, target, *dry_run),
+        Action::Cross { target, task, dry_run } => check_cross(&repo, target, *task, *dry_run),
         Action::InstallHooks { dry_run } => hooks::install(&repo, *dry_run),
         Action::PreCommit => hooks::pre_commit(&repo),
         Action::PrePush { remote } => hooks::pre_push(
@@ -595,8 +601,12 @@ pub(crate) fn run(root: &Path, args: &CheckArgs) -> Result<()> {
     }
 }
 
-fn check_cross(repo: &Repo, target: &str, dry_run: bool) -> Result<()> {
-    let args = ["check", "--locked", "--target", target, "--workspace", "--all-features"];
+fn check_cross(repo: &Repo, target: &str, task: Task, dry_run: bool) -> Result<()> {
+    let mut args = vec!["check", "--locked", "--target", target, "--workspace", "--all-features"];
+    if task == Task::Clippy {
+        args[0] = "clippy";
+        args.push("--all-targets");
+    }
     println!("RUSTFLAGS=\"-D warnings\" cargo {}", args.join(" "));
     if dry_run {
         return Ok(());
