@@ -67,8 +67,10 @@ impl Files<'_> {
         sequence(&self.read(uid, &[kind])?)
     }
 
-    /// A merge file with its own `proxies` replaces the whole list, so added nodes would never show up.
-    fn ensure_proxies_are_kept(&self, merge: Option<&String>) -> Result<()> {
+    /// Groups the merge files put in place, whose names new nodes have to avoid. A merge file with its
+    /// own `proxies` replaces the whole list, so added nodes would never show up.
+    fn merged_groups(&self, merge: Option<&String>) -> Result<Vec<Value>> {
+        let mut groups = Vec::new();
         for uid in std::iter::once("Merge").chain(merge.map(String::as_str)) {
             let Ok(item) = self.profiles.get_item(uid) else {
                 continue;
@@ -76,15 +78,18 @@ impl Files<'_> {
             let Some(file) = item.file.as_deref().filter(|file| self.root.join(file).is_file()) else {
                 continue;
             };
-            let replaces = mapping(&self.read(uid, &["merge"])?)?
-                .keys()
-                .any(|key| key.as_str().is_some_and(|key| key.eq_ignore_ascii_case("proxies")));
-            ensure!(
-                !replaces,
-                "`proxies` in {file} replaces every node of this profile. Add the nodes there, or remove that key."
-            );
+            for (key, value) in mapping(&self.read(uid, &["merge"])?)? {
+                let key = key.as_str().unwrap_or_default();
+                ensure!(
+                    !key.eq_ignore_ascii_case("proxies"),
+                    "`proxies` in {file} replaces every node of this profile. Add the nodes there, or remove that key."
+                );
+                if let (true, Value::Sequence(items)) = (key.eq_ignore_ascii_case("proxy-groups"), value) {
+                    groups.extend(items);
+                }
+            }
         }
-        Ok(())
+        Ok(groups)
     }
 
     fn routing_source(&self, uid: &str) -> Result<RoutingSource> {
@@ -146,9 +151,9 @@ pub(super) fn prepare_new(
         .map(|uid| Files { root, profiles }.routing_source(uid))
         .transpose()?;
     if let Some(links) = links {
-        let reserved = source.as_ref().map_or_default(RoutingSource::reserved_groups);
+        let mut reserved = source.as_ref().map_or_default(RoutingSource::reserved_groups);
         let nodes = share_links::parse_all(links)?;
-        Files { root, profiles }.ensure_proxies_are_kept(None)?;
+        reserved.append.extend(Files { root, profiles }.merged_groups(None)?);
         let nodes = new_nodes(&destination, &SeqMap::default(), &reserved, nodes)?;
         if remote {
             let proxies = SeqMap {
@@ -194,9 +199,9 @@ pub(crate) fn prepare_add(root: &Path, profiles: &IProfiles, uid: &str, links: &
     let nodes = share_links::parse_all(links)?;
     let files = Files { root, profiles };
     let target = profiles.get_item(uid)?;
-    files.ensure_proxies_are_kept(target.current_merge())?;
     let profile = mapping(&files.read(uid, &["local", "remote"])?)?;
-    let groups = files.sequence(target.current_groups(), "groups")?;
+    let mut groups = files.sequence(target.current_groups(), "groups")?;
+    groups.append.extend(files.merged_groups(target.current_merge())?);
     let proxy_uid = target.current_proxies().filter(|id| !id.is_empty());
     let companion = proxy_uid.map(|uid| files.read(uid, &["proxies"])).transpose()?;
     let mut proxies = companion.as_deref().map(sequence).transpose()?.unwrap_or_default();
@@ -366,7 +371,7 @@ rules: ['MATCH,Choose']
     }
 
     #[test]
-    fn nodes_are_refused_where_a_merge_file_replaces_the_proxies() -> Result<()> {
+    fn new_nodes_respect_what_the_merge_files_define() -> Result<()> {
         let root = std::env::temp_dir().join(crate::utils::help::get_uid("phoenix-replaced-"));
         fs::create_dir(&root)?;
         let _cleanup = DropGuard::new(&root, |path| {
@@ -383,6 +388,12 @@ rules: ['MATCH,Choose']
             fs::write(root.join(file), "proxies: [{name: Only, type: direct}]")?;
             let message = add().err().context("the nodes would never appear")?.to_string();
             assert!(message.contains(file), "{message}");
+            // Its groups stay in place, so a node cannot take one of their names.
+            fs::write(
+                root.join(file),
+                "proxy-groups: [{name: A, type: select, proxies: [DIRECT]}]",
+            )?;
+            assert_eq!(sequence(&add()?.content)?.append[0]["name"], "A 2");
             fs::write(root.join(file), "")?;
         }
         Ok(())
