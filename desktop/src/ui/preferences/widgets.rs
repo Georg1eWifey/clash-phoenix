@@ -178,7 +178,7 @@ impl super::Preferences {
             let value = option.value.clone();
             group = group.child(
                 Button::new(SharedString::from(format!("{}-{}", choice.key(), option.value)))
-                    .label(option.label.clone())
+                    .label(option.label)
                     .selected(current == option.value)
                     .disabled(!self.loaded)
                     .on_click(cx.listener(move |this, _, _, cx| this.set_choice(choice, &value, cx))),

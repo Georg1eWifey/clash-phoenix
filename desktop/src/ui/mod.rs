@@ -205,6 +205,7 @@ pub(crate) struct Workspace {
     paused: bool,
     focused: bool,
     collapsed: bool,
+    #[cfg(not(target_os = "macos"))]
     quitting: bool,
 }
 
@@ -281,6 +282,7 @@ impl Workspace {
             generation: 0,
             paused: false,
             focused: true,
+            #[cfg(not(target_os = "macos"))]
             quitting: false,
         };
         workspace.update_meter(cx);
@@ -680,6 +682,8 @@ impl Workspace {
         cx.notify();
     }
 
+    /// On macOS the tray menu has Cmd+Q.
+    #[cfg(not(target_os = "macos"))]
     fn quit(&mut self, cx: &mut Context<Self>) {
         if desktop::is_preview() {
             desktop::exit(false);
