@@ -12,8 +12,8 @@ use crate::{
     },
 };
 use anyhow::Result;
-use clash_verge_draft::DraftTransaction;
-use clash_verge_logging::{Type, logging_error};
+use phoenix_draft::DraftTransaction;
+use phoenix_logging::{Type, logging_error};
 use serde_yaml_ng::Mapping;
 use std::sync::Arc;
 use tokio::sync::MutexGuard;
@@ -54,7 +54,7 @@ async fn ensure_effect(
         Effect::Autostart => autostart::update_launch().await?,
         Effect::Language => {
             if let Some(language) = &patch.language {
-                clash_verge_i18n::set_locale(language.as_str());
+                phoenix_i18n::set_locale(language.as_str());
             }
         }
         Effect::SystemProxy => {

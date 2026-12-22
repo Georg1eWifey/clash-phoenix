@@ -1,6 +1,6 @@
 //! Current-node card model: rule entry groups and the selector chain below one of them.
 
-use clash_verge_proxy_view::{ProxyGroupView, ProxyViewV1};
+use phoenix_proxy_view::{ProxyGroupView, ProxyViewV1};
 
 use crate::ui::proxies::model::{self as pm, MemberEntry};
 

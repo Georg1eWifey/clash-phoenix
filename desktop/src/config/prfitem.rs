@@ -9,8 +9,8 @@ use crate::{
     },
 };
 use anyhow::{Context as _, Result, bail};
-use clash_verge_profile::{CompanionKind, RemoteProfileRefresh};
-use clash_verge_subscription::{decode_subscription, parse_subscription_url};
+use phoenix_profile::{CompanionKind, RemoteProfileRefresh};
+use phoenix_subscription::{decode_subscription, parse_subscription_url};
 use std::time::Duration;
 use tokio::fs;
 use tristr::alias::String;
@@ -292,7 +292,7 @@ mod tests {
             groups: Some("test-groups".into()),
             ..Default::default()
         };
-        let item: clash_verge_profile::PrfItem = build_remote_profile(&url, None, None, Some(&option)).await?;
+        let item: phoenix_profile::PrfItem = build_remote_profile(&url, None, None, Some(&option)).await?;
         let refresh_option = PrfOption {
             update_interval: None,
             ..option

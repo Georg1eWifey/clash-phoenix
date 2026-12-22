@@ -1,9 +1,9 @@
 use crate::core::notify::NoticeStatus;
 use anyhow::Result;
-pub(crate) use clash_verge_dns_policy::{DnsOverrideState, ProfileDnsSettings};
-use clash_verge_draft::DraftTransaction;
-use clash_verge_logging::{Type, logging, logging_error};
-use clash_verge_task::scheduled_task::{self, CoalescingJob};
+pub(crate) use phoenix_dns_policy::{DnsOverrideState, ProfileDnsSettings};
+use phoenix_draft::DraftTransaction;
+use phoenix_logging::{Type, logging, logging_error};
+use phoenix_task::scheduled_task::{self, CoalescingJob};
 use std::sync::{
     LazyLock,
     atomic::{AtomicBool, Ordering},

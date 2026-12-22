@@ -8,8 +8,8 @@ use crate::{
     utils,
 };
 use bytes::BytesMut;
-use clash_verge_logging::{Type, logging};
-use clash_verge_network::build_webpki_rooted_tls_config;
+use phoenix_logging::{Type, logging};
+use phoenix_network::build_webpki_rooted_tls_config;
 use serde_yaml_ng::{Mapping, Value};
 use std::sync::{Arc, LazyLock};
 use tristr::alias::String;

@@ -16,8 +16,8 @@ use crate::{
     feat,
     utils::{dirs, help},
 };
-use clash_verge_draft::{Draft, SharedDraft};
-use clash_verge_logging::{Type, logging, logging_error};
+use phoenix_draft::{Draft, SharedDraft};
+use phoenix_logging::{Type, logging, logging_error};
 use std::{
     mem::DropGuard,
     sync::atomic::{AtomicBool, Ordering},
@@ -115,8 +115,8 @@ pub async fn reorder_profile(active_id: std::string::String, over_id: std::strin
 }
 
 pub(super) fn node_import_error(error: anyhow::Error) -> super::CommandFailure {
-    use clash_verge_config_render::ImportError;
-    use clash_verge_subscription::share_links::InvalidShareLinks;
+    use phoenix_config_render::ImportError;
+    use phoenix_subscription::share_links::InvalidShareLinks;
     if let Some(InvalidShareLinks { line }) = error.downcast_ref() {
         let line = line.map_or_default(|line| line.to_string());
         return coded_error("PROFILE_INVALID_LINKS", line);
@@ -510,7 +510,7 @@ mod tests {
     use super::{commit_current_profile, run_profile_config_update_transition};
     use crate::config::{IProfiles, PrfItem};
     use crate::core::validate::ValidationOutcome;
-    use clash_verge_draft::Draft;
+    use phoenix_draft::Draft;
     use std::{
         sync::{
             Arc,
@@ -551,7 +551,7 @@ mod tests {
         profiles
             .with_data_modify(|mut committed| async move {
                 committed.items.get_or_insert_with(Vec::new).push(profile("new"));
-                Ok::<_, clash_verge_draft::DraftConflict>((committed, ()))
+                Ok::<_, phoenix_draft::DraftConflict>((committed, ()))
             })
             .await?;
 

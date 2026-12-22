@@ -1104,7 +1104,7 @@ fn parse_home_cards(value: Option<&serde_json::Value>) -> serde_json::Map<String
 }
 
 fn normalize_language_code(raw: Option<&str>) -> String {
-    let resolved = clash_verge_i18n::current_language(raw);
+    let resolved = phoenix_i18n::current_language(raw);
     if LANGUAGE_DEFS.iter().any(|d| d.code == resolved.as_ref()) {
         resolved.into_owned()
     } else {

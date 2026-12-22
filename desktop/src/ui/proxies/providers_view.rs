@@ -2,7 +2,6 @@ use super::ProxiesPage;
 use super::model::{format_bytes, format_expire, format_relative_time};
 use super::views::micro_tag;
 use crate::ui::kit::tr;
-use clash_verge_proxy_view::{ProxyProviderVehicleType, ProxyProviderView};
 use gpui::{
     Context, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
@@ -15,6 +14,7 @@ use gpui_component::{
     scroll::ScrollableElement as _,
     v_flex,
 };
+use phoenix_proxy_view::{ProxyProviderVehicleType, ProxyProviderView};
 
 const fn vehicle_label(vehicle: ProxyProviderVehicleType) -> &'static str {
     match vehicle {

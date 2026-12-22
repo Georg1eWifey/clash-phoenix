@@ -31,7 +31,7 @@ impl Store {
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
                 Err(err) => log::warn!("Could not read UI preferences: {err}"),
             }
-            tokio::spawn(clash_verge_task::watch_task::run(
+            tokio::spawn(phoenix_task::watch_task::run(
                 changes,
                 move |values, _| {
                     let path = path.clone();

@@ -4,8 +4,8 @@ use crate::{
     process::AsyncHandler,
 };
 use anyhow::{Context as _, Result, anyhow, bail};
-use clash_verge_logging::{Type, logging};
 use nanoid::nanoid;
+use phoenix_logging::{Type, logging};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_yaml_ng::Mapping;
 use std::{
@@ -145,7 +145,7 @@ pub fn get_uid(prefix: &str) -> String {
     format!("{prefix}{id}")
 }
 
-pub use clash_verge_subscription::{mask_err, mask_url};
+pub use phoenix_subscription::{mask_err, mask_url};
 
 pub fn open_file(path: PathBuf) -> Result<()> {
     open::that_detached(path.as_os_str())?;

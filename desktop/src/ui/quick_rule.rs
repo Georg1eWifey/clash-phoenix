@@ -6,7 +6,7 @@ mod logic;
 use std::sync::Arc;
 
 use anyhow::{Context as _, anyhow};
-use clash_verge_mihomo::models::Connection;
+use phoenix_mihomo::models::Connection;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,

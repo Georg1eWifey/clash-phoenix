@@ -18,8 +18,8 @@ pub(crate) use self::prfitem::{
     subscription_proxy,
 };
 pub use self::{clash::*, encrypt::*, mixed_port::*, profiles::*, verge::*};
-pub(crate) use clash_verge_config_render::mihomo_yaml;
-pub use clash_verge_profile::{PrfExtra, PrfItem, PrfOption, PrfSelected};
+pub(crate) use phoenix_config_render::mihomo_yaml;
+pub use phoenix_profile::{PrfExtra, PrfItem, PrfOption, PrfSelected};
 
 macro_rules! patch_opt_field {
     ($lv:expr, $rv:expr, $key:tt) => {

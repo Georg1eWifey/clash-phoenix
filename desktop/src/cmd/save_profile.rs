@@ -15,7 +15,7 @@ use crate::{
     },
     utils::{dirs, help},
 };
-use clash_verge_logging::{Type, logging};
+use phoenix_logging::{Type, logging};
 use tokio::fs;
 use tristr::alias::String;
 

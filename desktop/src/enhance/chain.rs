@@ -2,8 +2,8 @@ use crate::{
     config::PrfItem,
     utils::{dirs, help},
 };
-use clash_verge_config_render::{ChainItem, ChainType, SeqMap};
 use parking_lot::Mutex;
+use phoenix_config_render::{ChainItem, ChainType, SeqMap};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};

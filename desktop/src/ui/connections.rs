@@ -12,7 +12,6 @@ use super::{
     streams::{bytes, format_bytes, subscribe},
 };
 use crate::core::handle::Handle;
-use clash_verge_mihomo::models::{Connection, Connections as Frame};
 use gpui::{
     AnyElement, AppContext as _, ClipboardItem, Context, Div, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Task, Window, div,
@@ -24,6 +23,7 @@ use gpui_component::{
     menu::{DropdownMenu as _, PopupMenuItem},
     scroll::ScrollableElement as _,
 };
+use phoenix_mihomo::models::{Connection, Connections as Frame};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     ops::Range,

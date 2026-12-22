@@ -1,7 +1,7 @@
 use crate::core::{CoreManager, manager::RunningMode};
 use anyhow::Result;
 use async_trait::async_trait;
-use clash_verge_logging::{Type, logging};
+use phoenix_logging::{Type, logging};
 use std::{
     fs,
     path::{Path, PathBuf},

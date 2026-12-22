@@ -9,8 +9,6 @@ mod logs;
 
 use std::collections::{HashMap, HashSet};
 
-use clash_verge_draft::SharedDraft;
-use clash_verge_profile::PrfExtra;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AppContext as _, Context, Div, Entity, ExternalPaths, FocusHandle, Focusable as _, FontWeight,
@@ -22,6 +20,8 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::spinner::Spinner;
 use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _};
+use phoenix_draft::SharedDraft;
+use phoenix_profile::PrfExtra;
 
 use self::cards::{
     render_empty_profiles, render_global_enhancements, render_profile_grid, render_virtual_profile_grid,
@@ -311,7 +311,7 @@ impl ProfilesPage {
             .disabled(self.importing)
             .on_paste(move |item, window, cx| {
                 let Some(text) = item.text() else { return false };
-                if !clash_verge_subscription::share_links::is_node_paste(&text) {
+                if !phoenix_subscription::share_links::is_node_paste(&text) {
                     return false;
                 }
                 view.update(cx, |page, cx| page.add_nodes_from_bar(text, window, cx))
@@ -343,7 +343,7 @@ impl ProfilesPage {
         .disabled(self.importing)
         .on_click(cx.listener(|this, _, window, cx| {
             let text = this.url_input.read(cx).value();
-            if clash_verge_subscription::share_links::is_node_paste(&text) {
+            if phoenix_subscription::share_links::is_node_paste(&text) {
                 this.pending_url_value = Some(String::new());
                 this.add_nodes_from_bar(text.to_string(), window, cx);
             } else {

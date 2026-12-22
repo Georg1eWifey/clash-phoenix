@@ -76,7 +76,7 @@ changes, a package name, a base/head pair or the entire workspace.
 | Show the plan | `cargo xtask check scope` |
 | Run relevant checks | `cargo xtask check validate` |
 | Desktop | `cargo xtask check desktop` |
-| One reusable crate | `cargo xtask check crate clash-verge-proxy-view` |
+| One reusable crate | `cargo xtask check crate phoenix-proxy-view` |
 | Ownership and source rules | `cargo xtask check boundaries` and `cargo xtask check guardrails` |
 | UI translations | `cargo xtask check locales` |
 | Release notes | `cargo xtask check changelog` |

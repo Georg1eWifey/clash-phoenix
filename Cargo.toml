@@ -2,24 +2,24 @@
 members = [
   "desktop",
   "xtask",
-  "crates/clash-verge-dns-policy",
-  "crates/clash-verge-draft",
-  "crates/clash-verge-task",
-  "crates/clash-verge-media-unlock",
-  "crates/clash-verge-logging",
-  "crates/clash-verge-signal",
-  "crates/clash-verge-sysinfo",
-  "crates/clash-verge-mihomo",
-  "crates/clash-verge-i18n",
-  "crates/clash-verge-limiter",
-  "crates/clash-verge-subscription",
-  "crates/clash-verge-runtime-bundle",
-  "crates/clash-verge-config-render",
-  "crates/clash-verge-profile-script",
-  "crates/clash-verge-proxy-view",
-  "crates/clash-verge-profile",
-  "crates/clash-verge-backup-archive",
-  "crates/clash-verge-network",
+  "crates/phoenix-dns-policy",
+  "crates/phoenix-draft",
+  "crates/phoenix-task",
+  "crates/phoenix-media-unlock",
+  "crates/phoenix-logging",
+  "crates/phoenix-signal",
+  "crates/phoenix-sysinfo",
+  "crates/phoenix-mihomo",
+  "crates/phoenix-i18n",
+  "crates/phoenix-limiter",
+  "crates/phoenix-subscription",
+  "crates/phoenix-runtime-bundle",
+  "crates/phoenix-config-render",
+  "crates/phoenix-profile-script",
+  "crates/phoenix-proxy-view",
+  "crates/phoenix-profile",
+  "crates/phoenix-backup-archive",
+  "crates/phoenix-network",
 ]
 default-members = ["desktop"]
 resolver = "2"
@@ -60,27 +60,27 @@ codegen-units = 1
 split-debuginfo = "unpacked"
 
 [workspace.dependencies]
-clash-verge-dns-policy = { path = "crates/clash-verge-dns-policy" }
-clash-verge-config-render = { path = "crates/clash-verge-config-render" }
-clash-verge-profile-script = { path = "crates/clash-verge-profile-script" }
-clash-verge-draft = { path = "crates/clash-verge-draft" }
-clash-verge-task = { path = "crates/clash-verge-task" }
-clash-verge-media-unlock = { path = "crates/clash-verge-media-unlock" }
-clash-verge-logging = { path = "crates/clash-verge-logging" }
-clash-verge-signal = { path = "crates/clash-verge-signal" }
-clash-verge-i18n = { path = "crates/clash-verge-i18n" }
-clash-verge-limiter = { path = "crates/clash-verge-limiter" }
-clash-verge-subscription = { path = "crates/clash-verge-subscription" }
-clash-verge-runtime-bundle = { path = "crates/clash-verge-runtime-bundle" }
-clash-verge-proxy-view = { path = "crates/clash-verge-proxy-view" }
-clash-verge-profile = { path = "crates/clash-verge-profile" }
-clash-verge-backup-archive = { path = "crates/clash-verge-backup-archive" }
-clash-verge-network = { path = "crates/clash-verge-network" }
+phoenix-dns-policy = { path = "crates/phoenix-dns-policy" }
+phoenix-config-render = { path = "crates/phoenix-config-render" }
+phoenix-profile-script = { path = "crates/phoenix-profile-script" }
+phoenix-draft = { path = "crates/phoenix-draft" }
+phoenix-task = { path = "crates/phoenix-task" }
+phoenix-media-unlock = { path = "crates/phoenix-media-unlock" }
+phoenix-logging = { path = "crates/phoenix-logging" }
+phoenix-signal = { path = "crates/phoenix-signal" }
+phoenix-i18n = { path = "crates/phoenix-i18n" }
+phoenix-limiter = { path = "crates/phoenix-limiter" }
+phoenix-subscription = { path = "crates/phoenix-subscription" }
+phoenix-runtime-bundle = { path = "crates/phoenix-runtime-bundle" }
+phoenix-proxy-view = { path = "crates/phoenix-proxy-view" }
+phoenix-profile = { path = "crates/phoenix-profile" }
+phoenix-backup-archive = { path = "crates/phoenix-backup-archive" }
+phoenix-network = { path = "crates/phoenix-network" }
 tracing-estuary = { git = "https://github.com/Tunglies/tracing-estuary.git", branch = "main" }
-clash-verge-sysinfo = { path = "crates/clash-verge-sysinfo" }
+phoenix-sysinfo = { path = "crates/phoenix-sysinfo" }
 tracing = "0.1.45"
 
-clash-verge-mihomo = { path = "crates/clash-verge-mihomo" }
+phoenix-mihomo = { path = "crates/phoenix-mihomo" }
 parking_lot = "0.13.0"
 anyhow = "1.0.105"
 base64 = "0.23.1"

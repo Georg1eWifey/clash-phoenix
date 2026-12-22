@@ -12,7 +12,7 @@ thread_local! {
 }
 
 pub(super) fn select(language: Option<&str>) {
-    let language = clash_verge_i18n::current_language(language);
+    let language = phoenix_i18n::current_language(language);
     CATALOG.with_borrow_mut(|catalog| {
         if catalog.language != language {
             catalog.language = language.into_owned();

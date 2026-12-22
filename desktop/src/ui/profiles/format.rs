@@ -3,8 +3,8 @@ use std::path::Path;
 use std::str::FromStr as _;
 
 use chrono::{DateTime, Local};
-use clash_verge_profile::PrfExtra;
-use clash_verge_subscription::parse_subscription_url;
+use phoenix_profile::PrfExtra;
+use phoenix_subscription::parse_subscription_url;
 
 use crate::cmd::CommandFailure;
 use crate::ui::kit::tr;
@@ -371,7 +371,7 @@ pub(super) fn indent_javascript(raw: &str) -> anyhow::Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use clash_verge_profile::PrfExtra;
+    use phoenix_profile::PrfExtra;
 
     use super::{
         CommandFailure, ExpireState, describe_failure, expire_state_at, format_interval_short, format_relative_time_at,

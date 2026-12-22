@@ -1566,7 +1566,7 @@ impl Home {
 
     fn clash_card(&self, cx: &Context<Self>) -> Div {
         let t = cx.theme();
-        let uptime = clash_verge_sysinfo::get_app_uptime().as_secs();
+        let uptime = phoenix_sysinfo::get_app_uptime().as_secs();
         let value = |v: String| if v.is_empty() { "-".to_owned() } else { v };
         let port = self.info.proxy.mixed_port;
         let rows = [

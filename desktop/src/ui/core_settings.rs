@@ -244,7 +244,7 @@ impl CoreSettings {
                 kit::run(
                     cx,
                     async move {
-                        let text = tokio::task::spawn_blocking(clash_verge_sysinfo::diagnostic_info).await?;
+                        let text = tokio::task::spawn_blocking(phoenix_sysinfo::diagnostic_info).await?;
                         desktop::copy_text(format!("{text}\n{graphics}")).await
                     },
                     move |_, result, _| match result {
@@ -999,13 +999,13 @@ async fn load() -> anyhow::Result<Loaded> {
         installed.set_installed(variant, present);
     }
     let diagnostics = tokio::task::spawn_blocking(|| {
-        let diagnostic_text = clash_verge_sysinfo::diagnostic_info();
+        let diagnostic_text = phoenix_sysinfo::diagnostic_info();
         RuntimeDiagnosticsSnapshot {
             fields: parse_diagnostic_lines(&diagnostic_text),
             diagnostic_text,
             app_dir: cmd::get_app_dir().map_err(|err| err.detail).unwrap_or_else(|err| err),
-            uptime_label: format_uptime(clash_verge_sysinfo::get_app_uptime()),
-            is_admin: clash_verge_sysinfo::is_admin(),
+            uptime_label: format_uptime(phoenix_sysinfo::get_app_uptime()),
+            is_admin: phoenix_sysinfo::is_admin(),
         }
     })
     .await?;

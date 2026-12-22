@@ -14,13 +14,13 @@ mod tunnels;
 mod validation;
 mod widgets;
 
-use clash_verge_mihomo::models::BaseConfig;
-use clash_verge_proxy_view::ProxyViewV1;
 use gpui::{
     Context, Div, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::{ActiveTheme as _, Disableable as _};
+use phoenix_mihomo::models::BaseConfig;
+use phoenix_proxy_view::ProxyViewV1;
 use serde_yaml_ng::Mapping;
 
 use crate::cmd::{self, AutoProxy, SystemProxy};
@@ -31,8 +31,8 @@ use crate::core::{
 };
 use crate::ui::kit::{self, tr};
 use crate::ui::preferences::interaction;
-use clash_verge_draft::SharedDraft;
 use network_interface::NetworkInterface;
+use phoenix_draft::SharedDraft;
 
 use self::fields::Queue;
 use self::widgets::{ghost_button, primary_button};

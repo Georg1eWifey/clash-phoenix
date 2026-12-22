@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use clash_verge_subscription::share_links;
 use gpui::{Context, ExternalPaths, Window};
+use phoenix_subscription::share_links;
 use tokio::sync::Semaphore;
 
 use super::format::{
@@ -27,7 +27,7 @@ pub(super) enum UpdateMode {
 }
 
 struct SnapshotPayload {
-    profiles: clash_verge_draft::SharedDraft<IProfiles>,
+    profiles: phoenix_draft::SharedDraft<IProfiles>,
     chain_logs: HashMap<String, Vec<(String, String)>>,
 }
 

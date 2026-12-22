@@ -17,7 +17,7 @@ use crate::{
     process::AsyncHandler,
     utils::{init, server, window_manager::WindowManager},
 };
-use clash_verge_logging::{Type, logging, logging_error};
+use phoenix_logging::{Type, logging, logging_error};
 
 #[cfg(target_os = "macos")]
 pub mod dns;
@@ -47,7 +47,7 @@ pub(crate) fn resolve_setup_async() {
 
 #[tracing::instrument(skip_all, level = "info")]
 async fn resolve_setup() {
-    logging!(info, Type::ClashVergeRev, "Version: {}", env!("CARGO_PKG_VERSION"));
+    logging!(info, Type::App, "Version: {}", env!("CARGO_PKG_VERSION"));
 
     // Migrate before windows or timers can change the loaded config.
     logging_error!(Type::Setup, init::migrate_short_update_intervals().await);
@@ -139,11 +139,11 @@ fn init_silent_updater() {
     logging!(info, Type::Setup, "Silent updater initialized");
 }
 
-// Upstream has no session-end signal support on Linux; see crates/clash-verge-signal.
+// Upstream has no session-end signal support on Linux; see crates/phoenix-signal.
 #[cfg(target_os = "linux")]
 pub(crate) fn init_signal() {
     logging!(debug, Type::Setup, "Initializing signal handlers...");
-    clash_verge_signal::register(feat::quit);
+    phoenix_signal::register(feat::quit);
 }
 
 async fn init_work_config() {

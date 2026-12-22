@@ -19,7 +19,7 @@ mod desktop;
 mod ui;
 
 use anyhow::Result;
-use clash_verge_logging::{Type, logging};
+use phoenix_logging::{Type, logging};
 use process::AsyncHandler;
 use utils::{resolve, server};
 
@@ -49,7 +49,7 @@ pub fn run(runtime: tokio::runtime::Handle) -> std::process::ExitCode {
     desktop::milestone("run");
     AsyncHandler::init(runtime.clone());
     let _entered = runtime.enter();
-    clash_verge_sysinfo::init(env!("CARGO_PKG_VERSION"));
+    phoenix_sysinfo::init(env!("CARGO_PKG_VERSION"));
     if desktop::is_preview() {
         if std::env::var_os("CVR_UI_TEST_CORE_PIPE").is_some() {
             core::runstate::RUN_STATE.core_started(core::manager::RunningMode::Sidecar);

@@ -16,11 +16,11 @@ use crate::{
     },
 };
 use anyhow::{Context as _, Result, bail};
-use clash_verge_logging::{Type, logging};
-use clash_verge_runtime_bundle::GEO_ASSETS;
 use clash_verge_service_ipc::{
     OwnerCredentials, OwnerSessionProof, RuntimeFileRequest, SESSION_TOKEN_HEX_LEN, ServiceErrorCode,
 };
+use phoenix_logging::{Type, logging};
+use phoenix_runtime_bundle::GEO_ASSETS;
 use std::{path::Path, time::Duration};
 
 /// A working Service answers these at once, so silence means it needs the repair being asked for.
@@ -42,7 +42,7 @@ impl std::fmt::Display for SharedCoreInUse {
 impl std::error::Error for SharedCoreInUse {}
 
 fn in_use() -> anyhow::Error {
-    anyhow::Error::from(SharedCoreInUse).context(clash_verge_i18n::t!("core.alreadyRunning").into_owned())
+    anyhow::Error::from(SharedCoreInUse).context(phoenix_i18n::t!("core.alreadyRunning").into_owned())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

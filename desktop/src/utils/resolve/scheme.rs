@@ -8,8 +8,8 @@ use crate::{
     core::{CoreManager, handle, timer::Timer},
     utils::help,
 };
-use clash_verge_logging::{Type, logging, logging_error};
-use clash_verge_subscription::decode_subscription_link;
+use phoenix_logging::{Type, logging, logging_error};
+use phoenix_subscription::decode_subscription_link;
 
 pub(super) async fn resolve_scheme(param: &str) -> Result<()> {
     let param_str = if param.starts_with("[") && param.len() > 4 {

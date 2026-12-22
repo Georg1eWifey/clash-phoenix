@@ -53,7 +53,7 @@ Var IsUpdate
 !insertmacro MUI_PAGE_LICENSE "${ASSETS}\..\LICENSE"
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_FUNCTION LaunchVerge
+!define MUI_FINISHPAGE_RUN_FUNCTION LaunchPhoenix
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -113,7 +113,7 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
-Function LaunchVerge
+Function LaunchPhoenix
   ; Delegate launch to the user's desktop rather than running the UI elevated.
   Exec '"$WINDIR\explorer.exe" "$INSTDIR\clash-phoenix.exe"'
 FunctionEnd
@@ -292,7 +292,7 @@ SectionEnd
 
 Function .onInstSuccess
   ${If} $RestartAfter == 1
-    Call LaunchVerge
+    Call LaunchPhoenix
   ${EndIf}
 FunctionEnd
 

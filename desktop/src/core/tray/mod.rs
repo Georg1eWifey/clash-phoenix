@@ -11,10 +11,10 @@ use crate::{
     feat, logging,
     utils::{dirs::find_target_icons, help},
 };
-use clash_verge_limiter::{Limiter, SystemClock, SystemLimiter};
-use clash_verge_logging::logging_error;
-use clash_verge_mihomo::models::Proxies;
-use clash_verge_proxy_view::tray_group_order;
+use phoenix_limiter::{Limiter, SystemClock, SystemLimiter};
+use phoenix_logging::logging_error;
+use phoenix_mihomo::models::Proxies;
+use phoenix_proxy_view::tray_group_order;
 use tokio::fs;
 use tray_icon::menu::{
     CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu, accelerator::Accelerator,
@@ -433,9 +433,9 @@ impl Tray {
             }
         }
 
-        let sys_proxy_text = clash_verge_i18n::t!("tray.tooltip.systemProxy");
-        let tun_text = clash_verge_i18n::t!("tray.tooltip.tun");
-        let profile_text = clash_verge_i18n::t!("tray.tooltip.profile");
+        let sys_proxy_text = phoenix_i18n::t!("tray.tooltip.systemProxy");
+        let tun_text = phoenix_i18n::t!("tray.tooltip.tun");
+        let profile_text = phoenix_i18n::t!("tray.tooltip.profile");
 
         let reassembled_version = *TOOLTIP_VERSION;
 
@@ -771,9 +771,9 @@ fn build_tray_menu(
         None
     } else {
         let current_mode_text = match current_proxy_mode {
-            "global" => clash_verge_i18n::t!("tray.global"),
-            "direct" => clash_verge_i18n::t!("tray.direct"),
-            _ => clash_verge_i18n::t!("tray.rule"),
+            "global" => phoenix_i18n::t!("tray.global"),
+            "direct" => phoenix_i18n::t!("tray.direct"),
+            _ => phoenix_i18n::t!("tray.rule"),
         };
         let outbound_modes_label = format!("{} ({})", texts.outbound_modes, current_mode_text);
         Some(Submenu::with_id_and_items(

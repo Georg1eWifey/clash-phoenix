@@ -14,8 +14,8 @@ use crate::{
     },
 };
 use anyhow::{Result, bail};
-use clash_verge_logging::{Type, logging};
-use clash_verge_profile::RemoteUpdate;
+use phoenix_logging::{Type, logging};
+use phoenix_profile::RemoteUpdate;
 use tristr::alias::String;
 
 async fn should_update_profile(uid: &str, ignore_auto_update: bool) -> Result<Option<(String, Option<PrfOption>)>> {
@@ -66,7 +66,7 @@ async fn perform_profile_update(
         System,
     }
 
-    let result = clash_verge_task::retry::try_strategies(
+    let result = phoenix_task::retry::try_strategies(
         Strategy::Configured,
         [Strategy::Clash, Strategy::System],
         |strategy| async move {

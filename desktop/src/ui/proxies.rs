@@ -23,8 +23,6 @@ use crate::ui::{
     kit::{self, tr},
     state::Preference,
 };
-use clash_verge_profile::ProxyChain;
-use clash_verge_proxy_view::{ProxyGroupView, ProxyMemberRef, ProxyViewV1, RecordId};
 use gpui::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, ScrollStrategy, Styled as _,
     Subscription, Task, UniformListScrollHandle, Window, prelude::FluentBuilder as _, px,
@@ -34,6 +32,8 @@ use gpui_component::{
     input::{InputEvent, InputState},
     v_flex,
 };
+use phoenix_profile::ProxyChain;
+use phoenix_proxy_view::{ProxyGroupView, ProxyMemberRef, ProxyViewV1, RecordId};
 use std::collections::{HashMap, HashSet};
 use std::sync::{
     Arc,
@@ -70,8 +70,8 @@ pub(crate) struct ProxiesPage {
     proxy_view_error: Option<String>,
     mode: Option<ClashModeKind>,
     pending_mode: Option<ClashModeKind>,
-    profiles: Option<clash_verge_draft::SharedDraft<IProfiles>>,
-    verge: Option<clash_verge_draft::SharedDraft<IVerge>>,
+    profiles: Option<phoenix_draft::SharedDraft<IProfiles>>,
+    verge: Option<phoenix_draft::SharedDraft<IVerge>>,
     running_mode: RunningMode,
     chainable: HashSet<RecordId>,
 

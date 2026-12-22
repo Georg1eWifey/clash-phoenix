@@ -12,11 +12,11 @@ use std::{
 };
 
 use anyhow::{Context as _, Result};
-use clash_verge_proxy_view::ProxyViewV1;
 use gpui::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, Task, Window, div,
 };
+use phoenix_proxy_view::ProxyViewV1;
 use serde_json::Value;
 
 use super::{
@@ -162,7 +162,7 @@ impl Home {
             last_update_check: None,
             cards_draft: None,
             ticker: None,
-            os: clash_verge_sysinfo::os_info(),
+            os: phoenix_sysinfo::os_info(),
         }
     }
 

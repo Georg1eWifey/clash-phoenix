@@ -18,21 +18,21 @@ use crate::{
     process::AsyncHandler,
 };
 use anyhow::{Context as _, Result, anyhow, bail};
-use clash_verge_draft::Draft;
-use clash_verge_logging::{Type, logging};
-use clash_verge_runtime_bundle::{
-    GEO_ASSETS, RemoteProviderRef, collect_runtime_bundle,
-    readback::{ChunkAction, FileIdentity, FileRead, ProviderLoadTimes},
-    remote_providers_of,
-};
 use clash_verge_service_ipc::{
     MacosProxyConfig, OwnerCredentials, OwnerIdentity, OwnerSessionProof, ProtocolInfo, ProxyApplyOutcome,
     RemoteProvider, RuntimeAsset, RuntimeBundle, RuntimeFileOutcome, RuntimeFileRequest, ServiceErrorCode,
     ServiceStatusSnapshot, StageRuntimeOutcome, StartClashRequest, WriterConfig,
 };
-use clash_verge_task::scheduled_task::{self, Mailbox, Next, ScheduledTask};
-use clash_verge_task::watch_task;
 use parking_lot::Mutex;
+use phoenix_draft::Draft;
+use phoenix_logging::{Type, logging};
+use phoenix_runtime_bundle::{
+    GEO_ASSETS, RemoteProviderRef, collect_runtime_bundle,
+    readback::{ChunkAction, FileIdentity, FileRead, ProviderLoadTimes},
+    remote_providers_of,
+};
+use phoenix_task::scheduled_task::{self, Mailbox, Next, ScheduledTask};
+use phoenix_task::watch_task;
 use std::{
     future::Future,
     path::{Path, PathBuf},
@@ -511,9 +511,9 @@ fn uninstall_service() -> Result<()> {
 
     let uninstall_shell: String = uninstall_path.to_string_lossy().into_owned();
 
-    // clash_verge_i18n::sync_locale(Config::verge().await.latest_arc().language.as_deref());
+    // phoenix_i18n::sync_locale(Config::verge().await.latest_arc().language.as_deref());
 
-    let prompt = clash_verge_i18n::t!("service.adminUninstallPrompt");
+    let prompt = phoenix_i18n::t!("service.adminUninstallPrompt");
     let uninstall_quoted = shell_single_quote(&uninstall_shell);
     let shell = format!("cd /; {uninstall_quoted}");
     let shell = escape_osascript_double_quoted_string(&shell);
@@ -559,7 +559,7 @@ fn invoke_service_install(cores: &[clash_verge_service_ipc::management::CoreSour
         cores,
         core_only,
         gid,
-        &clash_verge_i18n::t!("service.adminInstallPrompt"),
+        &phoenix_i18n::t!("service.adminInstallPrompt"),
     )
 }
 
@@ -1326,7 +1326,7 @@ async fn create_sync_temp(target: &Path) -> Result<(PathBuf, tokio::fs::File)> {
             .with_context(|| format!("failed to create provider cache directory {}", parent.display()))?;
     }
     let name = target.file_name().map_or_default(|name| name.to_string_lossy());
-    use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
+    use phoenix_task::retry::{RetryError, RetryPolicy, retry};
     retry(
         RetryPolicy::fixed(std::num::NonZeroUsize::MIN.saturating_add(7), std::time::Duration::ZERO),
         |_| async {
@@ -1762,7 +1762,7 @@ async fn recover_after_owner_loss_while_locked(reason: OwnerRecoveryReason) {
 }
 
 async fn clear_proxy_after_owner_loss() {
-    use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
+    use phoenix_task::retry::{RetryError, RetryPolicy, retry};
     let result = retry(
         RetryPolicy::fixed(
             std::num::NonZeroUsize::MIN.saturating_add(2),

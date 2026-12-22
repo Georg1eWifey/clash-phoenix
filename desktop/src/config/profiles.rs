@@ -9,17 +9,17 @@ use crate::{
     },
 };
 use anyhow::{Context as _, Result, bail, ensure};
-use clash_verge_draft::Draft;
-use clash_verge_logging::{Type, logging};
-use clash_verge_mihomo::models::{Proxies, ProxyType};
-use clash_verge_profile::RemoteProfileRefresh;
-use clash_verge_profile::selected_nodes::{
+use futures::FutureExt as _;
+use phoenix_draft::Draft;
+use phoenix_logging::{Type, logging};
+use phoenix_mihomo::models::{Proxies, ProxyType};
+use phoenix_profile::RemoteProfileRefresh;
+use phoenix_profile::selected_nodes::{
     SelectedGroup, reconcile_selected_nodes, selected_nodes_need_confirmation, unsettled_selections,
 };
-pub use clash_verge_profile::{IProfilePreview, IProfiles};
-use clash_verge_subscription::normalize_profile_home_url;
-use clash_verge_task::retry::{RetryError, RetryPolicy, retry, retry_with_state};
-use futures::FutureExt as _;
+pub use phoenix_profile::{IProfilePreview, IProfiles};
+use phoenix_subscription::normalize_profile_home_url;
+use phoenix_task::retry::{RetryError, RetryPolicy, retry, retry_with_state};
 use serde_yaml_ng::Mapping;
 use std::num::NonZeroUsize;
 use std::{
@@ -866,7 +866,7 @@ async fn activate_selected_request(generation: u64, request: ActivationRequest) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_verge_mihomo::models::Proxy;
+    use phoenix_mihomo::models::Proxy;
 
     fn selected(group: &str, node: &str) -> PrfSelected {
         PrfSelected {

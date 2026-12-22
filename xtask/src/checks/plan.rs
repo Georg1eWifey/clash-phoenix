@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::repo::{Repo, require_success};
 
-const LOGGING: &str = "clash-verge-logging";
+const LOGGING: &str = "phoenix-logging";
 const XTASK: &str = "xtask";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -379,7 +379,7 @@ pub(super) mod tests {
         vec![
             member(DESKTOP, "desktop", None, &[LOGGING, "leaf", "signal", "gpui"]),
             member(XTASK, "xtask", Some("native"), &["anyhow"]),
-            member(LOGGING, "crates/clash-verge-logging", Some("portable"), &["log"]),
+            member(LOGGING, "crates/phoenix-logging", Some("portable"), &["log"]),
             member("leaf", "crates/leaf", Some("portable"), &["serde"]),
             member("leaf-extra", "crates/leaf-extra", Some("native"), &[LOGGING]),
             member("signal", "crates/signal", Some("linux"), &[LOGGING]),
@@ -403,8 +403,8 @@ pub(super) mod tests {
             (&["xtask/src/package.rs"], &["xtask"], Skip, Skip),
             (&[".githooks/pre-push"], &["xtask"], Skip, Skip),
             (
-                &["crates/clash-verge-logging/src/lib.rs"],
-                &[LOGGING, "leaf-extra", "signal"],
+                &["crates/phoenix-logging/src/lib.rs"],
+                &["leaf-extra", LOGGING, "signal"],
                 Check,
                 Check,
             ),

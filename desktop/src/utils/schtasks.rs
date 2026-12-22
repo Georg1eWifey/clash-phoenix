@@ -3,7 +3,7 @@ use crate::{
     utils::dirs::PathBufExec as _,
 };
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
-use clash_verge_logging::{Type, logging};
+use phoenix_logging::{Type, logging};
 use quick_xml::escape::escape;
 use std::ffi::OsString;
 use std::io::ErrorKind;

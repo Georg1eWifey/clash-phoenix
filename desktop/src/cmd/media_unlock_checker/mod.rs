@@ -1,10 +1,10 @@
-pub use clash_verge_media_unlock::UnlockItem;
+pub use phoenix_media_unlock::UnlockItem;
 use reqwest::{Client, Proxy};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 
 pub fn get_unlock_items() -> Vec<UnlockItem> {
-    clash_verge_media_unlock::default_unlock_items()
+    phoenix_media_unlock::default_unlock_items()
 }
 
 async fn create_client() -> Result<Client, String> {
@@ -26,7 +26,7 @@ async fn create_client() -> Result<Client, String> {
 
 pub async fn check_media_unlock(on_complete: UnboundedSender<UnlockItem>) -> Result<Vec<UnlockItem>, String> {
     let client = create_client().await?;
-    Ok(clash_verge_media_unlock::check_media_unlock(&client, |item| {
+    Ok(phoenix_media_unlock::check_media_unlock(&client, |item| {
         let _ = on_complete.send(item.clone());
     })
     .await)
@@ -34,5 +34,5 @@ pub async fn check_media_unlock(on_complete: UnboundedSender<UnlockItem>) -> Res
 
 pub async fn check_media_unlock_item(name: String) -> Result<UnlockItem, String> {
     let client = create_client().await?;
-    clash_verge_media_unlock::check_media_unlock_item(&client, &name).await
+    phoenix_media_unlock::check_media_unlock_item(&client, &name).await
 }

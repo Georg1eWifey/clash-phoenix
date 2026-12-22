@@ -6,8 +6,8 @@ use crate::{
     utils::{dirs, window_manager::WindowManager},
 };
 use anyhow::{Context as _, Result, bail};
-use clash_verge_logging::{Type, logging};
 use parking_lot::Mutex;
+use phoenix_logging::{Type, logging};
 use reqwest::ClientBuilder;
 use serde::{Deserialize, Serialize};
 use std::io::{Read as _, Write as _};
@@ -52,7 +52,7 @@ pub async fn check_singleton() -> Result<SingletonDisposition> {
         .context("failed to initialize singleton lock")?;
     if !try_lock_instance(&lock).context("failed to acquire singleton lock")? {
         let deadline = std::time::Instant::now() + Duration::from_secs(20);
-        use clash_verge_task::retry::{RetryError, RetryPolicy, retry};
+        use phoenix_task::retry::{RetryError, RetryPolicy, retry};
         let secondary = retry(
             RetryPolicy::fixed(
                 std::num::NonZeroUsize::MIN.saturating_add(400),

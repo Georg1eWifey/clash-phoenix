@@ -1,5 +1,5 @@
 use crate::config::PrfItem;
-use clash_verge_profile::ProxyChain;
+use phoenix_profile::ProxyChain;
 use serde_yaml_ng::{Mapping, Value};
 use std::collections::HashMap;
 

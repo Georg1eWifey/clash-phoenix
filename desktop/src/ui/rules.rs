@@ -7,13 +7,13 @@ use super::{
 use crate::{cmd, core::handle::Handle};
 use book::Builder;
 pub(super) use book::RuleBook;
-use clash_verge_mihomo::models::RuleProvider;
 use gpui::{
     AppContext as _, ClipboardItem, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     ScrollStrategy, StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle, Window, div,
     prelude::FluentBuilder as _, px, uniform_list,
 };
 use gpui_component::{ActiveTheme as _, Disableable as _, button::ButtonVariants as _};
+use phoenix_mihomo::models::RuleProvider;
 use std::{ops::Range, sync::Arc};
 use tokio::sync::OnceCell;
 
@@ -495,7 +495,7 @@ impl Render for Rules {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_verge_mihomo::{
+    use phoenix_mihomo::{
         RuleRef,
         models::{Rule, RuleType},
     };

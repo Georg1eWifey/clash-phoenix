@@ -1,7 +1,7 @@
 use crate::core::notify::{Refresh, announce};
 use anyhow::{Result, ensure};
-use clash_verge_dns_policy::{ProfileDnsSettings, dns_override_source};
-use clash_verge_draft::DraftTransaction;
+use phoenix_dns_policy::{ProfileDnsSettings, dns_override_source};
+use phoenix_draft::DraftTransaction;
 use serde::Serialize;
 use tristr::alias::String;
 

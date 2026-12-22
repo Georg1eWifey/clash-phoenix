@@ -20,10 +20,10 @@ use crate::{
 };
 use anyhow::{Result, anyhow};
 use backon::{ExponentialBuilder, Retryable as _};
-use clash_verge_config_render::sanitize_tunnels_proxy;
-use clash_verge_draft::Draft;
-use clash_verge_logging::{Type, logging, logging_error};
-use clash_verge_runtime_bundle::resolve_provider_path_conflicts;
+use phoenix_config_render::sanitize_tunnels_proxy;
+use phoenix_draft::Draft;
+use phoenix_logging::{Type, logging, logging_error};
+use phoenix_runtime_bundle::resolve_provider_path_conflicts;
 use std::path::PathBuf;
 use tokio::sync::{Mutex, MutexGuard, OnceCell};
 use tokio::time::sleep;
@@ -87,7 +87,7 @@ impl Config {
         Self::ensure_default_profile_items().await?;
 
         let verge = Self::verge().await.latest_arc();
-        clash_verge_i18n::sync_locale(verge.language.as_deref());
+        phoenix_i18n::sync_locale(verge.language.as_deref());
 
         Ok(())
     }

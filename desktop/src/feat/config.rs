@@ -1,6 +1,6 @@
 use crate::config::{Config, IVerge};
 use anyhow::Result;
-use clash_verge_draft::SharedDraft;
+use phoenix_draft::SharedDraft;
 use serde_yaml_ng::Mapping;
 use tokio::sync::MutexGuard;
 

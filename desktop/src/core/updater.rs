@@ -16,8 +16,8 @@ use crate::{
     },
 };
 use anyhow::{Context as _, Result};
-use clash_verge_logging::{Type, logging};
 use parking_lot::Mutex;
+use phoenix_logging::{Type, logging};
 use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -450,7 +450,7 @@ impl SilentUpdater {
         #[cfg(target_os = "windows")]
         let lang_id = {
             let verge_lang = Config::verge().await.latest_arc().language.clone();
-            nsis_language_id(&clash_verge_i18n::current_language(verge_lang.as_deref()))
+            nsis_language_id(&phoenix_i18n::current_language(verge_lang.as_deref()))
         };
 
         Self::delete_cache().await;

@@ -1379,24 +1379,6 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "chrono",
- "clash-verge-backup-archive",
- "clash-verge-config-render",
- "clash-verge-dns-policy",
- "clash-verge-draft",
- "clash-verge-i18n",
- "clash-verge-limiter",
- "clash-verge-logging",
- "clash-verge-media-unlock",
- "clash-verge-mihomo",
- "clash-verge-network",
- "clash-verge-profile",
- "clash-verge-profile-script",
- "clash-verge-proxy-view",
- "clash-verge-runtime-bundle",
- "clash-verge-signal",
- "clash-verge-subscription",
- "clash-verge-sysinfo",
- "clash-verge-task",
  "clash_verge_service_ipc",
  "deelevate",
  "dirs 7.0.0",
@@ -1423,6 +1405,24 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "open",
  "parking_lot 0.13.0",
+ "phoenix-backup-archive",
+ "phoenix-config-render",
+ "phoenix-dns-policy",
+ "phoenix-draft",
+ "phoenix-i18n",
+ "phoenix-limiter",
+ "phoenix-logging",
+ "phoenix-media-unlock",
+ "phoenix-mihomo",
+ "phoenix-network",
+ "phoenix-profile",
+ "phoenix-profile-script",
+ "phoenix-proxy-view",
+ "phoenix-runtime-bundle",
+ "phoenix-signal",
+ "phoenix-subscription",
+ "phoenix-sysinfo",
+ "phoenix-task",
  "psl",
  "qrcode",
  "quick-xml 0.42.0",
@@ -1456,218 +1456,6 @@ dependencies = [
  "winreg 0.56.0",
  "winresource",
  "zip",
-]
-
-[[package]]
-name = "clash-verge-backup-archive"
-version = "0.1.0"
-dependencies = [
- "thiserror 2.0.21",
- "zip",
-]
-
-[[package]]
-name = "clash-verge-config-render"
-version = "0.1.0"
-dependencies = [
- "clash-verge-logging",
- "log",
- "serde",
- "serde_json",
- "serde_yaml_ng",
- "thiserror 2.0.21",
- "tokio",
- "tristr",
-]
-
-[[package]]
-name = "clash-verge-dns-policy"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "serde_yaml_ng",
- "sha2 0.11.2",
- "thiserror 2.0.21",
- "tristr",
-]
-
-[[package]]
-name = "clash-verge-draft"
-version = "0.1.0"
-dependencies = [
- "criterion",
- "parking_lot 0.13.0",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
-name = "clash-verge-i18n"
-version = "0.1.0"
-dependencies = [
- "rust-i18n",
- "sys-locale",
-]
-
-[[package]]
-name = "clash-verge-limiter"
-version = "0.1.0"
-dependencies = [
- "loom",
- "proptest",
-]
-
-[[package]]
-name = "clash-verge-logging"
-version = "0.1.0"
-dependencies = [
- "flexi_logger",
- "log",
- "parking_lot 0.13.0",
- "thiserror 2.0.21",
- "tracing-estuary",
-]
-
-[[package]]
-name = "clash-verge-media-unlock"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "clash-verge-logging",
- "log",
- "reqwest 0.13.5",
- "rust_iso3166",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "clash-verge-mihomo"
-version = "0.1.0"
-dependencies = [
- "arc-swap",
- "clashmap",
- "futures",
- "http",
- "log",
- "percent-encoding",
- "pin-project",
- "reqwest 0.13.5",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tokio-tungstenite",
- "uuid",
- "windows-sys 0.101.0",
-]
-
-[[package]]
-name = "clash-verge-network"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64 0.23.1",
- "http",
- "http-body-util",
- "percent-encoding",
- "rcgen",
- "reqwest 0.13.5",
- "rustls",
- "tokio",
- "tokio-rustls",
- "webpki-roots",
-]
-
-[[package]]
-name = "clash-verge-profile"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "serde_yaml_ng",
- "thiserror 2.0.21",
- "tristr",
-]
-
-[[package]]
-name = "clash-verge-profile-script"
-version = "0.1.0"
-dependencies = [
- "boa_engine",
- "clash-verge-logging",
- "log",
- "serde_json",
- "serde_yaml_ng",
- "tokio",
- "tristr",
-]
-
-[[package]]
-name = "clash-verge-proxy-view"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_yaml_ng",
- "tristr",
-]
-
-[[package]]
-name = "clash-verge-runtime-bundle"
-version = "0.1.0"
-dependencies = [
- "clash-verge-logging",
- "hex",
- "log",
- "serde_yaml_ng",
- "sha2 0.11.2",
- "thiserror 2.0.21",
- "tokio",
- "tristr",
-]
-
-[[package]]
-name = "clash-verge-signal"
-version = "0.1.0"
-dependencies = [
- "clash-verge-logging",
- "log",
- "tokio",
-]
-
-[[package]]
-name = "clash-verge-subscription"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64 0.23.1",
- "http",
- "percent-encoding",
- "serde_json",
- "serde_yaml_ng",
- "thiserror 2.0.21",
- "url",
-]
-
-[[package]]
-name = "clash-verge-sysinfo"
-version = "0.1.0"
-dependencies = [
- "deelevate",
- "libc",
- "parking_lot 0.13.0",
- "sysinfo 0.40.5",
-]
-
-[[package]]
-name = "clash-verge-task"
-version = "0.1.0"
-dependencies = [
- "futures",
- "parking_lot 0.13.0",
- "tokio",
 ]
 
 [[package]]
@@ -6772,6 +6560,218 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c6fd9027e2d9319be6349febd1db4e8d02aa544921200c9b777720ac34a3aa89"
 dependencies = [
  "siphasher",
+]
+
+[[package]]
+name = "phoenix-backup-archive"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "zip",
+]
+
+[[package]]
+name = "phoenix-config-render"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "phoenix-logging",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "thiserror 2.0.21",
+ "tokio",
+ "tristr",
+]
+
+[[package]]
+name = "phoenix-dns-policy"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2 0.11.2",
+ "thiserror 2.0.21",
+ "tristr",
+]
+
+[[package]]
+name = "phoenix-draft"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "parking_lot 0.13.0",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "phoenix-i18n"
+version = "0.1.0"
+dependencies = [
+ "rust-i18n",
+ "sys-locale",
+]
+
+[[package]]
+name = "phoenix-limiter"
+version = "0.1.0"
+dependencies = [
+ "loom",
+ "proptest",
+]
+
+[[package]]
+name = "phoenix-logging"
+version = "0.1.0"
+dependencies = [
+ "flexi_logger",
+ "log",
+ "parking_lot 0.13.0",
+ "thiserror 2.0.21",
+ "tracing-estuary",
+]
+
+[[package]]
+name = "phoenix-media-unlock"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "log",
+ "phoenix-logging",
+ "reqwest 0.13.5",
+ "rust_iso3166",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "phoenix-mihomo"
+version = "0.1.0"
+dependencies = [
+ "arc-swap",
+ "clashmap",
+ "futures",
+ "http",
+ "log",
+ "percent-encoding",
+ "pin-project",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite",
+ "uuid",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "phoenix-network"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "http",
+ "http-body-util",
+ "percent-encoding",
+ "rcgen",
+ "reqwest 0.13.5",
+ "rustls",
+ "tokio",
+ "tokio-rustls",
+ "webpki-roots",
+]
+
+[[package]]
+name = "phoenix-profile"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "thiserror 2.0.21",
+ "tristr",
+]
+
+[[package]]
+name = "phoenix-profile-script"
+version = "0.1.0"
+dependencies = [
+ "boa_engine",
+ "log",
+ "phoenix-logging",
+ "serde_json",
+ "serde_yaml_ng",
+ "tokio",
+ "tristr",
+]
+
+[[package]]
+name = "phoenix-proxy-view"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_yaml_ng",
+ "tristr",
+]
+
+[[package]]
+name = "phoenix-runtime-bundle"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "log",
+ "phoenix-logging",
+ "serde_yaml_ng",
+ "sha2 0.11.2",
+ "thiserror 2.0.21",
+ "tokio",
+ "tristr",
+]
+
+[[package]]
+name = "phoenix-signal"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "phoenix-logging",
+ "tokio",
+]
+
+[[package]]
+name = "phoenix-subscription"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "http",
+ "percent-encoding",
+ "serde_json",
+ "serde_yaml_ng",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
+name = "phoenix-sysinfo"
+version = "0.1.0"
+dependencies = [
+ "deelevate",
+ "libc",
+ "parking_lot 0.13.0",
+ "sysinfo 0.40.5",
+]
+
+[[package]]
+name = "phoenix-task"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "parking_lot 0.13.0",
+ "tokio",
 ]
 
 [[package]]

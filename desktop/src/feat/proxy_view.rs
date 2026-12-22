@@ -1,8 +1,8 @@
-use clash_verge_mihomo::{
+use phoenix_mihomo::{
     Result,
     models::{Proxies, Proxy, ProxyProvider, ProxyProviders, ProxyType, VehicleType},
 };
-use clash_verge_proxy_view::{
+use phoenix_proxy_view::{
     DelayHistory, ProviderSnapshot, ProxyCapabilities, ProxyProviderVehicleType, ProxySnapshot, ProxySubscriptionInfo,
     ProxyViewInput, ProxyViewV1, runtime_groups,
 };
@@ -94,10 +94,8 @@ fn provider_snapshot(provider: ProxyProvider) -> Option<ProviderSnapshot> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_verge_mihomo::Error;
-    use clash_verge_proxy_view::{
-        ProxyMemberRef, ProxyMemberUnresolvedReason, ProxyNodeSource, ProxyViewProviderState,
-    };
+    use phoenix_mihomo::Error;
+    use phoenix_proxy_view::{ProxyMemberRef, ProxyMemberUnresolvedReason, ProxyNodeSource, ProxyViewProviderState};
     use std::future::ready;
 
     #[tokio::test]

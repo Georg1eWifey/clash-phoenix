@@ -39,7 +39,7 @@ use crate::{
     desktop,
     utils::{resolve, window_manager::WindowManager},
 };
-use clash_verge_draft::SharedDraft;
+use phoenix_draft::SharedDraft;
 use gpui::{
     AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, StatefulInteractiveElement as _, Styled as _, Window, div, img, prelude::FluentBuilder as _, px,

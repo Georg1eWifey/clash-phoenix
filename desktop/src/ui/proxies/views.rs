@@ -7,7 +7,6 @@ use super::model::{
 };
 use crate::ui::kit::{name as label_text, tr};
 use crate::ui::motion;
-use clash_verge_proxy_view::ProxyViewProviderState;
 use gpui::{
     AnyElement, App, Context, Div, Easing, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement as _,
     MouseButton, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Svg,
@@ -24,6 +23,7 @@ use gpui_component::{
     tooltip::Tooltip,
     v_flex,
 };
+use phoenix_proxy_view::ProxyViewProviderState;
 use std::{ops::Range, time::Duration};
 
 /// What every card of one rendered node list shares.

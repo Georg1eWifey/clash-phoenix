@@ -1,8 +1,8 @@
 //! Read source snapshots and prepare edits without changing the profile index or any files.
 use super::{IProfiles, PrfItem, mihomo_yaml};
 use anyhow::{Context as _, Result, ensure};
-use clash_verge_config_render::{SeqMap, add_local_nodes, copy_routing, new_nodes};
-use clash_verge_subscription::share_links;
+use phoenix_config_render::{SeqMap, add_local_nodes, copy_routing, new_nodes};
+use phoenix_subscription::share_links;
 use serde_yaml_ng::{Mapping, Value};
 use std::path::Path;
 use tristr::alias::String;

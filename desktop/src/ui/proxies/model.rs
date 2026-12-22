@@ -3,8 +3,8 @@ use crate::core::manager::RunningMode;
 use crate::enhance::proxy_chain::PREFIX as CHAIN_NODE_PREFIX;
 use crate::ui::kit::tr;
 use chrono::{DateTime, Local, Utc};
-use clash_verge_profile::ProxyChain;
-use clash_verge_proxy_view::{
+use phoenix_profile::ProxyChain;
+use phoenix_proxy_view::{
     ProxyCapabilities, ProxyGroupView, ProxyMemberRef, ProxyMemberUnresolvedReason, ProxyNodeSource, ProxyNodeView,
     ProxyViewV1, RecordId,
 };
@@ -981,7 +981,7 @@ pub(in crate::ui) fn tr_message(key: &str, fallback: &str, message: &str) -> Str
 mod filter_tests {
     use super::{DelayValue, GroupHeadState, SortKind, filter_and_sort, find_group, find_member, members};
     use crate::ui::proxies::delay::DelayStore;
-    use clash_verge_proxy_view::{DelayHistory, ProxyCapabilities, ProxySnapshot, ProxyViewInput, ProxyViewV1};
+    use phoenix_proxy_view::{DelayHistory, ProxyCapabilities, ProxySnapshot, ProxyViewInput, ProxyViewV1};
 
     fn proxy(all: Option<&[&str]>, history: &[u16]) -> ProxySnapshot {
         ProxySnapshot {

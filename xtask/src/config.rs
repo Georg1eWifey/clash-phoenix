@@ -407,7 +407,7 @@ mod tests {
 [package]
 name = "clash-phoenix"
 version = "2.6.1"
-description = "clash verge"
+description = "clash phoenix"
 license = "GPL-3.0-only"
 
 [package.metadata.bundle]
