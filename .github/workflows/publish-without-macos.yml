@@ -14,6 +14,8 @@ on:
 permissions:
   contents: read
 
+# Shared with Release Build, because both write to the same release. Cancel a run
+# that still waits for a macOS runner to start this one at once.
 concurrency:
   group: release-publication
   cancel-in-progress: false
@@ -51,8 +53,17 @@ jobs:
             exit 1
           fi
           sha="$(gh api "repos/$GH_REPO/commits/refs/tags/$RELEASE_TAG" --jq .sha)"
-          run="$(gh api "repos/$GH_REPO/actions/workflows/release.yml/runs?event=push&branch=$RELEASE_TAG&head_sha=$sha" \
-            --jq '.workflow_runs[0].id // empty')"
+          # A tag made by the approval flow names its run. Otherwise its push started one.
+          object="$(gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" --jq '.object | select(.type == "tag") | .sha')"
+          run=''
+          if [[ -n "$object" ]]; then
+            run="$(gh api "repos/$GH_REPO/git/tags/$object" \
+              --jq '.message | capture("^Release workflow run: (?<id>[0-9]+)") | .id')"
+          fi
+          if [[ -z "$run" ]]; then
+            run="$(gh api "repos/$GH_REPO/actions/workflows/release.yml/runs?event=push&branch=$RELEASE_TAG&head_sha=$sha" \
+              --jq '.workflow_runs[0].id // empty')"
+          fi
           if [[ -z "$run" ]]; then
             echo "::error::No Release Build run found for $RELEASE_TAG."
             exit 1

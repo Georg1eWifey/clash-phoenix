@@ -120,7 +120,8 @@ macOS and Linux, then publishes the release once every target has succeeded.
 Until then it stays a draft. Tags such as `v2.6.2-rc` publish a pre-release.
 
 GitHub sometimes has no macOS runner free. To release Windows and Linux first,
-run **Publish Without macOS** from the Actions tab with the tag. Then re-run the
+cancel the Release Build run if it still waits for one, then run **Publish
+Without macOS** from the Actions tab with the tag. Then re-run the
 failed jobs of the Release Build run within three days, while its packages are
 kept. That adds the macOS packages and completes the update feed.
 
