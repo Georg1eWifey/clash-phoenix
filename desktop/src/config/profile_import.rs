@@ -153,7 +153,16 @@ pub(super) fn prepare_new(
     if let Some(links) = links {
         let mut reserved = source.as_ref().map_or_default(RoutingSource::reserved_groups);
         let nodes = share_links::parse_all(links)?;
-        reserved.append.extend(Files { root, profiles }.merged_groups(None)?);
+        let merged = Files { root, profiles }.merged_groups(None)?;
+        let has_groups = destination
+            .get("proxy-groups")
+            .and_then(Value::as_sequence)
+            .is_some_and(|groups| !groups.is_empty());
+        // The global merge file replaces the groups, so the default rule has to name one of its own.
+        if !remote && source.is_none() && !has_groups && !merged.is_empty() {
+            destination.insert("proxy-groups".into(), merged.clone().into());
+        }
+        reserved.append.extend(merged);
         let nodes = new_nodes(&destination, &SeqMap::default(), &reserved, nodes)?;
         if remote {
             let proxies = SeqMap {
@@ -396,6 +405,20 @@ rules: ['MATCH,Choose']
             assert_eq!(sequence(&add()?.content)?.append[0]["name"], "A 2");
             fs::write(root.join(file), "")?;
         }
+
+        // The global merge file replaces the groups of a new profile, so its default rule must use one of them.
+        fs::write(
+            root.join("Merge.yaml"),
+            "proxy-groups: [{name: Choose, type: select, include-all: true}]",
+        )?;
+        let mut item = PrfItem {
+            itype: Some("local".into()),
+            file_data: Some("proxies: []\nproxy-groups: []\nrules: []".into()),
+            ..PrfItem::default()
+        };
+        let links = "socks5://127.0.0.1:1080#A";
+        let output = prepare_new(&root, &profiles, &mut item, &mut [], Some(links), None)?;
+        assert_eq!(mapping(&output)?["rules"][0], "MATCH,Choose");
         Ok(())
     }
 }
