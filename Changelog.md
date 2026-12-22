@@ -23,6 +23,8 @@
      GitHub, so they never reach users. -->
 ## v2.6.2
 
+- **Mihomo 内核升级至 v1.19.35**
+
 <details>
 <summary><strong> ✨ 新增功能 </strong></summary>
 
