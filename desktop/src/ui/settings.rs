@@ -129,6 +129,11 @@ impl Settings {
         self.open(Panel::Core(Core::Core), window, cx);
     }
 
+    pub(super) fn open_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.preferences.update(cx, Preferences::refresh);
+        self.open(Panel::Preference(Preference::Theme), window, cx);
+    }
+
     pub(super) fn open_update(&mut self, version: String, window: &mut Window, cx: &mut Context<Self>) {
         self.core.update(cx, |core, cx| core.offer_update(version, cx));
         self.open(Panel::Core(Core::Update), window, cx);
@@ -158,7 +163,8 @@ impl Settings {
                 (self.network.clone().into(), section.title(), width, height)
             }
             Panel::Preference(section) => {
-                self.preferences.update(cx, |view, cx| view.select_section(section, cx));
+                self.preferences
+                    .update(cx, |view, cx| view.select_section(section, window, cx));
                 let (width, height) = section.dimensions();
                 (self.preferences.clone().into(), section.title(), width, height)
             }

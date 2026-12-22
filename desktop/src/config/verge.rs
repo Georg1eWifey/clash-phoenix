@@ -7,7 +7,7 @@ use crate::{
 use anyhow::Result;
 use clash_verge_logging::{Type, logging};
 use log::LevelFilter;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tristr::alias::String;
 
@@ -24,11 +24,13 @@ pub struct IVerge {
     pub app_log_max_count: Option<usize>,
     pub language: Option<String>,
 
-    /// `light` or `dark` or `system`
+    /// `system`, a built-in scheme id (`light`, `dark`, `moon`, ...), or `custom:<id>`
     pub theme_mode: Option<String>,
     pub tray_event: Option<String>,
     pub env_type: Option<String>,
     pub start_page: Option<String>,
+    /// What a click on the sidebar logo does: `search` (default), `theme`, `home`, `settings` or `none`
+    pub logo_action: Option<String>,
     pub startup_script: Option<String>,
 
     pub traffic_graph: Option<bool>,
@@ -213,6 +215,46 @@ pub struct IVergeTestItem {
     pub url: Option<String>,
 }
 
+/// Saved colour scheme palette.
+///
+/// `colors` holds ten packed `0xRRGGBB` entries in order:
+/// `[base, surface, primary, secondary, text, muted_text, info, warning, error, success]`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColorScheme {
+    pub id: std::string::String,
+    pub name: std::string::String,
+    pub dark: bool,
+    pub colors: [u32; 10],
+}
+
+impl ColorScheme {
+    /// Starts the id of every saved scheme, so none can stand in for a built-in one.
+    pub const ID_PREFIX: &'static str = "custom:";
+}
+
+/// An unreadable settings file is replaced by the defaults, so skip a bad scheme instead of failing.
+fn readable_schemes<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<ColorScheme>, D::Error> {
+    use serde_yaml_ng::Value;
+    let Value::Sequence(entries) = Value::deserialize(deserializer)? else {
+        return Ok(Vec::new());
+    };
+    let total = entries.len();
+    let schemes: Vec<ColorScheme> = entries
+        .into_iter()
+        .filter_map(|entry| serde_yaml_ng::from_value(entry).ok())
+        .filter(|scheme: &ColorScheme| scheme.id.starts_with(ColorScheme::ID_PREFIX))
+        .collect();
+    if schemes.len() < total {
+        logging!(
+            warn,
+            Type::Config,
+            "ignored {} unreadable color schemes",
+            total - schemes.len()
+        );
+    }
+    Ok(schemes)
+}
+
 #[derive(Default, Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct IVergeTheme {
@@ -226,6 +268,8 @@ pub struct IVergeTheme {
     pub success_color: Option<String>,
     pub font_family: Option<String>,
     pub css_injection: Option<String>,
+    #[serde(deserialize_with = "readable_schemes", skip_serializing_if = "Vec::is_empty")]
+    pub custom_schemes: Vec<ColorScheme>,
 }
 
 /// Set when startup replaced a selected core that is no longer installed.
@@ -428,6 +472,7 @@ impl IVerge {
         patch_opt_field!(self, patch, tray_event);
         patch_opt_field!(self, patch, env_type);
         patch_opt_field!(self, patch, start_page);
+        patch_opt_field!(self, patch, logo_action);
         patch_opt_field!(self, patch, startup_script);
         patch_opt_field!(self, patch, traffic_graph);
         patch_opt_field!(self, patch, enable_memory_usage);
@@ -520,5 +565,61 @@ impl IVerge {
         } else {
             LevelFilter::Info
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ColorScheme, IVerge, IVergeTheme};
+
+    #[test]
+    fn custom_schemes_default_empty_and_skip_when_empty() -> anyhow::Result<()> {
+        let legacy: IVergeTheme = serde_yaml_ng::from_str("primary_color: '#112233'\n")?;
+        assert!(legacy.custom_schemes.is_empty());
+
+        let yaml = serde_yaml_ng::to_string(&legacy)?;
+        assert!(!yaml.contains("custom_schemes"));
+        Ok(())
+    }
+
+    #[test]
+    fn custom_schemes_round_trip_through_yaml() -> anyhow::Result<()> {
+        let scheme = ColorScheme {
+            id: "custom:aurora".to_owned(),
+            name: "Aurora".to_owned(),
+            dark: true,
+            colors: [
+                0x10141c, 0x171d28, 0x7aa2f7, 0xbb9af7, 0xd8dee9, 0x8b95ab, 0x7dcfff, 0xe0af68, 0xf7768e, 0x9ece6a,
+            ],
+        };
+        let theme = IVergeTheme {
+            custom_schemes: vec![scheme.clone()],
+            ..IVergeTheme::default()
+        };
+
+        let yaml = serde_yaml_ng::to_string(&theme)?;
+        assert!(yaml.contains("custom_schemes"));
+        let decoded: IVergeTheme = serde_yaml_ng::from_str(&yaml)?;
+        assert_eq!(decoded.custom_schemes, vec![scheme]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_bad_scheme_does_not_take_the_other_settings_with_it() -> anyhow::Result<()> {
+        let colors = "colors: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]";
+        let good = format!("{{id: 'custom:ok', name: Ok, dark: true, {colors}}}");
+        let short = "{id: 'custom:bad', name: Short, dark: true, colors: [1]}";
+        let shadow = format!("{{id: dark, name: Shadow, dark: true, {colors}}}");
+        for (schemes, kept) in [
+            (format!("[{short}, {shadow}, 7, {good}]"), 1),
+            ("null".to_owned(), 0),
+            ("oops".to_owned(), 0),
+        ] {
+            let yaml = format!("language: en\ntheme_setting: {{custom_schemes: {schemes}}}");
+            let verge: IVerge = serde_yaml_ng::from_str(&yaml)?;
+            assert_eq!(verge.language.as_deref(), Some("en"));
+            assert_eq!(verge.theme_setting.unwrap_or_default().custom_schemes.len(), kept);
+        }
+        Ok(())
     }
 }

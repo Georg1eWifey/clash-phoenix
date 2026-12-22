@@ -68,6 +68,7 @@ verge_registry! {
     tray_event => [TrayClick];
     env_type => NoEffect;
     start_page => NoEffect;
+    logo_action => NoEffect;
     startup_script => NoEffect;
     traffic_graph => NoEffect;
     enable_memory_usage => NoEffect;

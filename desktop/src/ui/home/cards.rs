@@ -157,7 +157,7 @@ fn chip(text: impl Into<gpui::SharedString>, color: Option<Hsla>, cx: &App) -> D
         .items_center()
         .text_size(px(13.));
     match color {
-        Some(color) => base.bg(color).text_color(crate::ui::style::on_color(color)),
+        Some(color) => base.bg(color).text_color(crate::ui::style::on_color(color, cx)),
         None => base.border_1().border_color(cx.theme().foreground.opacity(0.23)),
     }
     .child(text.into())
@@ -418,6 +418,7 @@ impl Home {
         let t = cx.theme();
         let (muted_fg, primary) = (t.muted_foreground, t.primary);
         let Some(item) = current else {
+            let hover = t.foreground.opacity(0.04);
             let empty = column()
                 .gap(px(4.))
                 .items_center()
@@ -425,7 +426,7 @@ impl Home {
                 .rounded(px(8.))
                 .cursor_pointer()
                 .id("profile-empty")
-                .hover(|d| d.bg(gpui::black().opacity(0.04)))
+                .hover(move |d| d.bg(hover))
                 .child(material("CloudUploadOutlined", 60., primary).mb(px(16.)))
                 .child(div().text_size(px(20.)).font_weight(FontWeight::MEDIUM).child(format!(
                     "{} {}",

@@ -173,14 +173,17 @@
           "showTrayMenu": "Abrir Menu",
           "disable": "Desativar"
         },
+        "logoOptions": {
+          "moveWindow": "Mover a janela"
+        },
         "fields": {
           "language": "Idioma",
-          "themeMode": "Modo do Tema",
+          "themeMode": "Esquema de Cores",
           "trayClickEvent": "Ação de Clique na Bandeja",
           "copyEnvType": "Tipo de Env ao Copiar",
           "startPage": "Página Inicial",
+          "logoAction": "Clique no logotipo",
           "startupScript": "Script de Inicialização",
-          "themeSetting": "Configurações do Tema",
           "layoutSetting": "Configurações de Layout",
           "misc": "Diversos",
           "hotkeySetting": "Configurações de Atalhos"
@@ -221,6 +224,8 @@
       "theme": {
         "title": "Configurações do Tema",
         "fields": {
+          "background": "Fundo",
+          "surface": "Superfície",
           "primaryColor": "Cor Primária",
           "secondaryColor": "Cor Secundária",
           "primaryText": "Texto Primário",
@@ -229,10 +234,29 @@
           "warningColor": "Cor de Aviso",
           "errorColor": "Cor de Erro",
           "successColor": "Cor de Sucesso",
-          "fontFamily": "Família da Fonte"
+          "fontFamily": "Família da Fonte",
+          "startFrom": "Começar a partir de",
+          "hue": "Matiz",
+          "saturation": "Saturação e brilho"
+        },
+        "groups": {
+          "custom": "Meus Temas",
+          "overrides": "Substituições de Cores"
+        },
+        "actions": {
+          "create": "Novo Tema",
+          "edit": "Editar Tema",
+          "back": "Voltar aos temas"
         },
         "messages": {
-          "colorHint": "Deixe um campo vazio para usar a cor padrão. Use #RGB, #RRGGBB ou #RRGGBBAA."
+          "colorHint": "Deixe um campo vazio para usar a cor padrão. Use #RGB, #RRGGBB ou #RRGGBBAA.",
+          "search": "Pesquisar temas",
+          "noMatch": "Nenhum tema corresponde à pesquisa",
+          "systemHint": "Segue o modo claro ou escuro do sistema",
+          "overrideHint": "Aplica-se a Sistema, Rosé Pine, Rosé Pine Dawn e Rosé Pine Moon. Os outros temas mantêm as próprias cores.",
+          "invalidHex": "Use #RGB ou #RRGGBB",
+          "lowContrast": "O texto pode ficar difícil de ler sobre estes fundos",
+          "confirmDelete": "Excluir \"{{name}}\"? Esta ação não pode ser desfeita."
         }
       },
       "layout": {

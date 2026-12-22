@@ -99,9 +99,9 @@
       }
     },
     "appearance": {
-      "light": "Light",
-      "dark": "Dark",
-      "system": "System"
+      "light": "فاتح",
+      "dark": "داكن",
+      "system": "النظام"
     },
     "clash": {
       "title": "إعدادات Clash",
@@ -173,14 +173,17 @@
           "showTrayMenu": "Show Tray Menu",
           "disable": "تعطيل"
         },
+        "logoOptions": {
+          "moveWindow": "تحريك النافذة"
+        },
         "fields": {
           "language": "اللغة",
-          "themeMode": "وضع السمة",
+          "themeMode": "نظام الألوان",
           "trayClickEvent": "حدث النقر على الأيقونة في شريط المهام",
           "copyEnvType": "نسخ نوع البيئة",
           "startPage": "صفحة البدء",
+          "logoAction": "نقر الشعار",
           "startupScript": "سكريبت بدء التشغيل",
-          "themeSetting": "إعدادات السمة",
           "layoutSetting": "إعدادات التخطيط",
           "misc": "متفرقات",
           "hotkeySetting": "إعدادات الاختصارات"
@@ -221,6 +224,8 @@
       "theme": {
         "title": "إعدادات السمة",
         "fields": {
+          "background": "الخلفية",
+          "surface": "السطح",
           "primaryColor": "اللون الأساسي",
           "secondaryColor": "اللون الثانوي",
           "primaryText": "النص الأساسي",
@@ -229,10 +234,29 @@
           "warningColor": "لون التحذير",
           "errorColor": "لون الخطأ",
           "successColor": "لون النجاح",
-          "fontFamily": "عائلة الخط"
+          "fontFamily": "عائلة الخط",
+          "startFrom": "البدء من",
+          "hue": "تدرج اللون",
+          "saturation": "التشبع والسطوع"
+        },
+        "groups": {
+          "custom": "سماتي",
+          "overrides": "تخصيص الألوان"
+        },
+        "actions": {
+          "create": "سمة جديدة",
+          "edit": "تعديل السمة",
+          "back": "العودة إلى السمات"
         },
         "messages": {
-          "colorHint": "اترك الحقل فارغًا لاستخدام اللون الافتراضي. استخدم #RGB أو #RRGGBB أو #RRGGBBAA."
+          "colorHint": "اترك الحقل فارغًا لاستخدام اللون الافتراضي. استخدم #RGB أو #RRGGBB أو #RRGGBBAA.",
+          "search": "البحث في السمات",
+          "noMatch": "لا توجد سمات مطابقة لبحثك",
+          "systemHint": "يتبع الوضع الفاتح أو الداكن للنظام",
+          "overrideHint": "ينطبق على النظام وRosé Pine وRosé Pine Dawn وRosé Pine Moon. تحتفظ السمات الأخرى بألوانها الخاصة.",
+          "invalidHex": "استخدم #RGB أو #RRGGBB",
+          "lowContrast": "قد تصعب قراءة النص على هذه الخلفيات",
+          "confirmDelete": "حذف \"{{name}}\"؟ لا يمكن التراجع عن هذا الإجراء."
         }
       },
       "layout": {

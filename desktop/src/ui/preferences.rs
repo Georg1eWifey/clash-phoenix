@@ -3,9 +3,11 @@ mod fields;
 mod general;
 pub(super) mod interaction;
 mod model;
+mod theme;
 mod widgets;
 
 use std::{
+    cell::Cell,
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     rc::Rc,
@@ -32,11 +34,12 @@ use crate::{
 use self::{
     fields::{Choice, InputKey, Toggle},
     model::{
-        DEFAULT_WEB_UI_LIST, HotkeyValidationError, PreferencesSnapshot, SelectOption, THEME_COLOR_DEFS, TestItemModel,
-        ThemePaletteDraft, TrayIconKind, TrayIconPaths, WebUiUrlError, build_icon_info, default_menu_order,
-        default_test_items, expand_web_ui_url, extract_icon_timestamp, format_template, is_valid_http_url,
-        keystroke_to_hotkey, serialize_hotkeys_list, validate_hotkeys_map,
+        DEFAULT_WEB_UI_LIST, HotkeyValidationError, PreferencesSnapshot, SelectOption, TestItemModel, TrayIconKind,
+        TrayIconPaths, WebUiUrlError, build_icon_info, default_menu_order, default_test_items, expand_web_ui_url,
+        extract_icon_timestamp, format_template, is_valid_http_url, keystroke_to_hotkey, serialize_hotkeys_list,
+        validate_hotkeys_map,
     },
+    theme::SchemeEditor,
 };
 
 type SelectEntity = Entity<SelectState<Vec<SelectOption>>>;
@@ -72,7 +75,7 @@ impl Section {
 
     pub(super) const fn dimensions(self) -> (f32, f32) {
         match self {
-            Self::Theme => (560., 490.),
+            Self::Theme => (640., 560.),
             Self::Layout | Self::Misc => (620., 610.),
             Self::Hotkey => (580., 525.),
             Self::WebUi => (680., 420.),
@@ -86,9 +89,10 @@ pub(super) struct Controls {
     pub silent_start: gpui::Stateful<gpui::Div>,
     pub language: gpui::AnyElement,
     pub start_page: gpui::AnyElement,
+    pub logo: gpui::AnyElement,
     pub env: gpui::AnyElement,
     pub copy: gpui_component::button::Button,
-    pub theme: gpui::Div,
+    pub theme: String,
     pub tray: Option<gpui::AnyElement>,
     pub script: gpui::Div,
 }
@@ -109,6 +113,8 @@ pub(crate) struct Preferences {
     saved: PreferencesSnapshot,
     draft: PreferencesSnapshot,
     patch_gen: u64,
+    /// Counts finished patches: a reload that started before one of them read an older config.
+    settled: u64,
     inflight: HashMap<&'static str, (u64, CopyField)>,
 
     selects: Vec<(Choice, SelectEntity)>,
@@ -127,6 +133,15 @@ pub(crate) struct Preferences {
     icon_busy: Option<TrayIconKind>,
 
     theme_error: Option<String>,
+    overrides_open: bool,
+    scheme_editor: Option<SchemeEditor>,
+    scheme_base: SelectEntity,
+    /// The card arrow keys move from, which is not always the scheme in use.
+    scheme_cursor: String,
+    scheme_reveal: Rc<Cell<bool>>,
+    scheme_focus: FocusHandle,
+    /// Focused with the next frame, for results that arrive without a window.
+    focus_next: Option<InputKey>,
 
     web_ui_editing: Option<usize>,
     web_ui_error: Option<String>,
@@ -168,7 +183,7 @@ impl Preferences {
         let mut inputs = HashMap::new();
         for key in InputKey::all() {
             let initial = key.synced_value(&draft).unwrap_or_default();
-            let placeholder = key.placeholder(super::style::Palette::current(cx));
+            let placeholder = key.placeholder(&draft.theme_mode, cx.theme().is_dark());
             let state = cx.new(|cx| {
                 InputState::new(window, cx)
                     .default_value(initial)
@@ -184,6 +199,17 @@ impl Preferences {
             inputs.insert(key, state);
         }
 
+        let scheme_base = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
+        subscriptions.push(cx.subscribe_in(
+            &scheme_base,
+            window,
+            |this, _, event: &SelectEvent<Vec<SelectOption>>, window, cx| {
+                if let SelectEvent::Confirm(Some(id)) = event {
+                    this.start_from(id, window, cx);
+                }
+            },
+        ));
+
         Self {
             section: Section::Theme,
             scroll: ScrollHandle::new(),
@@ -195,6 +221,7 @@ impl Preferences {
             saved: draft.clone(),
             draft,
             patch_gen: 0,
+            settled: 0,
             inflight: HashMap::new(),
             selects,
             inputs,
@@ -207,6 +234,13 @@ impl Preferences {
             icon_paths: TrayIconPaths::default(),
             icon_busy: None,
             theme_error: None,
+            overrides_open: false,
+            scheme_editor: None,
+            scheme_base,
+            scheme_cursor: String::new(),
+            scheme_reveal: Rc::default(),
+            scheme_focus: cx.focus_handle().tab_stop(true),
+            focus_next: None,
             web_ui_editing: None,
             web_ui_error: None,
             test_editing: None,
@@ -221,6 +255,7 @@ impl Preferences {
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         self.load_gen = self.load_gen.wrapping_add(1);
         let generation = self.load_gen;
+        let settled = self.settled;
         kit::run(
             cx,
             async move {
@@ -229,8 +264,12 @@ impl Preferences {
                 let icons = tokio::task::spawn_blocking(load_icon_paths).await.unwrap_or_default();
                 Ok(Loaded { snapshot, icons })
             },
-            move |this, result, _cx| {
+            move |this, result, cx| {
                 if generation != this.load_gen {
+                    return;
+                }
+                if settled != this.settled {
+                    this.refresh(cx);
                     return;
                 }
                 match result {
@@ -241,16 +280,23 @@ impl Preferences {
         );
     }
 
-    pub(super) fn select_section(&mut self, section: Section, cx: &mut Context<Self>) {
+    pub(super) fn select_section(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         self.section = section;
         self.stop_recording();
         self.scroll.set_offset(gpui::point(px(0.), px(0.)));
         interaction::forget_located(cx);
+        self.focus_next = None;
+        if section == Section::Theme {
+            self.open_theme(window, cx);
+        }
         cx.notify();
     }
 
     /// Scroll the editor just opened to the row a settings search found.
-    pub(super) fn locate(&self, title: String, fallback: Option<String>, cx: &mut Context<Self>) {
+    pub(super) fn locate(&mut self, title: String, fallback: Option<String>, cx: &mut Context<Self>) {
+        if self.section == Section::Theme {
+            self.locate_theme(&title);
+        }
         interaction::locate(title, fallback, &self.scroll, cx);
         cx.notify();
     }
@@ -277,6 +323,18 @@ impl Preferences {
         payload: IVerge,
         cx: &mut Context<Self>,
     ) {
+        self.commit_then(key, copy, payload, |_, _, _| {}, cx);
+    }
+
+    /// `commit`, then hand the failure message, if any, to `done`.
+    fn commit_then(
+        &mut self,
+        key: &'static str,
+        copy: impl Fn(&mut PreferencesSnapshot, &PreferencesSnapshot) + 'static,
+        payload: IVerge,
+        done: impl FnOnce(&mut Self, Option<String>, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
         self.patch_gen = self.patch_gen.wrapping_add(1);
         let generation = self.patch_gen;
         let copy: CopyField = Rc::new(copy);
@@ -287,19 +345,26 @@ impl Preferences {
                 cmd::patch_verge_config(payload).await?;
                 Ok(())
             },
-            move |this, result, _cx| {
+            move |this, result, cx| {
+                this.settled = this.settled.wrapping_add(1);
                 if this.inflight.get(key).map(|(g, _)| *g) != Some(generation) {
                     return;
                 }
                 this.inflight.remove(key);
-                match result {
-                    Ok(()) => copy(&mut this.saved, &this.draft),
+                let error = match result {
+                    Ok(()) => {
+                        copy(&mut this.saved, &this.draft);
+                        None
+                    }
                     Err(err) => {
                         copy(&mut this.draft, &this.saved);
                         this.needs_sync = true;
-                        kit::error(err);
+                        let message = err.to_string();
+                        kit::error(&message);
+                        Some(message)
                     }
-                }
+                };
+                done(this, error, cx);
             },
         );
         cx.notify();
@@ -375,6 +440,8 @@ impl Preferences {
                 match key {
                     InputKey::WebUi => self.web_ui_error = None,
                     InputKey::TestName | InputKey::TestUrl | InputKey::TestIcon => self.test_error = None,
+                    InputKey::SchemeName | InputKey::SchemeHex => self.on_scheme_input(key, &raw),
+                    InputKey::SchemeFilter => self.scroll.set_offset(gpui::point(px(0.), px(0.))),
                     _ => {}
                 }
                 cx.notify();
@@ -382,7 +449,9 @@ impl Preferences {
             InputEvent::PressEnter { .. } => match key {
                 InputKey::WebUi => self.submit_web_ui(window, cx),
                 InputKey::TestName | InputKey::TestUrl | InputKey::TestIcon => self.submit_test(window, cx),
-                key if key.is_theme() => self.save_theme(window, cx),
+                InputKey::SchemeName | InputKey::SchemeHex => self.save_scheme(cx),
+                InputKey::SchemeFilter => self.pick_scheme(cx),
+                key if key.is_theme() => self.save_theme(cx),
                 key => self.commit_input(key, window, cx),
             },
             InputEvent::Blur => {
@@ -443,7 +512,13 @@ impl Preferences {
             });
         }
         let keys: Vec<InputKey> = self.inputs.keys().copied().collect();
+        let dark = cx.theme().is_dark();
         for key in keys {
+            if key.is_theme() || key == InputKey::SchemeFilter {
+                let placeholder = key.placeholder(&self.draft.theme_mode, dark);
+                self.input(key)
+                    .update(cx, |input, cx| input.set_placeholder(placeholder, window, cx));
+            }
             if self.dirty_inputs.contains(&key) {
                 continue;
             }
@@ -517,77 +592,6 @@ impl Preferences {
             |dst, src| dst.startup_script = src.startup_script.clone(),
             IVerge {
                 startup_script: Some(path.into()),
-                ..IVerge::default()
-            },
-            cx,
-        );
-    }
-
-    // MARK: Theme
-
-    fn read_theme_inputs(&self, cx: &gpui::App) -> ThemePaletteDraft {
-        let mut palette = ThemePaletteDraft {
-            font_family: self.input_value(InputKey::FontFamily, cx),
-            ..ThemePaletteDraft::default()
-        };
-        for (index, def) in THEME_COLOR_DEFS.iter().enumerate() {
-            palette.set_color(def.field, self.input_value(InputKey::ThemeColor(index as u8), cx));
-        }
-        palette
-    }
-
-    fn theme_dirty(&self) -> bool {
-        self.dirty_inputs.iter().any(|key| key.is_theme())
-    }
-
-    fn save_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let palette = self.read_theme_inputs(cx);
-        match palette.validate_and_build(self.draft.preserved_css_injection.as_deref()) {
-            Ok((normalized, payload)) => {
-                self.theme_error = None;
-                self.dirty_inputs.retain(|key| !key.is_theme());
-                self.draft.theme_palette = normalized;
-                self.commit_theme(payload, cx);
-                self.needs_sync = true;
-                self.sync_widgets(window, cx);
-            }
-            Err(def) => {
-                self.theme_error = Some(format!(
-                    "{}: {}",
-                    kit::tr(def.label_key, def.fallback),
-                    kit::tr("shared.validation.invalidColor", "use #RGB, #RRGGBB or #RRGGBBAA"),
-                ));
-                cx.notify();
-            }
-        }
-    }
-
-    fn reset_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let empty = ThemePaletteDraft::default();
-        let Ok((normalized, payload)) = empty.validate_and_build(self.draft.preserved_css_injection.as_deref()) else {
-            return;
-        };
-        self.theme_error = None;
-        self.dirty_inputs.retain(|key| !key.is_theme());
-        self.draft.theme_palette = normalized;
-        self.commit_theme(payload, cx);
-        self.needs_sync = true;
-        self.sync_widgets(window, cx);
-    }
-
-    fn revert_theme_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.theme_error = None;
-        self.dirty_inputs.retain(|key| !key.is_theme());
-        self.needs_sync = true;
-        self.sync_widgets(window, cx);
-    }
-
-    fn commit_theme(&mut self, payload: crate::config::IVergeTheme, cx: &mut Context<Self>) {
-        self.commit(
-            "theme_setting",
-            |dst, src| dst.theme_palette = src.theme_palette.clone(),
-            IVerge {
-                theme_setting: Some(payload),
                 ..IVerge::default()
             },
             cx,
@@ -1157,9 +1161,19 @@ impl Render for Preferences {
         if self.needs_sync {
             cx.defer_in(window, |this, window, cx| this.sync_widgets(window, cx));
         }
+        if let Some(key) = self.focus_next.take() {
+            cx.defer_in(window, move |this, window, cx| this.focus_input(key, window, cx));
+        }
         interaction::begin_rows(cx);
+        let mut header = None;
+        let mut footer = None;
         let body = match self.section {
-            Section::Theme => self.theme_section(cx),
+            Section::Theme => {
+                let layout = self.theme_section(window, cx);
+                header = Some(layout.header);
+                footer = layout.footer;
+                layout.body
+            }
             Section::Layout => self.render_layout(cx),
             Section::Misc => self.render_misc(cx),
             Section::Lite => self.lightweight_section(cx),
@@ -1169,9 +1183,13 @@ impl Render for Preferences {
         interaction::claim_enter(div().id("preferences-root"))
             .track_focus(&self.hotkey_focus)
             .size_full()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
             .overflow_hidden()
             .text_size(px(14.))
             .text_color(cx.theme().foreground)
+            .children(header.map(|header| header.flex_shrink_0().pl(px(4.)).pr(px(14.)).pt(px(2.))))
             .child({
                 let area = div()
                     .id(("preference-dialog", self.section as usize))
@@ -1192,8 +1210,9 @@ impl Render for Preferences {
                             })
                             .child(body),
                     );
-                kit::scroll_frame(area, &self.scroll).size_full()
+                kit::scroll_frame(area, &self.scroll).w_full().flex_1().min_h_0()
             })
+            .children(footer.map(|footer| footer.flex_shrink_0().pl(px(4.)).pr(px(14.)).pb(px(2.))))
     }
 }
 

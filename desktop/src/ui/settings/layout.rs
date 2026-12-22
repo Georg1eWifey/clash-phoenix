@@ -225,6 +225,45 @@ impl Settings {
                 cx,
             ));
 
+        let theme = cx.theme();
+        let swatches = [theme.background, theme.primary, theme.secondary, theme.info].map(|color| {
+            div()
+                .size(px(14.))
+                .flex_shrink_0()
+                .rounded_full()
+                .border_1()
+                .border_color(theme.foreground.opacity(0.23))
+                .bg(color)
+        });
+        let accent = theme.primary;
+        let scheme = kit::row()
+            .id("open-themes")
+            .role(gpui::Role::Button)
+            .aria_label(format!(
+                "{}: {}",
+                tr("settings.components.verge.basic.fields.themeMode", "Color Scheme"),
+                controls.theme
+            ))
+            .focusable()
+            .tab_stop(true)
+            .max_w(px(260.))
+            .min_w(px(140.))
+            .h(px(38.))
+            .gap(px(8.))
+            .pl(px(12.))
+            .pr(px(6.))
+            .border_1()
+            .rounded(px(4.))
+            .border_color(theme.foreground.opacity(0.23))
+            .text_size(px(16.))
+            .cursor_pointer()
+            .hover(move |s| s.border_color(accent.opacity(0.6)))
+            .focus_visible(move |s| s.border_2().border_color(accent))
+            .child(div().flex().flex_shrink_0().gap(px(3.)).children(swatches))
+            .child(div().flex_1().min_w_0().truncate().child(controls.theme))
+            .child(kit::material("ArrowDropDown", 22., theme.muted_foreground))
+            .on_click(cx.listener(|this, _, window, cx| this.open(Panel::Preference(Preference::Theme), window, cx)));
+
         let basic = card("settings.components.verge.basic.title", "Phoenix Basics", cx)
             .child(
                 self.item("settings.components.verge.basic.fields.language", "Language", 48., cx)
@@ -234,12 +273,12 @@ impl Settings {
             .child(
                 self.item(
                     "settings.components.verge.basic.fields.themeMode",
-                    "Theme Mode",
+                    "Color Scheme",
                     49.,
                     cx,
                 )
                 .child(space())
-                .child(controls.theme),
+                .child(scheme),
             )
             .when_some(controls.tray, |card, tray| {
                 card.child(
@@ -276,6 +315,16 @@ impl Settings {
             )
             .child(
                 self.item(
+                    "settings.components.verge.basic.fields.logoAction",
+                    "Logo Click",
+                    48.,
+                    cx,
+                )
+                .child(space())
+                .child(controls.logo),
+            )
+            .child(
+                self.item(
                     "settings.components.verge.basic.fields.startupScript",
                     "Startup Script",
                     46.,
@@ -284,13 +333,6 @@ impl Settings {
                 .child(space())
                 .child(controls.script),
             )
-            .child(self.link(
-                "settings.components.verge.basic.fields.themeSetting",
-                "Theme Setting",
-                Panel::Preference(Preference::Theme),
-                None,
-                cx,
-            ))
             .child(self.link(
                 "settings.components.verge.basic.fields.layoutSetting",
                 "Layout Setting",

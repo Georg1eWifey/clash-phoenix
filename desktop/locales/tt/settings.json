@@ -99,9 +99,9 @@
       }
     },
     "appearance": {
-      "light": "Light",
-      "dark": "Dark",
-      "system": "System"
+      "light": "Якты",
+      "dark": "Караңгы",
+      "system": "Система"
     },
     "clash": {
       "title": "Clash көйләүләре",
@@ -173,14 +173,17 @@
           "showTrayMenu": "Show Tray Menu",
           "disable": "Сүндерү"
         },
+        "logoOptions": {
+          "moveWindow": "Тәрәзәне күчерү"
+        },
         "fields": {
           "language": "Тел",
-          "themeMode": "Теманың режимы",
+          "themeMode": "Төсләр схемасы",
           "trayClickEvent": "Трейдагы басу вакыйгасы",
           "copyEnvType": "Env төрен күчереп алу",
           "startPage": "Баш бит",
+          "logoAction": "Логотипка басу",
           "startupScript": "Башлану скрипты",
-          "themeSetting": "Тема көйләүләре",
           "layoutSetting": "Расположение көйләүләре",
           "misc": "Өстәмә көйләүләр",
           "hotkeySetting": "Клавиатура төймәләре (hotkey) көйләүләре"
@@ -221,18 +224,39 @@
       "theme": {
         "title": "Тема көйләүләре",
         "fields": {
+          "background": "Фон",
+          "surface": "Өслек",
           "primaryColor": "Төп төс",
           "secondaryColor": "Икенче төс",
-          "primaryText": "Primary Text",
-          "secondaryText": "Secondary Text",
+          "primaryText": "Төп текст",
+          "secondaryText": "Икенче текст",
           "infoColor": "Мәгълүмат төсе",
           "warningColor": "Кисәтү төсе",
           "errorColor": "Хата төсе",
           "successColor": "Уңыш төсе",
-          "fontFamily": "Шрифтлар гаиләсе"
+          "fontFamily": "Шрифтлар гаиләсе",
+          "startFrom": "Нигез",
+          "hue": "Төсмер",
+          "saturation": "Туендырылганлык һәм яктылык"
+        },
+        "groups": {
+          "custom": "Минем темалар",
+          "overrides": "Төсләрне алыштыру"
+        },
+        "actions": {
+          "create": "Яңа тема",
+          "edit": "Теманы үзгәртү",
+          "back": "Темаларга кире кайту"
         },
         "messages": {
-          "colorHint": "Гадәти төсне куллану өчен кырны буш калдырыгыз. #RGB, #RRGGBB яки #RRGGBBAA кулланыгыз."
+          "colorHint": "Гадәти төсне куллану өчен кырны буш калдырыгыз. #RGB, #RRGGBB яки #RRGGBBAA кулланыгыз.",
+          "search": "Темаларны эзләү",
+          "noMatch": "Туры килгән тема табылмады",
+          "systemHint": "Системаның якты яки караңгы режимына иярә",
+          "overrideHint": "Система, Rosé Pine, Rosé Pine Dawn һәм Rosé Pine Moon өчен кулланыла. Башка темалар үз төсләрен саклый.",
+          "invalidHex": "#RGB яки #RRGGBB кулланыгыз",
+          "lowContrast": "Бу фоннарда текстны уку авыр булырга мөмкин",
+          "confirmDelete": "«{{name}}» бетерелсенме? Бу гамәлне кире кайтарып булмый."
         }
       },
       "layout": {
