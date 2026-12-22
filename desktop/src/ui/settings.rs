@@ -130,6 +130,11 @@ impl Settings {
         self.open(Panel::Core(Core::Core), window, cx);
     }
 
+    pub(super) fn open_update(&mut self, version: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.core.update(cx, |core, cx| core.offer_update(version, cx));
+        self.open(Panel::Core(Core::Update), window, cx);
+    }
+
     pub(super) fn open_system(&mut self, tun: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.open(
             Panel::Network(if tun { Network::Tun } else { Network::Sysproxy }),

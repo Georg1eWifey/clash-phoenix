@@ -717,6 +717,16 @@ impl CoreSettings {
         cx.notify();
     }
 
+    /// Shows a version the background check already found and downloaded.
+    pub(super) fn offer_update(&mut self, version: String, cx: &mut Context<Self>) {
+        if self.app_update.is_downloading() {
+            return;
+        }
+        self.update_gen = self.update_gen.wrapping_add(1);
+        self.app_update = AppUpdateStatus::Available { version };
+        cx.notify();
+    }
+
     fn install_update(&mut self, cx: &mut Context<Self>) {
         let AppUpdateStatus::Available { version } = self.app_update.clone() else {
             return;

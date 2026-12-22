@@ -99,7 +99,7 @@ cargo xtask package --installer
 ```
 
 Omit `--installer` for an archive or macOS app bundle only. Outputs go to
-`target/release/dist`. Test builds are rejected by the packager. Private
+`target/release/dist`. Test builds are rejected by the packager. Local
 builds use manual updates. A distribution with a reachable signed feed
 can set `CVR_UPDATE_ENDPOINT` and `CVR_UPDATE_PUBKEY` at compile time.
 Keep private signing material outside the checkout.
@@ -115,6 +115,12 @@ Pushing a version tag builds and publishes every installer:
 The [Release Build](.github/workflows/release.yml) workflow packages Windows,
 macOS and Linux, then publishes the release once every target has succeeded.
 Until then it stays a draft. Tags such as `v2.6.2-rc` publish a pre-release.
+
+Stable releases also sign each package and update the feed that installed apps
+poll. This uses the `UPDATER_PRIVATE_KEY` secret and the `CVR_UPDATE_PUBKEY` and
+`CVR_UPDATE_ENDPOINT` variables. Keep a backup of the private key: installed apps
+only accept updates signed with it. They cannot reach the feed while the
+repository is private.
 
 To build without publishing, run **Development Test** from the Actions tab and
 choose platforms. Its packages are workflow artifacts that expire after three

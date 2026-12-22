@@ -33,10 +33,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CVR_UPDATE_PUBKEY: ${{ vars.CVR_UPDATE_PUBKEY }}
           RELEASE_TAG: ${{ inputs.tag }}
-          PRIVATE: ${{ github.event.repository.private }}
-        run: |
-          if [[ "$PRIVATE" == true ]]; then
-            echo '::error::Installed applications cannot download updates from a private repository.'
-            exit 1
-          fi
-          node scripts/release/native-feed.mjs promote ${RELEASE_TAG:+"$RELEASE_TAG"}
+        run: node scripts/release/native-feed.mjs promote ${RELEASE_TAG:+"$RELEASE_TAG"}

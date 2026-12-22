@@ -52,7 +52,6 @@ jobs:
           CVR_UPDATE_PUBKEY: ${{ vars.CVR_UPDATE_PUBKEY }}
           CVR_UPDATE_ENDPOINT: ${{ vars.CVR_UPDATE_ENDPOINT }}
           UPDATER_PRIVATE_KEY: ${{ secrets.UPDATER_PRIVATE_KEY }}
-          PRIVATE: ${{ github.event.repository.private }}
         run: |
           if [[ -n "$CVR_UPDATE_PUBKEY$CVR_UPDATE_ENDPOINT" ]]; then
             feed="github.com/$GITHUB_REPOSITORY/releases/download/updater/native-latest.json"
@@ -61,9 +60,6 @@ jobs:
               exit 1
             elif [[ "$CVR_UPDATE_ENDPOINT" != "https://$feed" && "$CVR_UPDATE_ENDPOINT" != https://*/"$feed" ]]; then
               echo "::error::CVR_UPDATE_ENDPOINT must serve https://$feed, directly or through a mirror."
-              exit 1
-            elif [[ "$PRIVATE" == true ]]; then
-              echo '::error::Installed applications cannot download updates from a private repository. Unset the CVR_UPDATE_* variables or make the repository public.'
               exit 1
             elif [[ -z "$UPDATER_PRIVATE_KEY" ]]; then
               echo '::error::CVR_UPDATE_PUBKEY is set without the UPDATER_PRIVATE_KEY secret.'

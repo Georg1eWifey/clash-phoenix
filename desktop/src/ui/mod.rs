@@ -27,6 +27,7 @@ use crate::{
     cmd,
     config::{Config, IProfiles, IVerge},
     core::{
+        SilentUpdater,
         manager::RunningMode,
         notification::FrontendEvent,
         notify::NoticeStatus,
@@ -165,6 +166,10 @@ impl Page {
         }
         pages
     }
+}
+
+pub(crate) fn new_version_label(version: &str) -> String {
+    tr("settings.modals.update.title", "New Version v{{version}}").replace("{{version}}", version)
 }
 
 #[derive(PartialEq, Eq)]
@@ -375,6 +380,13 @@ impl Workspace {
         }
     }
 
+    fn open_update(&mut self, version: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigate(Page::Settings, window, cx);
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |page, cx| page.open_update(version, window, cx));
+        }
+    }
+
     /// Home edits the website test list in place, like the system proxy editor.
     pub(crate) fn open_test_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = self
@@ -537,6 +549,7 @@ impl Workspace {
                     self.refresh(cx);
                 }
             }
+            FrontendEvent::UpdateReadyChanged => cx.notify(),
             FrontendEvent::RefreshProxyConfig if self.page != Page::Home && self.page != Page::Proxies => {}
             _ => self.refresh(cx),
         }
@@ -745,6 +758,39 @@ impl Workspace {
         })
     }
 
+    fn update_item(version: String, compact: bool, cx: &Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let label = format!("{} v{version}", tr("settings.modals.update.actions.update", "Update"));
+        let hint = new_version_label(&version);
+        row()
+            .id("update-ready")
+            .mx(px(12.))
+            .mb(px(9.))
+            .px(px(9.))
+            .h(px(37.))
+            .gap(px(7.))
+            .rounded(px(9.))
+            .bg(theme.primary.opacity(0.14))
+            .hover(|s| s.bg(theme.primary.opacity(0.22)))
+            .cursor_pointer()
+            .flex_shrink_0()
+            .when(compact, |d| d.justify_center())
+            .child(kit::material("DownloadRounded", 17., theme.primary))
+            .when(!compact, |d| {
+                d.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(13.))
+                        .text_color(theme.primary)
+                        .truncate()
+                        .child(label),
+                )
+            })
+            .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(hint.clone()).build(window, cx))
+            .on_click(cx.listener(move |view, _, window, cx| view.open_update(version.clone(), window, cx)))
+    }
+
     fn sidebar(&self, compact: bool, available_height: f32, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let color = theme.foreground;
@@ -754,6 +800,7 @@ impl Workspace {
         let owned = cx.weak_entity();
         let heading = tr("layout.components.navigation.findPlaceholder", "Find a page or setting");
         let hint = format!("{heading} · {} K", finder::MODIFIER);
+        let update = SilentUpdater::global().ready_version();
         let show_finder = !compact && available_height >= 645.;
         let brand = row()
             .id("brand")
@@ -789,9 +836,14 @@ impl Workspace {
                 0.
             }
         };
-        let item_height =
-            ((available_height - 92. - (if show_finder { 46. } else { 0. }) - meter_height - spacing * 7.) / 8.)
-                .clamp(36., if compact { 52. } else { 48. });
+        let item_height = ((available_height
+            - 92.
+            - (if show_finder { 46. } else { 0. })
+            - (if update.is_some() { 46. } else { 0. })
+            - meter_height
+            - spacing * 7.)
+            / 8.)
+            .clamp(36., if compact { 52. } else { 48. });
         let nav = column()
             .id("navigation")
             .flex_1()
@@ -870,6 +922,9 @@ impl Workspace {
                 )
             })
             .child(nav)
+            .when_some(update, |side, version| {
+                side.child(Self::update_item(version, compact, cx))
+            })
             .when(show_finder, |side| {
                 side.child(
                     row()

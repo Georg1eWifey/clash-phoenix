@@ -4,10 +4,15 @@ mod verify;
 
 use crate::{
     config::Config,
+    core::{
+        notification::{FrontendEvent, NotificationSystem},
+        notify::desktop::needs_system_notification,
+    },
     singleton,
     utils::{
         dirs,
         network::{NetworkManager, ProxyType},
+        window_manager::WindowManager,
     },
 };
 use anyhow::{Context as _, Result};
@@ -40,6 +45,8 @@ pub struct SilentUpdater {
     manual_cancel: Mutex<Option<CancellationToken>>,
     background_cancel: Mutex<Option<CancellationToken>>,
     download_lock: tokio::sync::Mutex<()>,
+    /// Downloaded and verified, waiting for the user to install it.
+    ready: Mutex<Option<String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -58,6 +65,7 @@ impl SilentUpdater {
             manual_cancel: Mutex::new(None),
             background_cancel: Mutex::new(None),
             download_lock: tokio::sync::Mutex::const_new(()),
+            ready: Mutex::new(None),
         }
     }
 }
@@ -141,7 +149,38 @@ impl SilentUpdater {
         Ok(serde_json::from_str(&content)?)
     }
 
+    pub(crate) fn ready_version(&self) -> Option<String> {
+        #[cfg(feature = "ui-test")]
+        if let Ok(version) = std::env::var("CVR_UI_TEST_UPDATE") {
+            return Some(version);
+        }
+        self.ready.lock().clone()
+    }
+
+    /// Daily checks report the same version again, so only a change is announced.
+    fn set_ready(&self, version: Option<&str>) {
+        {
+            let mut ready = self.ready.lock();
+            if ready.as_deref() == version {
+                return;
+            }
+            *ready = version.map(str::to_owned);
+        }
+        NotificationSystem::send_event(FrontendEvent::UpdateReadyChanged);
+        if let Some(version) = version
+            && needs_system_notification(WindowManager::get_main_window_state())
+            && let Err(error) = crate::desktop::system_notification(
+                "update",
+                "Clash Phoenix".to_owned(),
+                crate::ui::new_version_label(version),
+            )
+        {
+            logging!(warn, Type::System, "Could not announce update v{version}: {error:#}");
+        }
+    }
+
     async fn delete_cache() {
+        Self::global().set_ready(None);
         if let Ok(cache_dir) = Self::cache_dir() {
             Self::delete_cache_in(cache_dir).await;
         }
@@ -547,6 +586,7 @@ impl SilentUpdater {
         let update = match Self::check_endpoint(endpoint).await {
             Ok(Some(update)) => update,
             Ok(None) => {
+                self.set_ready(None);
                 logging!(info, Type::System, "Silent updater: no update available");
                 return Ok(());
             }
@@ -604,6 +644,7 @@ impl SilentUpdater {
             Type::System,
             "Silent updater: v{version} ready to install from the update dialog"
         );
+        self.set_ready(Some(version));
         Ok(())
     }
 

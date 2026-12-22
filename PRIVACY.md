@@ -47,12 +47,14 @@ settings before removing the app if it previously stopped unexpectedly.
 - **Tests.** Delay checks contact the selected test URL. The default is Cloudflare's
   connectivity endpoint. Automatic delay detection and profile health checks can run
   without another click. Website and availability tests contact their listed services.
-- **Updates.** The private build uses manual application updates. The release link
-  opens GitHub in your browser. A distributor may compile in a separate HTTPS update
-  endpoint and verification key. Such builds can check and download signed updates
-  when enabled. A GitHub download can be retried through update.hwdns.net or
-  gh-proxy.org. Optional Mihomo releases come from MetaCubeX. Building from source
-  downloads dependencies and runtime resources from their respective distributors.
+- **Updates.** Release builds ask GitHub for a newer version shortly after launch and
+  then daily. They download it in the background, verify its signature and wait for
+  you to install it. Turn off **Auto Check Update** in Settings to stop this. If the
+  GitHub download fails or stalls, it is retried through update.hwdns.net or
+  gh-proxy.org. Builds from source have no update feed unless one is compiled in, and
+  link to the release page instead. Optional Mihomo releases come from MetaCubeX.
+  Building from source downloads dependencies and runtime resources from their
+  respective distributors.
 - **Backups.** WebDAV transfers go to the configured server. Scheduled backups can
   upload without further interaction. An archive can include proxy credentials,
   private servers, subscription URLs and scripts. Use a trusted server and protect

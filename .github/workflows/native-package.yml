@@ -112,8 +112,7 @@ jobs:
               echo "::error::CVR_UPDATE_ENDPOINT must serve https://$feed, directly or through a mirror."
               exit 1
             elif [[ "$PRIVATE" == true ]]; then
-              echo '::error::Installed applications cannot download updates from a private repository. Unset the CVR_UPDATE_* variables or make the repository public.'
-              exit 1
+              echo '::warning::Installed applications cannot reach the update feed until this repository is public.'
             fi
             updates=true
           fi

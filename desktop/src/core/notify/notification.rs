@@ -18,6 +18,7 @@ pub enum FrontendEvent {
     ProfileUpdateCompleted { uid: std::string::String },
     RunStateChanged { state: crate::core::runstate::RunStateView },
     PendingFailuresChanged,
+    UpdateReadyChanged,
 }
 
 /// Operation associated with a pending failure.
