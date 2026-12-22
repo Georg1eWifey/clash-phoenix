@@ -1,3 +1,5 @@
+mod nodes;
+
 use gpui::{
     AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
@@ -19,6 +21,9 @@ use crate::ui::kit::{self, tr};
 
 pub(super) enum FormMode {
     Create,
+    AddNodes {
+        target: Option<String>,
+    },
     Edit {
         uid: String,
         base_option: Option<Box<PrfOption>>,
@@ -49,10 +54,12 @@ pub(super) struct ProfileFormState {
     pub(super) user_agent_input: Entity<InputState>,
     pub(super) timeout_input: Entity<InputState>,
     pub(super) interval_input: Entity<InputState>,
+    node_input: Option<Entity<TextareaState>>,
     pub(super) with_proxy: bool,
     pub(super) self_proxy: bool,
     pub(super) danger_accept_invalid_certs: bool,
     pub(super) allow_auto_update: bool,
+    rules_from: Option<String>,
     pub(super) picked_file_name: Option<String>,
     pub(super) picked_file_data: Option<String>,
     pub(super) pending_name_fill: Option<String>,
@@ -66,7 +73,7 @@ pub(super) struct ProfileFormState {
 }
 
 impl ProfileFormState {
-    pub(super) fn new_create(window: &mut Window, cx: &mut Context<ProfilesPage>) -> Self {
+    fn new_create(links: String, window: &mut Window, cx: &mut Context<ProfilesPage>) -> Self {
         let name_input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("shared.labels.name", "Name")));
         let desc_input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -83,6 +90,12 @@ impl ProfileFormState {
         let user_agent_input = cx.new(|cx| InputState::new(window, cx).placeholder(default_user_agent()));
         let timeout_input = cx.new(|cx| InputState::new(window, cx).placeholder("60"));
         let interval_input = cx.new(|cx| InputState::new(window, cx).placeholder(MIN_UPDATE_INTERVAL.to_string()));
+        let node_input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder("vmess://…  vless://…  trojan://…  ss://…")
+                .default_value(links)
+                .rows(3)
+        });
 
         let subscriptions = Self::subscribe_fields(
             [
@@ -92,7 +105,7 @@ impl ProfileFormState {
                 &timeout_input,
                 &interval_input,
             ],
-            &url_input,
+            &[&url_input, &node_input],
             window,
             cx,
         );
@@ -120,10 +133,12 @@ impl ProfileFormState {
             user_agent_input,
             timeout_input,
             interval_input,
+            node_input: Some(node_input),
             with_proxy: false,
             self_proxy: false,
             danger_accept_invalid_certs: false,
             allow_auto_update: true,
+            rules_from: None,
             picked_file_name: None,
             picked_file_data: None,
             pending_name_fill: None,
@@ -205,7 +220,6 @@ impl ProfileFormState {
                 .placeholder(MIN_UPDATE_INTERVAL.to_string())
                 .default_value(interval_val)
         });
-
         let subscriptions = Self::subscribe_fields(
             [
                 &name_input,
@@ -214,7 +228,7 @@ impl ProfileFormState {
                 &timeout_input,
                 &interval_input,
             ],
-            &url_input,
+            &[&url_input],
             window,
             cx,
         );
@@ -231,10 +245,12 @@ impl ProfileFormState {
             user_agent_input,
             timeout_input,
             interval_input,
+            node_input: None,
             with_proxy,
             self_proxy,
             danger_accept_invalid_certs,
             allow_auto_update,
+            rules_from: None,
             picked_file_name: None,
             picked_file_data: None,
             pending_name_fill: None,
@@ -249,7 +265,13 @@ impl ProfileFormState {
     }
 
     pub(super) fn is_dirty(&self, cx: &Context<ProfilesPage>) -> bool {
-        if self.picked_file_data.is_some() {
+        if self.picked_file_data.is_some()
+            || self.rules_from.is_some()
+            || self
+                .node_input
+                .as_ref()
+                .is_some_and(|input| !input.read(cx).value().is_empty())
+        {
             return true;
         }
         let current = ProfileFormSnapshot {
@@ -270,11 +292,11 @@ impl ProfileFormState {
 
     fn subscribe_fields(
         inputs: [&Entity<InputState>; 5],
-        url_input: &Entity<TextareaState>,
+        textareas: &[&Entity<TextareaState>],
         window: &Window,
         cx: &mut Context<ProfilesPage>,
     ) -> Vec<Subscription> {
-        let mut subs = Vec::with_capacity(6);
+        let mut subs = Vec::with_capacity(inputs.len() + textareas.len());
         for input in inputs {
             subs.push(
                 cx.subscribe_in(input, window, |this, _, event: &InputEvent, _, cx| match event {
@@ -292,8 +314,8 @@ impl ProfileFormState {
                 }),
             );
         }
-        subs.push(
-            cx.subscribe_in(url_input, window, |this, _, event: &InputEvent, _, cx| {
+        for input in textareas {
+            subs.push(cx.subscribe_in(input, window, |this, _, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) {
                     if let Some(ProfilesModal::Form(form)) = this.modal.as_mut() {
                         form.validation_error = None;
@@ -301,15 +323,21 @@ impl ProfileFormState {
                     }
                     cx.notify();
                 }
-            }),
-        );
+            }));
+        }
         subs
     }
 
     pub(super) fn sync_pending(&mut self, window: &mut Window, cx: &mut Context<ProfilesPage>) {
         if self.pending_focus {
             self.pending_focus = false;
-            cx.focus_view(&self.name_input, window);
+            if matches!(self.mode, FormMode::AddNodes { .. })
+                && let Some(input) = &self.node_input
+            {
+                cx.focus_view(input, window);
+            } else {
+                cx.focus_view(&self.name_input, window);
+            }
         }
         if let Some(file_name) = self.pending_name_fill.take() {
             let current_name = self.name_input.read(cx).value();
@@ -343,10 +371,13 @@ struct ParsedFormSubmission {
     url: Option<String>,
     option: PrfOption,
     file_data: Option<String>,
+    node_links: Option<String>,
+    rules_from: Option<String>,
 }
 
 enum FormSubmitKind {
     Create,
+    AddNodes(String),
     Edit(String),
 }
 
@@ -371,6 +402,14 @@ fn validate_and_extract_form(
     let ua_raw = form.user_agent_input.read(cx).value().trim().to_owned();
     let timeout_raw = form.timeout_input.read(cx).value().to_string();
     let interval_raw = form.interval_input.read(cx).value().to_string();
+    let node_links = form
+        .node_input
+        .as_ref()
+        .map(|input| input.read(cx).value().trim().to_owned())
+        .filter(|text| !text.is_empty());
+    if matches!(form.mode, FormMode::AddNodes { .. }) && node_links.is_none() {
+        return Err(super::format::invalid_links());
+    }
 
     if form.is_remote {
         if url_raw.is_empty() {
@@ -407,7 +446,8 @@ fn validate_and_extract_form(
     };
 
     let (mode, mut option) = match &form.mode {
-        FormMode::Create => (FormSubmitKind::Create, PrfOption::default()),
+        FormMode::Create | FormMode::AddNodes { target: None } => (FormSubmitKind::Create, PrfOption::default()),
+        FormMode::AddNodes { target: Some(uid) } => (FormSubmitKind::AddNodes(uid.clone()), PrfOption::default()),
         FormMode::Edit { uid, base_option } => {
             // Preserve companion enhancement references (merge/script/rules/proxies/groups)
             // because `patch_profile` replaces `item.option` wholesale.
@@ -434,6 +474,8 @@ fn validate_and_extract_form(
     let name = if raw_name.is_empty() {
         if form.is_remote {
             "remote file".to_owned()
+        } else if node_links.is_some() {
+            tr("profiles.modals.nodes.newProfile", "New local profile")
         } else {
             "local file".to_owned()
         }
@@ -449,12 +491,30 @@ fn validate_and_extract_form(
         url: form.is_remote.then_some(url_raw),
         option,
         file_data: (!form.is_remote).then(|| form.picked_file_data.clone()).flatten(),
+        node_links,
+        rules_from: form.rules_from.clone(),
     })
 }
 
 impl ProfilesPage {
     pub(super) fn open_create_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.modal = Some(ProfilesModal::Form(Box::new(ProfileFormState::new_create(window, cx))));
+        let form = ProfileFormState::new_create(String::new(), window, cx);
+        self.modal = Some(ProfilesModal::Form(Box::new(form)));
+        cx.notify();
+    }
+
+    pub(super) fn open_add_nodes(
+        &mut self,
+        target: Option<String>,
+        links: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut form = ProfileFormState::new_create(links, window, cx);
+        form.mode = FormMode::AddNodes { target };
+        form.is_remote = false;
+        form.initial.is_remote = false;
+        self.modal = Some(ProfilesModal::Form(Box::new(form)));
         cx.notify();
     }
 
@@ -541,6 +601,7 @@ impl ProfilesPage {
         let is_activating = match &extracted.mode {
             FormSubmitKind::Edit(uid) => self.profiles.current.as_deref() == Some(uid.as_str()),
             FormSubmitKind::Create => self.profiles.current.is_none(),
+            FormSubmitKind::AddNodes(_) => false,
         };
 
         kit::run(
@@ -586,11 +647,16 @@ async fn execute_form_submission(sub: ParsedFormSubmission) -> anyhow::Result<bo
                 desc: Some(sub.desc.clone().into()),
                 url: sub.url.clone().map(Into::into),
                 option: Some(sub.option.clone()),
+                rules_from: sub.rules_from.clone(),
+                node_links: sub.node_links.clone(),
             };
             match cmd::create_profile(item, sub.file_data.clone()).await {
                 Ok(()) => Ok(false),
                 Err(initial_err) => {
-                    if !sub.is_remote || is_legacy_tls_error(&initial_err.detail) {
+                    if !sub.is_remote
+                        || initial_err.code.as_deref() != Some("PROFILE_CREATE_FAILED")
+                        || is_legacy_tls_error(&initial_err.detail)
+                    {
                         return Err(initial_err.into());
                     }
                     kit::notice(tr(
@@ -606,11 +672,18 @@ async fn execute_form_submission(sub: ParsedFormSubmission) -> anyhow::Result<bo
                         desc: Some(sub.desc.into()),
                         url: sub.url.map(Into::into),
                         option: Some(retry_option),
+                        rules_from: sub.rules_from,
+                        node_links: sub.node_links,
                     };
                     cmd::create_profile(retry_item, sub.file_data).await?;
                     Ok(true)
                 }
             }
+        }
+        FormSubmitKind::AddNodes(uid) => {
+            let outcome = cmd::add_profile_nodes(uid, sub.node_links.unwrap_or_default()).await?;
+            anyhow::ensure!(outcome.is_valid(), "{outcome}");
+            Ok(false)
         }
         FormSubmitKind::Edit(uid) => {
             let patch = ProfilePatch {
@@ -969,50 +1042,89 @@ fn render_local_file_picker(form: &ProfileFormState, cx: &Context<ProfilesPage>)
     )
 }
 
-pub(super) fn render_form_modal(form: &ProfileFormState, window: &Window, cx: &Context<ProfilesPage>) -> Div {
-    let is_create = matches!(form.mode, FormMode::Create);
-    let title = if is_create {
-        tr("profiles.modals.profileForm.title.create", "Create Profile")
-    } else {
-        tr("profiles.modals.profileForm.title.edit", "Edit Profile")
+pub(super) fn render_form_modal(
+    form: &ProfileFormState,
+    page: &ProfilesPage,
+    window: &Window,
+    cx: &Context<ProfilesPage>,
+) -> Div {
+    let adding = matches!(form.mode, FormMode::AddNodes { .. });
+    let existing = matches!(form.mode, FormMode::AddNodes { target: Some(_) });
+    let title = match form.mode {
+        FormMode::AddNodes { .. } => super::add_nodes_label(),
+        FormMode::Create => tr("profiles.modals.profileForm.title.create", "Create Profile"),
+        FormMode::Edit { .. } => tr("profiles.modals.profileForm.title.edit", "Edit Profile"),
     };
     let disabled = form.saving || form.picking_file;
-    let remote = form.is_remote;
-    let viewport = window.viewport_size();
-    let compact = viewport.width < px(580.);
-
+    let compact = window.viewport_size().width < px(580.);
+    let short = window.viewport_size().height < px(620.);
     let mut body = kit::column()
-        .gap(px(12.))
+        .gap(px(if short { 8. } else { 12. }))
         .px(px(18.))
-        .py(px(14.))
-        .child(render_type_segmented(remote, disabled, cx))
-        .child(text_field(
-            &form.name_input,
-            tr("shared.labels.name", "Name"),
-            None,
-            disabled,
-            cx,
-        ))
-        .child(text_field(
+        .py(px(14.));
+    let name = || text_field(&form.name_input, tr("shared.labels.name", "Name"), None, disabled, cx);
+    if let FormMode::AddNodes { target } = &form.mode {
+        let destination = nodes::profile_picker(page, nodes::Picker::Destination, target.as_deref(), disabled, cx);
+        body = if existing {
+            body.child(destination)
+        } else if short {
+            body.child(
+                div()
+                    .grid()
+                    .grid_cols(2)
+                    .gap(px(10.))
+                    .child(destination.min_w_0())
+                    .child(name().min_w_0()),
+            )
+        } else {
+            body.child(destination).child(name())
+        };
+    } else {
+        body = body
+            .child(render_type_segmented(form.is_remote, disabled, cx))
+            .child(name());
+    }
+    if !adding {
+        body = body.child(text_field(
             &form.desc_input,
             tr("profiles.modals.profileForm.fields.description", "Descriptions"),
             None,
             disabled,
             cx,
         ));
-
-    if remote {
-        body = body.child(render_remote_fields(form, compact, cx));
-    } else if is_create {
-        body = body.child(render_local_file_picker(form, cx));
+        if form.is_remote {
+            body = body.child(render_remote_fields(form, compact, cx));
+        } else if matches!(form.mode, FormMode::Create) {
+            body = body.child(render_local_file_picker(form, cx));
+        }
     }
-
-    let preferred_height = if remote {
-        660.
-    } else if is_create {
-        396.
+    if let Some(input) = &form.node_input {
+        body = body.child(nodes::links_field(input, adding, short, disabled, cx));
+        if !existing && (!page.cached_profiles.is_empty() || form.rules_from.is_some()) {
+            body = body.child(nodes::profile_picker(
+                page,
+                nodes::Picker::Rules,
+                form.rules_from.as_deref(),
+                disabled,
+                cx,
+            ));
+        }
+        body = body.children(nodes::hint(form, page, cx));
+    }
+    let preferred_height = match form.mode {
+        FormMode::AddNodes { target: Some(_) } if short => 380.,
+        FormMode::AddNodes { target: Some(_) } => 420.,
+        FormMode::AddNodes { .. } if page.cached_profiles.is_empty() => 490.,
+        FormMode::AddNodes { .. } => 562.,
+        FormMode::Create if form.is_remote => 760.,
+        FormMode::Create => 648.,
+        FormMode::Edit { .. } if form.is_remote => 660.,
+        FormMode::Edit { .. } => 326.,
+    };
+    let save_label = if existing {
+        super::add_nodes_label()
     } else {
-        326.
+        tr("shared.actions.save", "Save")
     };
 
     dialogs::surface(cx)
@@ -1040,7 +1152,7 @@ pub(super) fn render_form_modal(form: &ProfileFormState, window: &Window, cx: &C
                         .on_click(cx.listener(|this, _, _, cx| this.dismiss_dialog(cx))),
                 )
                 .child(
-                    dialogs::primary_button("save-profile-form", tr("shared.actions.save", "Save"))
+                    dialogs::primary_button("save-profile-form", save_label)
                         .loading(form.saving)
                         .disabled(disabled)
                         .on_click(cx.listener(|this, _, _, cx| this.submit_profile_form(cx))),

@@ -1,4 +1,5 @@
 //! Turns pasted share links, or a Base64 list of them, into Mihomo proxy mappings.
+pub use crate::error::InvalidShareLinks;
 use anyhow::{Context as _, Result, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD_NO_PAD_INDIFFERENT};
 use serde_yaml_ng::{Mapping, Value};
@@ -24,35 +25,79 @@ const SCHEMES: [&str; 17] = [
 ];
 
 #[derive(Debug, Default)]
-pub(super) struct ShareLinks {
-    pub(super) proxies: Vec<Mapping>,
+pub struct ShareLinks {
+    pub proxies: Vec<Mapping>,
     /// Lines that are not a supported share link.
-    pub(super) failed: usize,
+    pub failed: usize,
+    /// Where the first of them is, counted from 1.
+    pub first_failed: Option<usize>,
 }
 
-/// Returns `None` when the text holds no share link, so the caller can read it as YAML.
-pub(super) fn parse(text: &str) -> Option<ShareLinks> {
-    let has_link = |text: &str| text.lines().any(|line| split_scheme(line).is_some());
-    let decoded;
-    let text = if has_link(text) {
-        text
-    } else {
-        decoded = decode_base64(text).filter(|text| has_link(text))?;
-        &decoded
-    };
-
-    let mut links = ShareLinks::default();
-    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+impl ShareLinks {
+    fn read(&mut self, line: &str, number: usize) {
         match parse_link(line) {
-            Ok(proxy) => links.proxies.push(proxy),
-            Err(error) => {
-                // Links carry credentials, so only the reason is logged.
-                log::warn!("Skipped a share link: {error:#}");
-                links.failed += 1;
+            Ok(proxy) => self.proxies.push(proxy),
+            // A parser error can contain private fields from the link.
+            Err(_) => {
+                self.failed += 1;
+                self.first_failed.get_or_insert(number);
             }
         }
     }
+}
+
+fn has_link(text: &str) -> bool {
+    text.lines().any(|line| split_scheme(line).is_some())
+}
+
+fn decode_list(text: &str) -> Option<String> {
+    decode_base64(text).filter(|text| has_link(text))
+}
+
+fn link_list(text: &str) -> Option<std::borrow::Cow<'_, str>> {
+    let text = text.trim_start_matches('\u{feff}').trim();
+    if has_link(text) {
+        Some(text.into())
+    } else {
+        decode_list(text).map(Into::into)
+    }
+}
+
+/// A single web URL in the subscription bar is always a subscription, even with a port or fragment.
+pub fn is_node_paste(text: &str) -> bool {
+    let text = text.trim_start_matches('\u{feff}').trim();
+    if !text.contains(['\n', '\r']) && matches!(split_scheme(text), Some(("http" | "https", _))) {
+        return false;
+    }
+    link_list(text).is_some()
+}
+
+/// Returns `None` when the text holds no share link, so the caller can read it as YAML.
+pub fn parse(text: &str) -> Option<ShareLinks> {
+    let text = link_list(text)?;
+    let mut links = ShareLinks::default();
+    for (index, line) in text.lines().enumerate().filter(|(_, line)| !line.trim().is_empty()) {
+        // A Base64 list can sit on a line of its own among plain links.
+        match split_scheme(line).is_none().then(|| decode_list(line)).flatten() {
+            Some(list) => {
+                for line in list.lines().filter(|line| !line.trim().is_empty()) {
+                    links.read(line, index + 1);
+                }
+            }
+            None => links.read(line, index + 1),
+        }
+    }
     Some(links)
+}
+
+/// An import goes straight to disk. Reject mixed input instead of silently dropping failed lines.
+pub fn parse_all(text: &str) -> Result<Vec<Mapping>, InvalidShareLinks> {
+    match parse(text) {
+        Some(links) if links.failed == 0 && !links.proxies.is_empty() => Ok(links.proxies),
+        links => Err(InvalidShareLinks {
+            line: links.and_then(|links| links.first_failed),
+        }),
+    }
 }
 
 fn split_scheme(line: &str) -> Option<(&'static str, &str)> {
@@ -133,10 +178,11 @@ impl Query {
         )
     }
 
+    /// Clients disagree on the case of a key, as in `publickey` and `publicKey`.
     fn raw(&self, key: &str) -> Option<&str> {
         self.0
             .iter()
-            .find(|(name, _)| name == key)
+            .find(|(name, _)| name.eq_ignore_ascii_case(key))
             .map(|(_, value)| value.as_str())
     }
 
@@ -323,24 +369,31 @@ impl Node {
     }
 
     fn reality(&mut self, query: &Query) {
+        let Some(key) = query.get(&["pbk"]) else { return };
         let mut options = Self::empty_section();
-        options.text("public-key", query.get(&["pbk"]));
+        options.set("public-key", key);
         options.text("short-id", query.get(&["sid"]));
         self.section("reality-opts", options);
+        // Mihomo refuses every REALITY connection without a uTLS fingerprint.
+        if !self.0.contains_key("client-fingerprint") {
+            self.set("client-fingerprint", "chrome");
+        }
     }
 
-    fn transport(&mut self, transport: &Transport<'_>) {
+    /// Mihomo runs an unknown network as plain TCP, so refuse one here instead of adding a dead node.
+    fn transport(&mut self, transport: &Transport<'_>) -> Result<()> {
         let Transport { host, path, .. } = *transport;
         let mut options = Self::empty_section();
-        let (network, key) = match transport.kind {
-            "ws" | "websocket" | "httpupgrade" => {
+        let (network, key) = match transport.kind.to_ascii_lowercase().as_str() {
+            "tcp" | "raw" | "none" => return Ok(()),
+            kind @ ("ws" | "websocket" | "httpupgrade") => {
                 options.text("path", path);
                 if let Some(host) = host {
                     let mut headers = Self::empty_section();
                     headers.set("Host", host);
                     options.section("headers", headers);
                 }
-                if transport.kind == "httpupgrade" {
+                if kind == "httpupgrade" {
                     options.set("v2ray-http-upgrade", true);
                     options.set("v2ray-http-upgrade-fast-open", true);
                 }
@@ -364,17 +417,23 @@ impl Node {
                 }
                 ("http", "http-opts")
             }
-            "xhttp" => {
+            "xhttp" | "splithttp" => {
                 options.text("host", host);
                 options.text("path", path);
                 options.text("mode", transport.mode);
                 ("xhttp", "xhttp-opts")
             }
-            _ => return,
+            kind => bail!("unsupported transport {kind}"),
         };
         self.set("network", network);
         self.section(key, options);
+        Ok(())
     }
+}
+
+/// Lists are allowed for the HTTP host, but a TLS server name is always a single one.
+fn first_host(host: Option<&str>) -> Option<&str> {
+    host?.split(',').map(str::trim).find(|host| !host.is_empty())
 }
 
 struct Transport<'a> {
@@ -387,12 +446,13 @@ struct Transport<'a> {
 
 impl<'a> Transport<'a> {
     fn from_query(query: &'a Query) -> Self {
-        let kind = query.get(&["type", "obfs"]).unwrap_or("tcp");
+        let kind = query.get(&["type"]);
         Self {
-            kind: if query.raw("headerType") == Some("http") {
-                "http"
-            } else {
-                kind
+            // Xray's `http` transport is HTTP/2. Its HTTP/1.1 disguise is a TCP header type.
+            kind: match kind {
+                None | Some("tcp" | "raw") if query.raw("headerType") == Some("http") => "http",
+                Some("http") => "h2",
+                kind => kind.or_else(|| query.get(&["obfs"])).unwrap_or("tcp"),
             },
             host: query.get(&["host", "obfsParam"]),
             path: query.get(&["path"]),
@@ -402,6 +462,8 @@ impl<'a> Transport<'a> {
     }
 }
 
+// Links have no UDP field, and Mihomo's default is off for these types. It then skips the rule
+// that chose the node, so UDP would leave through DIRECT.
 fn shadowsocks(rest: &str) -> Result<Node> {
     let (main, suffix) = split_suffix(rest);
     // The older form encodes the credentials together with the server.
@@ -420,6 +482,7 @@ fn shadowsocks(rest: &str) -> Result<Node> {
     ensure!(link.port.is_some(), "missing port");
 
     let mut node = link.node("ss", "SS", 0);
+    node.set("udp", true);
     node.set(
         "cipher",
         match cipher {
@@ -446,7 +509,14 @@ fn shadowsocks(rest: &str) -> Result<Node> {
 
 fn shadowsocks_plugin(node: &mut Node, plugin: &str) -> Result<()> {
     let (name, options) = plugin.split_once(';').unwrap_or((plugin, ""));
-    let options = Query::parse(&options.replace(';', "&"));
+    // The query decoded these already.
+    let options = Query(
+        options
+            .split(';')
+            .map(|option| option.split_once('=').unwrap_or((option, "")))
+            .map(|(key, value)| (key.trim().to_owned(), value.to_owned()))
+            .collect(),
+    );
     let mut section = Node::empty_section();
     match name {
         "obfs-local" | "simple-obfs" => {
@@ -456,10 +526,11 @@ fn shadowsocks_plugin(node: &mut Node, plugin: &str) -> Result<()> {
         }
         "v2ray-plugin" => {
             node.set("plugin", "v2ray-plugin");
-            section.set("mode", "websocket");
+            section.set("mode", options.get(&["mode"]).unwrap_or("websocket"));
             section.text("host", options.get(&["obfs-host", "host"]));
             section.text("path", options.get(&["path"]));
             section.flag("tls", options.flag(&["tls"]));
+            section.skip_cert_verify(&options);
         }
         name => bail!("unsupported plugin {name}"),
     }
@@ -480,6 +551,7 @@ fn shadowsocks_r(rest: &str) -> Result<Node> {
     let server = server.trim_matches(['[', ']']);
     let name = decoded("remarks").unwrap_or_else(|| server.to_owned());
     let mut node = Node::new(name.trim().to_owned(), "ssr", server, parse_port(port)?);
+    node.set("udp", true);
     node.set("protocol", protocol);
     node.set("cipher", cipher);
     node.set("obfs", obfs);
@@ -490,7 +562,10 @@ fn shadowsocks_r(rest: &str) -> Result<Node> {
 }
 
 fn vmess(rest: &str) -> Result<Node> {
-    let Some(config) = decode_base64(rest)
+    let (payload, alias) = rest
+        .split_once('#')
+        .map_or((rest, None), |(payload, tag)| (payload, Some(tag)));
+    let Some(config) = decode_base64(payload)
         .and_then(|json| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&json).ok())
     else {
         return vmess_url(rest);
@@ -509,38 +584,52 @@ fn vmess(rest: &str) -> Result<Node> {
     };
     let server = text("add").context("missing server")?;
     let port = parse_port(&text("port").context("missing port")?)?;
-    let name = text("ps")
+    let name = alias
+        .map(percent_decode)
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .or_else(|| text("ps"))
         .or_else(|| text("remarks"))
         .unwrap_or_else(|| format!("VMess {server}:{port}"));
 
     let mut node = Node::new(name, "vmess", server.trim_matches(['[', ']']), port);
+    node.set("udp", true);
     node.set("uuid", text("id").context("missing uuid")?);
     node.set(
         "alterId",
         text("aid").and_then(|id| id.parse::<u64>().ok()).unwrap_or_default(),
     );
     node.set("cipher", text("scy").unwrap_or_else(|| "auto".to_owned()));
-    let (host, path, network) = (text("host"), text("path"), text("net"));
-    if text("tls").is_some_and(|tls| matches!(tls.as_str(), "tls" | "1" | "true")) {
+    let lower = |key: &str| text(key).map(|value| value.to_ascii_lowercase());
+    let (host, path, network) = (text("host"), text("path"), lower("net"));
+    if lower("tls").is_some_and(|tls| matches!(tls.as_str(), "tls" | "1" | "true")) {
         node.set("tls", true);
-        node.text("servername", text("sni").or_else(|| host.clone()).as_deref());
+        node.text(
+            "servername",
+            text("sni").as_deref().or_else(|| first_host(host.as_deref())),
+        );
         node.list("alpn", text("alpn").as_deref());
         node.text("client-fingerprint", text("fp").as_deref());
     }
-    if let Some(verify) = text("verify_cert") {
-        node.set("skip-cert-verify", !matches!(verify.as_str(), "1" | "true"));
-    }
+    let enabled = |value: String| matches!(value.as_str(), "1" | "true");
+    let skip_verify = lower("verify_cert").map(|value| !enabled(value)).or_else(|| {
+        ["insecure", "allowInsecure", "skip-cert-verify"]
+            .into_iter()
+            .find_map(lower)
+            .map(enabled)
+    });
+    node.flag("skip-cert-verify", skip_verify);
     node.transport(&Transport {
-        kind: if text("type").as_deref() == Some("http") {
-            "http"
-        } else {
-            network.as_deref().unwrap_or("tcp")
+        kind: match network.as_deref().unwrap_or("tcp") {
+            "tcp" | "raw" if text("type").as_deref() == Some("http") => "http",
+            "http" => "h2",
+            network => network,
         },
         host: host.as_deref(),
         path: path.as_deref(),
         service: None,
         mode: None,
-    });
+    })?;
     Ok(node)
 }
 
@@ -560,18 +649,25 @@ fn parse_v2ray_url(rest: &str) -> Result<(Link, Option<String>)> {
     Ok((link, Some(cipher)))
 }
 
-fn v2ray_options(node: &mut Node, query: &Query) {
+fn v2ray_options(node: &mut Node, query: &Query) -> Result<()> {
+    node.set("udp", true);
     let security = query.get(&["security"]);
     let transport = Transport::from_query(query);
-    if security.map_or_else(|| query.flag(&["tls"]) == Some(true), |security| security != "none") {
+    if security.map_or_else(
+        || query.flag(&["tls"]) == Some(true),
+        |security| !security.eq_ignore_ascii_case("none"),
+    ) {
         node.set("tls", true);
-        node.text("servername", query.get(&["sni", "peer"]).or(transport.host));
+        node.text(
+            "servername",
+            query.get(&["sni", "peer"]).or_else(|| first_host(transport.host)),
+        );
         node.list("alpn", query.get(&["alpn"]));
         node.text("client-fingerprint", query.get(&["fp"]));
         node.skip_cert_verify(query);
         node.reality(query);
     }
-    node.transport(&transport);
+    node.transport(&transport)
 }
 
 fn vmess_url(rest: &str) -> Result<Node> {
@@ -593,7 +689,7 @@ fn vmess_url(rest: &str) -> Result<Node> {
             .or_else(|| link.query.get(&["encryption"]))
             .unwrap_or("auto"),
     );
-    v2ray_options(&mut node, &link.query);
+    v2ray_options(&mut node, &link.query)?;
     Ok(node)
 }
 
@@ -607,7 +703,7 @@ fn vless(rest: &str) -> Result<Node> {
         "encryption",
         link.query.get(&["encryption"]).filter(|value| *value != "none"),
     );
-    v2ray_options(&mut node, &link.query);
+    v2ray_options(&mut node, &link.query)?;
     Ok(node)
 }
 
@@ -615,6 +711,7 @@ fn trojan(rest: &str) -> Result<Node> {
     let link = Link::parse(rest)?;
     let query = &link.query;
     let mut node = link.node("trojan", "Trojan", 443);
+    node.set("udp", true);
     node.set("password", link.auth()?);
     node.text("sni", query.get(&["sni", "peer"]));
     node.list("alpn", query.get(&["alpn"]));
@@ -632,7 +729,7 @@ fn trojan(rest: &str) -> Result<Node> {
         options.set("password", password);
         node.section("ss-opts", options);
     }
-    node.transport(&Transport::from_query(query));
+    node.transport(&Transport::from_query(query))?;
     Ok(node)
 }
 
@@ -640,8 +737,10 @@ fn anytls(rest: &str) -> Result<Node> {
     let link = Link::parse(rest)?;
     let query = &link.query;
     let mut node = link.node("anytls", "AnyTLS", 443);
-    let auth = link.auth()?;
-    node.set("password", auth.split_once(':').map_or(auth, |(_, password)| password));
+    // `user:password` is accepted too, but an encoded colon belongs to the password.
+    let raw = split_suffix(rest).0.rsplit_once('@').map_or("", |(auth, _)| auth);
+    let password = raw.split_once(':').map(|(_, password)| percent_decode(password));
+    node.set("password", password.as_deref().map_or_else(|| link.auth(), Ok)?);
     node.set("udp", query.flag(&["udp"]).unwrap_or(true));
     node.text("sni", query.get(&["sni"]));
     node.list("alpn", query.get(&["alpn"]));
@@ -709,14 +808,18 @@ fn tuic(rest: &str) -> Result<Node> {
     let link = Link::parse(rest)?;
     let query = &link.query;
     let mut node = link.node("tuic", "TUIC", 443);
-    let (uuid, password) = link.auth()?.split_once(':').context("missing password")?;
-    node.set("uuid", uuid);
-    node.set("password", password);
+    // Version 4 has a token in place of the ID and password.
+    if let Some((uuid, password)) = link.auth()?.split_once(':') {
+        node.set("uuid", uuid);
+        node.set("password", password);
+    } else {
+        node.set("token", link.auth()?);
+    }
     node.text(
         "congestion-controller",
         query.get(&["congestion-controller", "congestion-control"]),
     );
-    for key in ["token", "ip", "udp-relay-mode", "sni"] {
+    for key in ["ip", "udp-relay-mode", "sni"] {
         node.text(key, query.get(&[key]));
     }
     for key in [
@@ -760,29 +863,38 @@ fn wireguard(rest: &str) -> Result<Node> {
     node.list("dns", query.get(&["dns"]));
     node.number("mtu", query.get(&["mtu"]));
     node.flag("remote-dns-resolve", query.flag(&["remote-dns-resolve"]));
-    let reserved: Vec<Value> = query
-        .get(&["reserved"])
-        .into_iter()
-        .flat_map(|list| list.split(','))
-        .filter_map(|byte| byte.trim().parse::<u8>().ok().map(Value::from))
-        .collect();
-    if reserved.len() == 3 {
-        node.set("reserved", reserved);
+    if let Some(list) = query.get(&["reserved"]) {
+        let bytes: Option<Vec<u8>> = if list.contains(',') {
+            list.split(',').map(|byte| byte.trim().parse().ok()).collect()
+        } else {
+            STANDARD_NO_PAD_INDIFFERENT.decode(list).ok()
+        };
+        let bytes = bytes
+            .filter(|bytes| bytes.len() == 3)
+            .context("invalid reserved bytes")?;
+        node.set("reserved", bytes.into_iter().map(Value::from).collect::<Vec<_>>());
     }
     Ok(node)
 }
 
+/// Some clients encode the server together with the credentials.
+fn proxy_server(rest: &str) -> Result<Link> {
+    let (main, suffix) = split_suffix(rest);
+    Link::parse_encoded(main, suffix).or_else(|_| Link::parse(rest))
+}
+
 fn http(rest: &str, tls: bool) -> Result<Node> {
-    let link = Link::parse(rest)?;
+    let link = proxy_server(rest)?;
     let mut node = link.node("http", "HTTP", if tls { 443 } else { 80 });
     link.user_and_password(&mut node);
     node.flag("tls", link.query.flag(&["tls"]).or_else(|| tls.then_some(true)));
+    node.text("sni", link.query.get(&["sni", "peer"]));
     proxy_server_options(&mut node, &link.query);
     Ok(node)
 }
 
 fn socks(rest: &str) -> Result<Node> {
-    let link = Link::parse(rest)?;
+    let link = proxy_server(rest)?;
     let mut node = link.node("socks5", "SOCKS5", 1080);
     link.user_and_password(&mut node);
     node.flag("tls", link.query.flag(&["tls"]));
@@ -811,7 +923,7 @@ mod tests {
     fn reads_shadowsocks_in_every_common_form() -> Result<()> {
         let expected = json!({
             "name": "节点 1", "type": "ss", "server": "example.com", "port": 8388,
-            "cipher": "aes-256-gcm", "password": "pa:ss",
+            "cipher": "aes-256-gcm", "password": "pa:ss", "udp": true,
         });
         let name = "#%E8%8A%82%E7%82%B9%201";
         let user = URL_SAFE_NO_PAD.encode("aes-256-gcm:pa:ss");
@@ -849,7 +961,7 @@ mod tests {
             json!({
                 "name": "香港", "type": "ssr", "server": "2001:db8::1", "port": 8443,
                 "protocol": "auth_aes128_md5", "cipher": "aes-128-ctr", "obfs": "tls1.2_ticket_auth",
-                "password": "secret", "obfs-param": "cdn.test",
+                "password": "secret", "obfs-param": "cdn.test", "udp": true,
             })
         );
         Ok(())
@@ -863,9 +975,10 @@ mod tests {
         let expected = json!({
             "name": "ws", "type": "vmess", "server": "example.com", "port": 443,
             "uuid": "u-1", "alterId": 0, "cipher": "auto", "tls": true, "servername": "cdn.test",
-            "network": "ws", "ws-opts": {"path": "/ray", "headers": {"Host": "cdn.test"}},
+            "network": "ws", "ws-opts": {"path": "/ray", "headers": {"Host": "cdn.test"}}, "udp": true,
         });
         assert_eq!(parsed(&format!("vmess://{config}"))?, expected);
+        assert_eq!(parsed(&format!("vmess://{config}#New%20Name"))?["name"], "New Name");
 
         let main = STANDARD.encode("auto:u-1@example.com:443");
         let link = format!("vmess://{main}?remarks=ws&obfs=websocket&obfsParam=cdn.test&path=/ray&tls=1");
@@ -883,7 +996,7 @@ mod tests {
             json!({
                 "name": "Reality", "type": "vless", "server": "example.com", "port": 443, "uuid": "u-1",
                 "flow": "xtls-rprx-vision", "tls": true, "servername": "site.test",
-                "client-fingerprint": "chrome", "reality-opts": {"public-key": "key_-1", "short-id": "0123"},
+                "client-fingerprint": "chrome", "reality-opts": {"public-key": "key_-1", "short-id": "0123"}, "udp": true,
             })
         );
         let websocket = parsed("vless://u-1@example.com:80?type=ws&path=%2Fray&host=cdn.test")?;
@@ -903,7 +1016,7 @@ mod tests {
             (
                 "trojan://p%40ss@example.com?sni=site.test&allowInsecure=1&fp=chrome#T",
                 json!({"name": "T", "type": "trojan", "server": "example.com", "port": 443, "password": "p@ss",
-                    "sni": "site.test", "client-fingerprint": "chrome", "skip-cert-verify": true}),
+                    "sni": "site.test", "client-fingerprint": "chrome", "skip-cert-verify": true, "udp": true}),
             ),
             (
                 "hy2://pw@example.com:443,5000-6000/?insecure=0&obfs=salamander&obfs-password=x#H",
@@ -938,6 +1051,107 @@ mod tests {
     }
 
     #[test]
+    fn rejects_transports_that_would_silently_become_plain_tcp() {
+        let kcp = STANDARD.encode(r#"{"ps":"k","add":"example.com","port":443,"id":"u-1","net":"kcp","type":"none"}"#);
+        for link in [
+            format!("vmess://{kcp}"),
+            "vless://u-1@example.com:443?type=kcp".to_owned(),
+            "trojan://pw@example.com:443?type=quic".to_owned(),
+        ] {
+            assert!(parse_link(&link).is_err(), "{link}");
+        }
+        for kind in ["tcp", "raw", "none", ""] {
+            assert!(
+                parse_link(&format!("vless://u-1@example.com:443?type={kind}")).is_ok(),
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_http_header_applies_only_to_tcp() -> Result<()> {
+        for (query, network) in [
+            ("type=ws&headerType=http", "ws"),
+            ("type=tcp&headerType=http", "http"),
+            ("type=http", "h2"),
+        ] {
+            assert_eq!(
+                parsed(&format!("vless://u-1@example.com:443?{query}"))?["network"],
+                network
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn reads_the_variants_other_clients_export() -> Result<()> {
+        let vmess = STANDARD.encode(
+            r#"{"add":"example.com","port":443,"id":"u-1","net":"HTTP","tls":"TLS","host":"a.test,b.test","insecure":"1"}"#,
+        );
+        let vmess = parsed(&format!("vmess://{vmess}"))?;
+        assert_eq!(vmess["servername"], "a.test");
+        assert_eq!(vmess["h2-opts"]["host"], json!(["a.test", "b.test"]));
+        assert_eq!(vmess["skip-cert-verify"], true);
+
+        let plain = parsed("vless://u-1@example.com:80?security=NONE")?;
+        assert!(plain.get("tls").is_none());
+
+        let wireguard = parsed("wg://k@example.com:51820?publicKey=p&address=10.0.0.2&reserved=AQID")?;
+        assert_eq!(wireguard["public-key"], "p");
+        assert_eq!(wireguard["reserved"], json!([1, 2, 3]));
+
+        assert_eq!(parsed("anytls://pa%3Ass@example.com")?["password"], "pa:ss");
+        assert_eq!(parsed("anytls://user:pa%3Ass@example.com")?["password"], "pa:ss");
+
+        let socks = parsed(&format!("socks://{}#S", STANDARD.encode("user:pw@example.com:1080")))?;
+        assert_eq!(
+            (&socks["server"], &socks["password"]),
+            (&json!("example.com"), &json!("pw"))
+        );
+
+        let plugin = "v2ray-plugin;mode=quic;tls;path=/a%20b;skip-cert-verify=true";
+        let plugin = plugin.replace('%', "%25").replace(';', "%3B").replace('=', "%3D");
+        assert_eq!(
+            parsed(&format!("ss://aes-128-gcm:pw@example.com:443?plugin={plugin}"))?["plugin-opts"],
+            json!({"mode": "quic", "path": "/a%20b", "tls": true, "skip-cert-verify": true})
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn reality_always_has_the_fingerprint_mihomo_requires() -> Result<()> {
+        for link in [
+            "vless://u-1@example.com:443?security=reality&pbk=k",
+            "trojan://pw@example.com:443?pbk=k",
+        ] {
+            assert_eq!(parsed(link)?["client-fingerprint"], "chrome");
+            assert_eq!(parsed(&format!("{link}&fp=firefox"))?["client-fingerprint"], "firefox");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn distinguishes_node_pastes_from_subscription_urls() {
+        for raw in [
+            "https://example.com:443/sub?token=x#tag",
+            " HTTP://example.com ",
+            "x",
+            "",
+        ] {
+            assert!(!is_node_paste(raw));
+        }
+        let links = "trojan://pw@example.com#A\r\nvless://u@example.com:443#B";
+        for raw in [
+            links,
+            &URL_SAFE_NO_PAD.encode(links),
+            "VMESS://bad",
+            "https://example.com\nss://bad",
+        ] {
+            assert!(is_node_paste(raw));
+        }
+    }
+
+    #[test]
     fn separates_links_from_yaml_and_counts_bad_lines() -> Result<()> {
         assert!(parse("name: Node\ntype: ss\nserver: example.com\nicon: https://example.com/a.png").is_none());
         assert!(parse("- {name: Node, type: direct}").is_none());
@@ -948,6 +1162,14 @@ mod tests {
             assert_eq!(links.proxies.len(), 1);
             assert_eq!(links.failed, 2);
         }
+        assert_eq!(parse_all(list).err().and_then(|error| error.line), Some(3));
+
+        // A list pasted below plain links.
+        let mixed = format!(
+            "trojan://pw@example.com:443#A\n{}",
+            STANDARD.encode("trojan://pw@example.com:443#B")
+        );
+        assert_eq!(parse_all(&mixed)?.len(), 2);
         Ok(())
     }
 }

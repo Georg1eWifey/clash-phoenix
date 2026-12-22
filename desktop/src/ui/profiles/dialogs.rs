@@ -405,7 +405,7 @@ impl ProfilesPage {
 
     pub(super) fn render_dialog(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement + use<> {
         let content = match &self.modal {
-            Some(ProfilesModal::Form(form)) => render_form_modal(form, window, cx).into_any_element(),
+            Some(ProfilesModal::Form(form)) => render_form_modal(form, self, window, cx).into_any_element(),
             Some(ProfilesModal::ConfirmDelete(confirm)) => render_delete_confirm_modal(confirm, cx).into_any_element(),
             Some(ProfilesModal::Logs(logs)) => {
                 let entries = self.chain_logs.get(&logs.log_key).map_or(&[][..], Vec::as_slice);
@@ -426,6 +426,11 @@ impl ProfilesPage {
             .w(viewport.width)
             .h(viewport.height)
             .p(padding)
+            // On a compact Windows frame the caption controls sit above the form's close button.
+            .when(
+                cfg!(windows) && viewport.width < px(700.) && matches!(self.modal, Some(ProfilesModal::Form(_))),
+                |backdrop| backdrop.pt(px(56.)),
+            )
             .occlude()
             .flex()
             .items_center()

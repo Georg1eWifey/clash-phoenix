@@ -4,7 +4,8 @@
       "updateAll": "Update All Profiles",
       "viewRuntimeConfig": "View Runtime Config",
       "reactivate": "Reactivate Profiles",
-      "import": "Import"
+      "import": "Import",
+      "addNodes": "Add nodes"
     },
     "batch": {
       "actions": {
@@ -20,7 +21,7 @@
       "title": "Batch Operations"
     },
     "importForm": {
-      "placeholder": "Profile URL",
+      "placeholder": "URL or node links",
       "actions": {
         "paste": "Paste"
       }
@@ -247,6 +248,23 @@
       "errors": {
         "invalidYaml": "This is not valid YAML: {{message}}"
       }
+    },
+    "nodes": {
+      "destination": "Add to",
+      "newProfile": "New local profile",
+      "copyRules": "Copy rules from",
+      "noCopy": "Don’t copy rules",
+      "links": "Node links",
+      "placeholder": "One per line or Base64",
+      "remoteHint": "Added nodes stay in this profile when the subscription refreshes.",
+      "localHint": "Added nodes are saved with the profile. The YAML file stays unchanged.",
+      "copyHint": "Copies rules, rule providers and groups once. Groups use the new profile’s nodes.",
+      "defaultHint": "A profile made from links routes all traffic through the selected node.",
+      "invalid": "Check each node link. Use one supported link per line or a Base64 list.",
+      "invalidLine": "Line {{line}} is not a supported node link.",
+      "conflict": "A node or group name is already in use. Give each node a unique name.",
+      "noRules": "This profile has no saved rules. Choose another source.",
+      "noNodes": "Add nodes or a proxy provider before copying rules."
     }
   }
 }

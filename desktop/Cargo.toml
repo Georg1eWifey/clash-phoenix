@@ -84,7 +84,7 @@ zip = { workspace = true }
 flate2 = "1.1.11"
 reqwest_dav = "0.4.0"
 aes-gcm = { version = "0.11.1" }
-base64 = "0.23.1"
+base64 = { workspace = true }
 getrandom = "0.4.4"
 futures = { workspace = true }
 gethostname = "1.1.0"

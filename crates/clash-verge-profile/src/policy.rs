@@ -26,7 +26,17 @@ impl IProfiles {
         patch_opt_field!(item, patch, selected);
         patch_opt_field!(item, patch, extra);
         patch_opt_field!(item, patch, updated);
-        patch_opt_field!(item, patch, option);
+        if let Some(mut option) = patch.option.clone() {
+            // An extension can be attached while an edit form is open. Its nodes and rules must survive.
+            if let Some(current) = item.option.take() {
+                option.merge = option.merge.or(current.merge);
+                option.script = option.script.or(current.script);
+                option.rules = option.rules.or(current.rules);
+                option.proxies = option.proxies.or(current.proxies);
+                option.groups = option.groups.or(current.groups);
+            }
+            item.option = Some(option);
+        }
         Ok(())
     }
 
@@ -139,6 +149,17 @@ impl PrfItem {
 #[cfg(test)]
 mod tests {
     use crate::*;
+
+    #[test]
+    fn saving_options_from_an_older_form_keeps_extensions_attached_since() -> Result<(), Box<dyn std::error::Error>> {
+        let mut profiles: IProfiles =
+            serde_yaml_ng::from_str("items: [{uid: a, option: {update_interval: 5, proxies: added}}]")?;
+        let patch: PrfItem = serde_yaml_ng::from_str("option: {update_interval: 60, rules: own}")?;
+        profiles.patch_item("a", &patch)?;
+        let expected: PrfOption = serde_yaml_ng::from_str("{update_interval: 60, rules: own, proxies: added}")?;
+        assert_eq!(profiles.get_item("a")?.option.as_ref(), Some(&expected));
+        Ok(())
+    }
 
     #[test]
     fn patch_validates_before_lookup_and_replaces_options() -> Result<(), Box<dyn std::error::Error>> {

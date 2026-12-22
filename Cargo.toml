@@ -83,6 +83,7 @@ tracing = "0.1.45"
 clash-verge-mihomo = { path = "crates/clash-verge-mihomo" }
 parking_lot = "0.13.0"
 anyhow = "1.0.105"
+base64 = "0.23.1"
 thiserror = "2.0.21"
 zip = "9.9.0"
 boa_engine = "0.22.0"

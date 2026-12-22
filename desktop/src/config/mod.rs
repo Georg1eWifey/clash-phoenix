@@ -6,6 +6,7 @@ mod encrypt;
 mod mixed_port;
 mod port;
 mod prfitem;
+pub(crate) mod profile_import;
 pub mod profiles;
 pub mod runtime;
 pub(crate) mod snapshot;
@@ -13,7 +14,8 @@ mod verge;
 
 pub(crate) use self::config::Config;
 pub(crate) use self::prfitem::{
-    build_remote_profile, download_subscription, prepare_remote_refresh, read_profile_item_file, subscription_proxy,
+    build_profile, build_remote_profile, download_subscription, prepare_remote_refresh, read_profile_item_file,
+    subscription_proxy,
 };
 pub use self::{clash::*, encrypt::*, mixed_port::*, profiles::*, verge::*};
 pub(crate) use clash_verge_config_render::mihomo_yaml;

@@ -1,4 +1,4 @@
-use super::{PrfItem, PrfSelected, prfitem::build_profile};
+use super::{PrfItem, PrfSelected, prfitem::missing_companions, profile_import};
 use crate::core::notify::{Refresh, announce};
 use crate::{
     core::{handle, tray::Tray},
@@ -8,7 +8,7 @@ use crate::{
         help,
     },
 };
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, bail, ensure};
 use clash_verge_draft::Draft;
 use clash_verge_logging::{Type, logging};
 use clash_verge_mihomo::models::{Proxies, ProxyType};
@@ -146,9 +146,110 @@ pub(crate) async fn current_mapping(profiles: &IProfiles) -> Result<Mapping> {
 // These helpers serialize asynchronous operations against committed profile data.
 use crate::config::Config;
 
-pub(crate) async fn create_profile(item: &PrfItem, file_data: Option<String>) -> Result<()> {
-    let item = &mut build_profile(item, file_data).await?;
-    append_profile(item).await
+pub(crate) async fn create_profile(
+    mut item: PrfItem,
+    node_links: Option<std::string::String>,
+    rules_from: Option<std::string::String>,
+) -> Result<()> {
+    let _write = PROFILE_WRITE_LOCK.lock().await;
+    let profiles = Config::profiles().await;
+    let mut companions = missing_companions(item.option.get_or_insert_default());
+    if node_links.is_some() || rules_from.is_some() {
+        let root = dirs::app_profiles_dir()?;
+        let snapshot = profiles.data_arc();
+        let prepared = tokio::task::spawn_blocking(move || {
+            let yaml = profile_import::prepare_new(
+                &root,
+                &snapshot,
+                &mut item,
+                &mut companions,
+                node_links.as_deref(),
+                rules_from.as_deref(),
+            )?;
+            Ok::<_, anyhow::Error>((item, companions, yaml))
+        })
+        .await??;
+        let yaml;
+        (item, companions, yaml) = prepared;
+        let outcome = crate::core::validate::CoreConfigValidator::global()
+            .validate_config_outcome_with(&yaml)
+            .await?;
+        ensure!(outcome.is_valid(), "{outcome}");
+    }
+    companions.push(item);
+    let mut created = Vec::new();
+    let result = profiles
+        .with_data_modify::<_, _, _, anyhow::Error>(|mut candidate| async {
+            for mut entry in companions {
+                append_new_item(&mut candidate, &mut entry, &mut created).await?;
+            }
+            save_profiles(&candidate).await?;
+            Ok((candidate, ()))
+        })
+        .await;
+    if result.is_err() {
+        cleanup_profile_files(created).await;
+    }
+    result
+}
+
+async fn append_new_item(profiles: &mut IProfiles, item: &mut PrfItem, created: &mut Vec<String>) -> Result<()> {
+    use tokio::io::AsyncWriteExt as _;
+    let name = item.file.as_ref().context("missing profile filename")?;
+    let data = item.file_data.take().context("missing profile data")?;
+    let path = dirs::app_profiles_dir()?.join(name.as_str());
+    // Only files this transaction actually created can be removed on failure.
+    let mut file = fs::File::create_new(path).await?;
+    created.push(name.clone());
+    file.write_all(data.as_bytes()).await?;
+    file.flush().await?;
+    profiles.append_item(item);
+    Ok(())
+}
+
+/// Older profiles may predate per-profile proxy companions.
+pub(crate) async fn attach_proxy_companion(uid: &str, content: String) -> Result<()> {
+    let mut companion = super::prfitem::from_proxies();
+    companion.file_data = Some(content);
+    let profiles = Config::profiles().await;
+    let mut created = Vec::new();
+    let result = profiles
+        .with_data_modify::<_, _, _, anyhow::Error>(|mut candidate| async {
+            let original = candidate.clone();
+            let item = candidate.get_item_mut(uid)?;
+            ensure!(
+                matches!(item.itype.as_deref(), Some("local" | "remote"))
+                    && item.current_proxies().is_none_or(|id| id.is_empty()),
+                "profile changed during import"
+            );
+            item.option.get_or_insert_default().proxies.clone_from(&companion.uid);
+            append_new_item(&mut candidate, &mut companion, &mut created).await?;
+            let guard = if candidate.current.as_deref() == Some(uid) {
+                let update = crate::core::CoreManager::global()
+                    .update_config_forced_with_profiles(&candidate, &original, &[])
+                    .await?;
+                Some(update.map_err(|outcome| anyhow::anyhow!("{outcome}"))?)
+            } else {
+                save_profiles(&candidate).await?;
+                None
+            };
+            Ok((candidate, guard))
+        })
+        .await;
+    match result {
+        Ok(guard) => {
+            if guard.is_some() {
+                activate_selected_nodes();
+            }
+            drop(guard);
+            announce(Refresh::Profiles);
+            Ok(())
+        }
+        Err(error) => {
+            cleanup_profile_files(created).await;
+            Err(error)
+        }
+    }
 }
 
 /// Applies `edit` to the committed profiles; commits only when the edit succeeds.
@@ -181,6 +282,7 @@ pub(super) async fn append_to_profile_index(profiles: &Draft<IProfiles>, item: &
 }
 
 pub(crate) async fn patch_profile_item(index: &str, item: &PrfItem) -> Result<()> {
+    let _write = PROFILE_WRITE_LOCK.lock().await;
     with_profiles_edit(|mut profiles| async move {
         profiles.patch_item(index, item)?;
         save_profiles(&profiles).await?;

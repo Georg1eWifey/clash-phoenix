@@ -16,64 +16,48 @@ use tokio::fs;
 use tristr::alias::String;
 use url::Url;
 
-/// Builds an item from a partial value that must include `itype`.
-pub(super) async fn build_profile(item: &PrfItem, file_data: Option<String>) -> Result<PrfItem> {
-    let itype = item
-        .itype
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("type should not be null"))?;
-    match itype.as_str() {
+/// Build the profile without publishing its files or index entries.
+pub(crate) async fn build_profile(item: &PrfItem, file_data: Option<String>) -> Result<PrfItem> {
+    let option = item.option.as_ref();
+    match item.itype.as_deref().context("type should not be null")? {
         "remote" => {
-            let url = item
-                .url
-                .as_ref()
-                .ok_or_else(|| anyhow::anyhow!("url should not be null"))?;
-            let name = item.name.as_ref();
-            let desc = item.desc.as_ref();
-            let option = item.option.as_ref();
-            build_remote_profile(url, name, desc, option).await
+            let url = item.url.as_deref().context("url should not be null")?;
+            let downloaded = download_subscription(url, option, subscription_proxy(option)).await?;
+            Ok(downloaded.into_profile(item.name.as_ref(), item.desc.as_ref(), option))
         }
-        "local" => from_local(item, file_data).await,
+        "local" => Ok(PrfItem::local(
+            help::get_uid("L").into(),
+            item,
+            PrfOption::for_local(option),
+            chrono::Local::now().timestamp() as usize,
+            file_data.unwrap_or_else(|| tmpl::ITEM_LOCAL.into()),
+        )),
         typ => bail!("invalid profile item type \"{typ}\""),
     }
 }
 
-async fn append_companion_item(item: &mut PrfItem) -> Result<String> {
-    profiles::append_profile(item).await?;
-    item.uid
-        .clone()
-        .ok_or_else(|| anyhow::anyhow!("appended companion item has no uid"))
+pub(super) fn missing_companions(options: &mut PrfOption) -> Vec<PrfItem> {
+    let mut items = Vec::new();
+    let mut add = |slot: &mut Option<String>, build: fn() -> PrfItem| {
+        if slot.is_none() {
+            let item = build();
+            slot.clone_from(&item.uid);
+            items.push(item);
+        }
+    };
+    add(&mut options.merge, || build_merge_profile(None));
+    add(&mut options.script, || build_script_profile(None));
+    add(&mut options.rules, from_rules);
+    add(&mut options.proxies, from_proxies);
+    add(&mut options.groups, from_groups);
+    items
 }
 
-async fn append_missing_companions(mut options: PrfOption) -> Result<PrfOption> {
-    if options.merge.is_none() {
-        options.merge = Some(append_companion_item(&mut build_merge_profile(None)).await?);
+async fn append_missing_companions(options: &mut PrfOption) -> Result<()> {
+    for mut companion in missing_companions(options) {
+        profiles::append_profile(&mut companion).await?;
     }
-    if options.script.is_none() {
-        options.script = Some(append_companion_item(&mut build_script_profile(None)).await?);
-    }
-    if options.rules.is_none() {
-        options.rules = Some(append_companion_item(&mut from_rules()).await?);
-    }
-    if options.proxies.is_none() {
-        options.proxies = Some(append_companion_item(&mut from_proxies()).await?);
-    }
-    if options.groups.is_none() {
-        options.groups = Some(append_companion_item(&mut from_groups()).await?);
-    }
-    Ok(options)
-}
-
-async fn from_local(item: &PrfItem, file_data: Option<String>) -> Result<PrfItem> {
-    let uid = help::get_uid("L").into();
-    let options = append_missing_companions(PrfOption::for_local(item.option.as_ref())).await?;
-    Ok(PrfItem::local(
-        uid,
-        item,
-        options,
-        chrono::Local::now().timestamp() as usize,
-        file_data.unwrap_or_else(|| tmpl::ITEM_LOCAL.into()),
-    ))
+    Ok(())
 }
 
 pub(crate) struct DownloadedSubscription {
@@ -91,12 +75,35 @@ pub(crate) async fn build_remote_profile(
     desc: Option<&String>,
     option: Option<&PrfOption>,
 ) -> Result<PrfItem> {
-    let mut downloaded = download_subscription(url, option, subscription_proxy(option)).await?;
-    let uid = help::get_uid("R").into();
-    let suggested_name = downloaded.suggested_name.take();
-    let url = downloaded.url.as_str().into();
-    let refresh = prepare_remote_refresh(downloaded, option).await?;
-    Ok(PrfItem::remote(uid, url, name, suggested_name, desc, refresh))
+    let downloaded = download_subscription(url, option, subscription_proxy(option)).await?;
+    let mut profile = downloaded.into_profile(name, desc, option);
+    append_missing_companions(profile.option.get_or_insert_default()).await?;
+    Ok(profile)
+}
+
+impl DownloadedSubscription {
+    fn into_profile(mut self, name: Option<&String>, desc: Option<&String>, option: Option<&PrfOption>) -> PrfItem {
+        let suggested_name = self.suggested_name.take();
+        let url = self.url.as_str().into();
+        PrfItem::remote(
+            help::get_uid("R").into(),
+            url,
+            name,
+            suggested_name,
+            desc,
+            self.into_refresh(option),
+        )
+    }
+
+    fn into_refresh(self, option: Option<&PrfOption>) -> RemoteProfileRefresh {
+        RemoteProfileRefresh {
+            extra: self.extra,
+            home: self.home,
+            updated: chrono::Local::now().timestamp() as usize,
+            option: PrfOption::for_remote(option, self.update_interval_minutes),
+            body: self.body,
+        }
+    }
 }
 
 pub(crate) fn subscription_proxy(options: Option<&PrfOption>) -> ProxyType {
@@ -165,14 +172,9 @@ pub(crate) async fn prepare_remote_refresh(
     downloaded: DownloadedSubscription,
     option: Option<&PrfOption>,
 ) -> Result<RemoteProfileRefresh> {
-    let options = append_missing_companions(PrfOption::for_remote(option, downloaded.update_interval_minutes)).await?;
-    Ok(RemoteProfileRefresh {
-        extra: downloaded.extra,
-        home: downloaded.home,
-        updated: chrono::Local::now().timestamp() as usize,
-        option: options,
-        body: downloaded.body,
-    })
+    let mut refresh = downloaded.into_refresh(option);
+    append_missing_companions(&mut refresh.option).await?;
+    Ok(refresh)
 }
 
 pub(super) fn build_merge_profile(uid: Option<String>) -> PrfItem {
@@ -212,7 +214,7 @@ fn from_rules() -> PrfItem {
     new_seq_item("r", CompanionKind::Rules, tmpl::ITEM_RULES)
 }
 
-fn from_proxies() -> PrfItem {
+pub(super) fn from_proxies() -> PrfItem {
     new_seq_item("p", CompanionKind::Proxies, tmpl::ITEM_PROXIES)
 }
 

@@ -1475,6 +1475,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "thiserror 2.0.21",
  "tokio",
  "tristr",
 ]
@@ -1640,8 +1641,11 @@ dependencies = [
 name = "clash-verge-subscription"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "base64 0.23.1",
  "http",
  "percent-encoding",
+ "serde_json",
  "serde_yaml_ng",
  "thiserror 2.0.21",
  "url",

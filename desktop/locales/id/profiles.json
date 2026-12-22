@@ -4,7 +4,8 @@
       "updateAll": "Perbarui Semua Profil",
       "viewRuntimeConfig": "Lihat Konfigurasi Runtime",
       "reactivate": "Reaktivasi Profil",
-      "import": "Impor"
+      "import": "Impor",
+      "addNodes": "Tambah simpul"
     },
     "batch": {
       "actions": {
@@ -20,7 +21,7 @@
       "title": "Batch Operations"
     },
     "importForm": {
-      "placeholder": "URL Profil",
+      "placeholder": "URL atau tautan",
       "actions": {
         "paste": "Tempel"
       }
@@ -247,6 +248,23 @@
       "errors": {
         "invalidYaml": "Ini bukan YAML yang valid: {{message}}"
       }
+    },
+    "nodes": {
+      "destination": "Tambahkan ke",
+      "newProfile": "Profil lokal baru",
+      "copyRules": "Salin aturan dari",
+      "noCopy": "Jangan salin aturan",
+      "links": "Tautan simpul",
+      "placeholder": "Satu per baris atau Base64",
+      "remoteHint": "Simpul yang ditambahkan tetap ada saat langganan diperbarui.",
+      "localHint": "Simpul yang ditambahkan disimpan bersama profil. Berkas YAML tidak berubah.",
+      "copyHint": "Aturan, penyedia aturan, dan grup disalin sekali. Grup akan menggunakan simpul profil baru.",
+      "defaultHint": "Profil yang dibuat hanya dari tautan mengarahkan semua lalu lintas melalui simpul yang dipilih.",
+      "invalid": "Periksa setiap tautan. Masukkan satu tautan yang didukung per baris atau daftar Base64.",
+      "invalidLine": "Baris {{line}} bukan tautan simpul yang didukung.",
+      "conflict": "Nama simpul atau grup sudah dipakai. Beri nama unik pada setiap simpul.",
+      "noRules": "Profil ini tidak memiliki aturan tersimpan. Pilih sumber lain.",
+      "noNodes": "Tambahkan simpul atau penyedia proksi sebelum menyalin aturan."
     }
   }
 }

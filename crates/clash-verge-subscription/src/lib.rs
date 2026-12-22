@@ -1,6 +1,7 @@
 mod deep_link;
 mod error;
 mod masking;
+pub mod share_links;
 
 pub use deep_link::{SubscriptionLink, decode_subscription_link};
 pub use error::SubscriptionError;

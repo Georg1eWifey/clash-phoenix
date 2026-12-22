@@ -11,9 +11,54 @@ use crate::ui::kit::tr;
 
 pub(super) const PROFILE_UPDATE_WORKER_LIMIT: usize = 8;
 
+pub(super) fn invalid_links() -> String {
+    tr(
+        "profiles.modals.nodes.invalid",
+        "Check each node link. Use one supported link per line or a Base64 list.",
+    )
+}
+
 /// Names the operation that failed, because the detail alone is often just a system message.
 pub(super) fn describe_command_failure(failure: &CommandFailure) -> String {
     let (name, fallback) = match failure.code.as_deref() {
+        Some("PROFILE_INVALID_LINKS") => {
+            if failure.detail.is_empty() {
+                return invalid_links();
+            }
+            return tr(
+                "profiles.modals.nodes.invalidLine",
+                "Line {{line}} is not a supported node link.",
+            )
+            .replace("{{line}}", &failure.detail);
+        }
+        Some("PROFILE_NAME_CONFLICT") => {
+            return tr(
+                "profiles.modals.nodes.conflict",
+                "A node or group name is already in use. Give each node a unique name.",
+            );
+        }
+        Some("PROFILE_NO_RULES") => {
+            return tr(
+                "profiles.modals.nodes.noRules",
+                "This profile has no saved rules. Choose another source.",
+            );
+        }
+        Some("PROFILE_NO_NODES") => {
+            return tr(
+                "profiles.modals.nodes.noNodes",
+                "Add nodes or a proxy provider before copying rules.",
+            );
+        }
+        Some("PROFILE_SAVE_FAILED") => {
+            return format!(
+                "{}: {}",
+                tr(
+                    "profiles.modals.profileForm.errors.saveFailed",
+                    "Failed to save profile"
+                ),
+                failure.detail
+            );
+        }
         Some("PROFILE_CREATE_FAILED") => ("createFailed", "Failed to create profile"),
         Some("PROFILE_DELETE_FAILED") => ("deleteFailed", "Failed to delete profile"),
         Some("PROFILE_ENHANCE_FAILED") => ("enhanceFailed", "Failed to reactivate profiles"),

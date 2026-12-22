@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use clash_verge_subscription::share_links;
 use gpui::{Context, ExternalPaths, Window};
 use tokio::sync::Semaphore;
 
@@ -228,6 +229,11 @@ impl ProfilesPage {
         cx.notify();
     }
 
+    pub(super) fn add_nodes_from_bar(&mut self, links: String, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.profiles.current.as_ref().map(ToString::to_string);
+        self.open_add_nodes(current, links, window, cx);
+    }
+
     pub(super) fn paste_url_from_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(text) = cx
             .read_from_clipboard()
@@ -237,6 +243,10 @@ impl ProfilesPage {
         else {
             return;
         };
+        if share_links::is_node_paste(&text) {
+            self.add_nodes_from_bar(text, window, cx);
+            return;
+        }
         // Setting the value sends no change event, so the Import button is enabled here.
         self.url_has_text = true;
         self.url_input.update(cx, |input, cx| {
@@ -246,12 +256,17 @@ impl ProfilesPage {
         cx.notify();
     }
 
-    pub(super) fn import_url_profile(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn import_url_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.importing {
             return;
         }
         let url = self.url_input.read(cx).value().trim().to_owned();
         if url.is_empty() {
+            return;
+        }
+        if share_links::is_node_paste(&url) {
+            self.pending_url_value = Some(String::new());
+            self.add_nodes_from_bar(url, window, cx);
             return;
         }
         if !validate_subscription_url(&url) {
@@ -925,6 +940,7 @@ async fn import_yaml_files(paths: Vec<PathBuf>) -> FileImportResult {
                 self_proxy: Some(false),
                 ..PrfOption::default()
             }),
+            ..ProfileCreate::default()
         };
         match cmd::create_profile(item, Some(data)).await {
             Ok(()) => imported += 1,

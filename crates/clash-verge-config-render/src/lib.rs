@@ -1,10 +1,14 @@
+mod error;
 mod field;
+mod import;
 mod merge;
 pub mod mihomo_yaml;
 mod script;
 mod seq;
 mod tun;
 
+pub use error::ImportError;
+pub use import::{add_local_nodes, copy_routing, new_nodes};
 pub use seq::SeqMap;
 
 use self::{
@@ -593,10 +597,10 @@ pub fn sanitize_tunnels_proxy(config: &mut Mapping) {
     }
 }
 
-fn cleanup_proxy_groups(mut config: Mapping) -> Mapping {
-    // built-in proxies docs: https://wiki.metacubex.one/config/proxies/built-in
-    const BUILTIN_POLICIES: &[&str] = &["DIRECT", "REJECT", "REJECT-DROP", "PASS", "PASS-RULE"];
+// built-in proxies docs: https://wiki.metacubex.one/config/proxies/built-in
+const BUILTIN_POLICIES: &[&str] = &["DIRECT", "REJECT", "REJECT-DROP", "PASS", "PASS-RULE"];
 
+fn cleanup_proxy_groups(mut config: Mapping) -> Mapping {
     let proxy_names = config
         .get("proxies")
         .and_then(|v| v.as_sequence())
@@ -756,6 +760,10 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
         #[cfg(target_os = "linux")]
         tproxy_enabled,
     } = settings;
+    let adds_nodes = matches!(
+        &profile.proxies_item.data,
+        ChainType::Proxies(edits) if !(edits.prepend.is_empty() && edits.append.is_empty())
+    );
     let config = apply_sequence_overrides(
         profile.config,
         profile.rules_item,
@@ -806,8 +814,12 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
     let discarded_keys = authoritative.overridden(&authoritative.fingerprints, &authoritative.current(&config));
     let config = authoritative.enforce(config);
     let config = ensure_tun_default_mtu(config);
-    let config = ensure_lan_bind_address(config);
+    let mut config = ensure_lan_bind_address(config);
 
+    // Any extension or script can still supply groups and rules, so the fallback comes last.
+    if adds_nodes {
+        import::ensure_routing(&mut config);
+    }
     let config = cleanup_proxy_groups(config);
     let config = use_sort(config);
 
@@ -1329,6 +1341,64 @@ mod tests {
         assert_eq!(runtime, "fake-ip-filter:\n- a'b.*\nother:\n- a'b.*\n");
         let export = super::mihomo_yaml::serialize_for_export(&config).expect("export yaml");
         assert_eq!(export, runtime.replacen("a'b.*", "'a''b.*'", 1));
+    }
+
+    async fn render_with_added_node(rules: &str, groups: &str, script: &str) -> (Mapping, Mapping) {
+        let item = |data| Some(Arc::new(ChainItem { uid: "".into(), data }));
+        let seq = |append: &str| {
+            serde_yaml_ng::from_str(&format!("{{prepend: [], append: {append}, delete: []}}")).expect("test sequence")
+        };
+        let profile = super::RenderProfile::new(
+            mapping("proxies: []\nproxy-groups: []\nrules: []"),
+            "demo".into(),
+            super::RenderChain {
+                rules_item: item(ChainType::Rules(seq(rules))),
+                proxies_item: item(ChainType::Proxies(seq("[{name: A}]"))),
+                groups_item: item(ChainType::Groups(seq(groups))),
+                global_script: item(ChainType::Script(script.into())),
+                ..Default::default()
+            },
+        );
+        let settings = super::RenderSettings {
+            clash_config: Mapping::new(),
+            enable_tun: false,
+            enable_builtin: false,
+            socks_enabled: false,
+            http_enabled: false,
+            enable_external_controller: false,
+            #[cfg(not(target_os = "windows"))]
+            redir_enabled: false,
+            #[cfg(target_os = "linux")]
+            tproxy_enabled: false,
+        };
+        let config = super::render(profile, settings, None, apply_script_fixture)
+            .await
+            .config;
+        let routing = |config: &Mapping| {
+            ["proxy-groups", "rules"]
+                .into_iter()
+                .filter_map(|key| Some((key.into(), config.get(key)?.clone())))
+                .collect()
+        };
+        (routing(&config), config)
+    }
+
+    #[tokio::test]
+    async fn added_nodes_get_fallback_routing_only_when_nothing_else_supplies_it() {
+        // Mihomo refuses to start with two groups of the same name.
+        let own = "proxy-groups: [{name: PROXY, type: select, proxies: [A, DIRECT]}]\nrules: ['MATCH,PROXY']";
+        let group = "[{name: PROXY, type: select, proxies: [A, DIRECT]}]";
+        let (extensions, _) = render_with_added_node("['MATCH,PROXY']", group, "{}").await;
+        assert_eq!(extensions, mapping(own));
+        let (script, _) = render_with_added_node("[]", "[]", own).await;
+        assert_eq!(script, mapping(own));
+
+        let (fallback, config) = render_with_added_node("[]", "[]", "{}").await;
+        assert_eq!(
+            fallback,
+            mapping("proxy-groups: [{name: PROXY, type: select, proxies: [A]}]\nrules: ['MATCH,PROXY']")
+        );
+        assert_eq!(config["proxies"][0]["name"], "A");
     }
 
     fn apply_script_fixture(script: String, input: serde_json::Value, _: String) -> Ready<ScriptOutcome> {

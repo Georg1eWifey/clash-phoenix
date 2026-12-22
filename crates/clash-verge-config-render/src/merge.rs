@@ -16,11 +16,27 @@ fn deep_merge(a: &mut Value, b: Value) {
     }
 }
 
+/// Two definitions of one provider must not mix, such as the URL of one with the format of the other.
+fn merge_rule_providers(existing: &mut Mapping, overlay: Mapping) {
+    for (name, provider) in overlay {
+        let complete = ["type", "behavior"].iter().all(|key| provider.get(*key).is_some());
+        match existing.get_mut(&name) {
+            Some(current) if !complete => deep_merge(current, provider),
+            _ => {
+                existing.insert(name, provider);
+            }
+        }
+    }
+}
+
 pub(crate) fn use_merge(merge: Mapping, mut config: Mapping) -> Mapping {
     for (key, value) in use_lowercase(merge) {
         match (config.get_mut(&key), value) {
             (Some(Value::Mapping(existing)), Value::Mapping(overlay)) if key.as_str() == Some("dns") => {
                 existing.extend(overlay);
+            }
+            (Some(Value::Mapping(existing)), Value::Mapping(overlay)) if key.as_str() == Some("rule-providers") => {
+                merge_rule_providers(existing, overlay);
             }
             (Some(existing), value) if key.as_str() != Some("hosts") => deep_merge(existing, value),
             (_, value) => {
@@ -29,6 +45,19 @@ pub(crate) fn use_merge(merge: Mapping, mut config: Mapping) -> Mapping {
         }
     }
     config
+}
+
+#[test]
+fn rule_providers_are_replaced_by_a_full_definition_and_adjusted_by_a_partial_one() -> Result<(), serde_yaml_ng::Error>
+{
+    let config = "rule-providers: {ads: {type: http, behavior: domain, format: mrs, url: a}, cn: {type: http, behavior: domain, url: b}}";
+    let merge = "rule-providers: {ads: {type: http, behavior: classical, url: c}, cn: {interval: 60}}";
+    let result = use_merge(serde_yaml_ng::from_str(merge)?, serde_yaml_ng::from_str(config)?);
+    let expected: Value = serde_yaml_ng::from_str(
+        "{ads: {type: http, behavior: classical, url: c}, cn: {type: http, behavior: domain, url: b, interval: 60}}",
+    )?;
+    assert_eq!(result["rule-providers"], expected);
+    Ok(())
 }
 
 #[test]

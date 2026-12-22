@@ -2,17 +2,51 @@ use super::CmdResult;
 use crate::{
     cmd::StringifyErr as _,
     cmd::validate::{ValidationNoticeTarget, handle_validation_notice},
-    config::{Config, read_profile_item_file},
+    config::{
+        Config,
+        profile_import::{NodeTarget, prepare_add},
+        profiles::{PROFILE_WRITE_LOCK, attach_proxy_companion},
+        read_profile_item_file,
+    },
     core::auto_backup::{self, AutoBackupTrigger},
     core::{
         CoreManager, handle,
         validate::{CoreConfigValidator, ValidationOutcome},
     },
-    utils::dirs,
+    utils::{dirs, help},
 };
 use clash_verge_logging::{Type, logging};
 use tokio::fs;
 use tristr::alias::String;
+
+pub async fn add_profile_nodes(uid: std::string::String, links: std::string::String) -> CmdResult<ValidationOutcome> {
+    let _write = PROFILE_WRITE_LOCK.lock().await;
+    let root = dirs::app_profiles_dir().stringify_err()?;
+    let snapshot = Config::profiles().await.data_arc();
+    let target = uid.clone();
+    let edit = tokio::task::spawn_blocking(move || prepare_add(&root, &snapshot, &target, &links))
+        .await
+        .stringify_err()?
+        .map_err(super::profile::node_import_error)?;
+    if let Some(yaml) = edit.check {
+        let outcome = CoreConfigValidator::global()
+            .validate_config_outcome_with(&yaml)
+            .await
+            .stringify_err()?;
+        if !outcome.is_valid() {
+            return Ok(outcome);
+        }
+    }
+    match edit.target {
+        NodeTarget::File { uid, original } => save_locked(uid, edit.content, Some(original)).await,
+        NodeTarget::NewCompanion => {
+            attach_proxy_companion(&uid, edit.content)
+                .await
+                .map_err(super::profile::node_import_error)?;
+            Ok(ValidationOutcome::Valid)
+        }
+    }
+}
 
 /// 保存profiles的配置
 pub async fn save_profile_file(
@@ -26,6 +60,11 @@ pub async fn save_profile_file(
         None => return Ok(ValidationOutcome::Valid),
     };
 
+    let _write = PROFILE_WRITE_LOCK.lock().await;
+    save_locked(index, file_data, None).await
+}
+
+async fn save_locked(index: String, file_data: String, expected: Option<String>) -> CmdResult<ValidationOutcome> {
     let backup_trigger = match index.as_str() {
         "Merge" => Some(AutoBackupTrigger::GlobalMerge),
         "Script" => Some(AutoBackupTrigger::GlobalScript),
@@ -61,8 +100,12 @@ pub async fn save_profile_file(
         String::new()
     };
 
-    // 保存新的配置文件
-    fs::write(&file_path, &file_data).await.stringify_err()?;
+    if expected.is_some_and(|text| !original_existed || text != original_content) {
+        return Err("The profile changed during import. Try again.".into());
+    }
+    help::save_yaml_str(&file_path, &file_data, None)
+        .await
+        .stringify_err()?;
 
     let changes_applied = handle_saved_profile_file(
         &file_path_str,
@@ -90,7 +133,9 @@ async fn restore_original(
     original_existed: bool,
 ) -> CmdResult<()> {
     if original_existed {
-        fs::write(file_path, original_content).await.stringify_err()
+        help::save_yaml_str(file_path, original_content, None)
+            .await
+            .stringify_err()
     } else {
         fs::remove_file(file_path).await.stringify_err()
     }

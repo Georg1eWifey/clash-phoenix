@@ -4,7 +4,8 @@
       "updateAll": "更新所有订阅",
       "viewRuntimeConfig": "查看运行时订阅",
       "reactivate": "重新激活订阅",
-      "import": "导入"
+      "import": "导入",
+      "addNodes": "添加节点"
     },
     "batch": {
       "actions": {
@@ -20,7 +21,7 @@
       "title": "批量操作"
     },
     "importForm": {
-      "placeholder": "订阅文件链接",
+      "placeholder": "订阅地址或节点链接",
       "actions": {
         "paste": "粘贴"
       }
@@ -247,6 +248,23 @@
       "errors": {
         "invalidYaml": "YAML 格式无效：{{message}}"
       }
+    },
+    "nodes": {
+      "destination": "添加到",
+      "newProfile": "新建本地订阅",
+      "copyRules": "从以下订阅复制规则",
+      "noCopy": "不复制规则",
+      "links": "节点链接",
+      "placeholder": "每行一条，支持 Base64",
+      "remoteHint": "更新订阅后，添加的节点仍会保留。",
+      "localHint": "添加的节点随订阅保存，YAML 文件保持不变。",
+      "copyHint": "一次性复制规则、规则集和代理组。代理组将使用新订阅的节点。",
+      "defaultHint": "仅使用链接创建订阅时，所有流量都将通过所选节点。",
+      "invalid": "请检查节点链接。每行输入一条支持的链接，或粘贴 Base64 列表。",
+      "invalidLine": "第 {{line}} 行不是受支持的节点链接。",
+      "conflict": "节点或代理组名称已被占用，请为每个节点设置不同的名称。",
+      "noRules": "此订阅没有已保存的规则，请选择其他订阅。",
+      "noNodes": "复制规则前，请添加节点或代理集合。"
     }
   }
 }

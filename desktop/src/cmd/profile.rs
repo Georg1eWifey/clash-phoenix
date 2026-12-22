@@ -5,7 +5,7 @@ use crate::core::notify::NoticeStatus;
 use crate::utils::window_manager::WindowManager;
 use crate::{
     config::{
-        Config, IProfiles, PrfItem, PrfOption, build_remote_profile,
+        Config, IProfiles, PrfItem, PrfOption, build_profile, build_remote_profile,
         profiles::{
             PROFILE_WRITE_LOCK, append_profile, cleanup_profile_files, patch_profile_item, reorder_profiles,
             save_committed_profiles, save_profiles,
@@ -114,19 +114,33 @@ pub async fn reorder_profile(active_id: std::string::String, over_id: std::strin
     }
 }
 
-pub async fn create_profile(item: ProfileCreate, file_data: Option<std::string::String>) -> CmdResult {
-    let item: PrfItem = item.into();
-    let file_data = file_data.map(String::from);
-    match profiles::create_profile(&item, file_data).await {
-        Ok(_) => {
-            save_committed_profiles()
-                .await
-                .with_error_code("PROFILE_CREATE_FAILED")?;
-            logging_error!(Type::Timer, Timer::global().refresh().await);
-            Ok(())
-        }
-        Err(err) => Err(coded_error("PROFILE_CREATE_FAILED", err)),
+pub(super) fn node_import_error(error: anyhow::Error) -> super::CommandFailure {
+    use clash_verge_config_render::ImportError;
+    use clash_verge_subscription::share_links::InvalidShareLinks;
+    if let Some(InvalidShareLinks { line }) = error.downcast_ref() {
+        let line = line.map_or_default(|line| line.to_string());
+        return coded_error("PROFILE_INVALID_LINKS", line);
     }
+    let code = match error.downcast_ref::<ImportError>() {
+        Some(ImportError::NameConflict) => "PROFILE_NAME_CONFLICT",
+        Some(ImportError::NoRules) => "PROFILE_NO_RULES",
+        Some(ImportError::NoNodes) => "PROFILE_NO_NODES",
+        _ => "PROFILE_SAVE_FAILED",
+    };
+    coded_error(code, format_args!("{error:#}"))
+}
+
+pub async fn create_profile(mut item: ProfileCreate, file_data: Option<std::string::String>) -> CmdResult {
+    let rules_from = item.rules_from.take();
+    let node_links = item.node_links.take();
+    let profile = build_profile(&item.into(), file_data.map(String::from))
+        .await
+        .map_err(|err| coded_error("PROFILE_CREATE_FAILED", profile_import_error(&err)))?;
+    profiles::create_profile(profile, node_links, rules_from)
+        .await
+        .map_err(node_import_error)?;
+    logging_error!(Type::Timer, Timer::global().refresh().await);
+    Ok(())
 }
 
 pub async fn update_profile(index: std::string::String, option: Option<PrfOption>) -> CmdResult {
@@ -315,6 +329,8 @@ pub struct ProfileCreate {
     pub desc: Option<String>,
     pub url: Option<String>,
     pub option: Option<PrfOption>,
+    pub node_links: Option<std::string::String>,
+    pub rules_from: Option<std::string::String>,
 }
 
 impl From<ProfileCreate> for PrfItem {

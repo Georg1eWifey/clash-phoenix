@@ -4,7 +4,8 @@
       "updateAll": "Alle Abonnements aktualisieren",
       "viewRuntimeConfig": "Laufzeit-Abonnement anzeigen",
       "reactivate": "Abonnement erneut aktivieren",
-      "import": "Importieren"
+      "import": "Importieren",
+      "addNodes": "Knoten hinzufügen"
     },
     "batch": {
       "actions": {
@@ -20,7 +21,7 @@
       "title": "Stapelverarbeitung"
     },
     "importForm": {
-      "placeholder": "Abonnement-Datei-Link",
+      "placeholder": "URL oder Knotenlinks",
       "actions": {
         "paste": "Einfügen"
       }
@@ -247,6 +248,23 @@
       "errors": {
         "invalidYaml": "Ungültiges YAML: {{message}}"
       }
+    },
+    "nodes": {
+      "destination": "Hinzufügen zu",
+      "newProfile": "Neues lokales Profil",
+      "copyRules": "Regeln kopieren von",
+      "noCopy": "Keine Regeln kopieren",
+      "links": "Knotenlinks",
+      "placeholder": "Ein Link pro Zeile oder Base64",
+      "remoteHint": "Die hinzugefügten Knoten bleiben bei Abo-Aktualisierungen erhalten.",
+      "localHint": "Hinzugefügte Knoten werden mit dem Profil gespeichert. Die YAML-Datei bleibt unverändert.",
+      "copyHint": "Regeln, Regelanbieter und Gruppen werden einmalig kopiert. Die Gruppen verwenden die Knoten des neuen Profils.",
+      "defaultHint": "Bei einem Profil nur aus Links läuft der gesamte Datenverkehr über den gewählten Knoten.",
+      "invalid": "Prüfe die Knotenlinks. Gib einen unterstützten Link pro Zeile oder eine Base64-Liste ein.",
+      "invalidLine": "Zeile {{line}} ist kein unterstützter Knotenlink.",
+      "conflict": "Ein Knoten- oder Gruppenname ist bereits vergeben. Gib jedem Knoten einen eigenen Namen.",
+      "noRules": "Dieses Profil enthält keine gespeicherten Regeln. Wähle eine andere Quelle.",
+      "noNodes": "Füge vor dem Kopieren der Regeln Knoten oder einen Proxy-Anbieter hinzu."
     }
   }
 }

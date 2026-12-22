@@ -10,7 +10,7 @@ pub struct SeqMap {
     pub delete: Vec<String>,
 }
 
-fn proxy_name(proxy: &Value) -> Option<&str> {
+pub(super) fn proxy_name(proxy: &Value) -> Option<&str> {
     match proxy {
         Value::Mapping(proxy) => proxy.get("name").and_then(Value::as_str),
         Value::String(name) => Some(name),
@@ -18,7 +18,7 @@ fn proxy_name(proxy: &Value) -> Option<&str> {
     }
 }
 
-fn is_selector_group(group_map: &Mapping) -> bool {
+pub(super) fn is_selector_group(group_map: &Mapping) -> bool {
     group_map.get("type").and_then(Value::as_str).is_some_and(|value| {
         let value = value.to_ascii_lowercase();
         value == "select" || value == "selector"
@@ -64,7 +64,7 @@ pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping 
     updated_items.extend(append);
     config.insert(Value::String(field.into()), Value::Sequence(updated_items));
 
-    if field != "proxies" {
+    if field != "proxies" || (added_proxy_names.is_empty() && delete.is_empty()) {
         return config;
     }
 
@@ -77,8 +77,18 @@ pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping 
         return config;
     };
 
-    let mut appended_to_selector = false;
-    for group in &mut proxy_groups {
+    let destination = proxy_groups
+        .iter()
+        .position(|group| group.as_mapping().is_some_and(is_selector_group))
+        .or_else(|| {
+            proxy_groups.iter().position(|group| {
+                matches!(
+                    group.get("type").and_then(Value::as_str),
+                    Some("url-test" | "fallback" | "load-balance")
+                )
+            })
+        });
+    for (index, group) in proxy_groups.iter_mut().enumerate() {
         let Value::Mapping(group_map) = group else {
             continue;
         };
@@ -96,26 +106,26 @@ pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping 
             None => None,
         };
 
-        if !appended_to_selector && !added_proxy_names.is_empty() && is_selector_group(group_map) {
-            let base_group_proxies = group_proxies.unwrap_or_else(Sequence::new);
-            let mut merged_proxies = Sequence::new();
-            let mut seen_proxy_names = HashSet::new();
-            for name in &added_proxy_names {
-                if seen_proxy_names.insert(name.clone()) {
-                    merged_proxies.push(Value::String(name.as_str().to_owned()));
-                }
-            }
-            for value in base_group_proxies {
-                if let Value::String(name) = &value
-                    && !seen_proxy_names.insert(TriStr::from(name.as_str()))
-                {
-                    continue;
-                }
-
-                merged_proxies.push(value);
-            }
+        // Mihomo expands these flags after reading explicit members, without deduplicating.
+        // A filter can leave the new nodes out, so they still need an explicit entry then.
+        let includes_nodes = !group_map.contains_key("filter")
+            && ["include-all", "include-all-proxies"]
+                .iter()
+                .any(|key| group_map.get(*key).and_then(Value::as_bool) == Some(true));
+        if Some(index) == destination && !added_proxy_names.is_empty() && !includes_nodes {
+            let added = added_proxy_names
+                .iter()
+                .map(|name| Value::String(name.as_str().to_owned()));
+            let base = group_proxies.unwrap_or_else(Sequence::new);
+            // An automatic group can rank its members, so a new node must not outrank the ones it has.
+            let mut merged_proxies: Sequence = if is_selector_group(group_map) {
+                added.chain(base).collect()
+            } else {
+                base.into_iter().chain(added).collect()
+            };
+            let mut seen = HashSet::new();
+            merged_proxies.retain(|value| value.as_str().is_none_or(|name| seen.insert(name.to_owned())));
             group_proxies = Some(merged_proxies);
-            appended_to_selector = true;
         }
 
         if let Some(group_proxies) = group_proxies {
