@@ -16,7 +16,7 @@ pub async fn update_launch() -> Result<()> {
         #[cfg(target_os = "macos")]
         builder
             .set_app_name(crate::utils::dirs::APP_ID)
-            .set_use_launch_agent(true);
+            .set_macos_launch_mode(auto_launch::MacOSLaunchMode::LaunchAgent);
         #[cfg(not(target_os = "macos"))]
         builder.set_app_name("Clash Phoenix");
         let launcher = builder.build()?;
