@@ -153,18 +153,26 @@ impl VergeImportDialog {
 
 fn format_success_notice(report: &ClashVergeImportReport) -> String {
     let skipped = report.skipped_missing.len() + report.skipped_file_conflict.len();
-    if skipped == 0 {
-        tr(
+    // Without the settings, the network switches keep whatever state they had.
+    let text = match (report.imported_settings, skipped) {
+        (true, 0) => tr(
             "settings.modals.vergeImport.messages.success",
             "Imported from Clash Verge. System proxy and TUN are off.",
-        )
-    } else {
-        tr(
+        ),
+        (true, _) => tr(
             "settings.modals.vergeImport.messages.successWithSkipped",
             "Imported from Clash Verge ({{skipped}} skipped: file missing or already present). System proxy and TUN are off.",
-        )
-        .replace("{{skipped}}", &skipped.to_string())
-    }
+        ),
+        (false, 0) => tr(
+            "settings.modals.vergeImport.messages.profilesSuccess",
+            "Imported from Clash Verge.",
+        ),
+        (false, _) => tr(
+            "settings.modals.vergeImport.messages.profilesSuccessWithSkipped",
+            "Imported from Clash Verge ({{skipped}} skipped: file missing or already present).",
+        ),
+    };
+    text.replace("{{skipped}}", &skipped.to_string())
 }
 
 impl Render for VergeImportDialog {
@@ -259,16 +267,18 @@ impl Render for VergeImportDialog {
                     ),
             )
             .child(options_box)
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .line_height(px(18.))
-                    .text_color(theme.muted_foreground)
-                    .child(tr(
-                        "settings.modals.vergeImport.note",
-                        "System proxy, TUN mode, and auto launch stay off after the import, so the two apps don't conflict.",
-                    )),
-            )
+            .when(self.import_settings, |col| {
+                col.child(
+                    div()
+                        .text_size(px(12.))
+                        .line_height(px(18.))
+                        .text_color(theme.muted_foreground)
+                        .child(tr(
+                            "settings.modals.vergeImport.note",
+                            "System proxy, TUN mode, and auto launch stay off after the import, so the two apps don't conflict.",
+                        )),
+                )
+            })
             .when_some(self.error.as_ref(), |col, message| {
                 let text = tr("settings.modals.vergeImport.messages.failed", "Import failed: {{error}}")
                     .replace("{{error}}", message);
@@ -343,5 +353,24 @@ impl Render for VergeImportDialog {
             .track_focus(&self.focus_handle)
             .child(kit::scroll_frame(body, &self.scroll).w_full())
             .child(footer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_imported_settings_report_the_network_switches_as_off() {
+        crate::ui::locale::select(Some("en"));
+        for (imported_settings, missing) in [(true, 0), (true, 1), (false, 0), (false, 1)] {
+            let text = format_success_notice(&ClashVergeImportReport {
+                imported_settings,
+                skipped_missing: vec!["lost.yaml".to_owned(); missing],
+                ..ClashVergeImportReport::default()
+            });
+            assert_eq!(text.contains("TUN"), imported_settings, "{text}");
+            assert_eq!(text.contains("1 skipped"), missing == 1, "{text}");
+        }
     }
 }

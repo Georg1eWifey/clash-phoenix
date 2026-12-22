@@ -379,6 +379,8 @@
       "messages": {
         "success": "Importado do Clash Verge. Proxy do Sistema e TUN estão desativados.",
         "successWithSkipped": "Importado do Clash Verge ({{skipped}} ignorados: arquivo ausente ou já existente). Proxy do Sistema e TUN estão desativados.",
+        "profilesSuccess": "Importado do Clash Verge.",
+        "profilesSuccessWithSkipped": "Importado do Clash Verge ({{skipped}} ignorados: arquivo ausente ou já existente).",
         "failed": "Falha ao importar: {{error}}"
       }
     },

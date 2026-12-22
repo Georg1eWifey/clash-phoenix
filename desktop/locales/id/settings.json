@@ -379,6 +379,8 @@
       "messages": {
         "success": "Diimpor dari Clash Verge. Proksi Sistem dan TUN nonaktif.",
         "successWithSkipped": "Diimpor dari Clash Verge ({{skipped}} dilewati: file tidak ditemukan atau sudah ada). Proksi Sistem dan TUN nonaktif.",
+        "profilesSuccess": "Diimpor dari Clash Verge.",
+        "profilesSuccessWithSkipped": "Diimpor dari Clash Verge ({{skipped}} dilewati: file tidak ditemukan atau sudah ada).",
         "failed": "Impor gagal: {{error}}"
       }
     },

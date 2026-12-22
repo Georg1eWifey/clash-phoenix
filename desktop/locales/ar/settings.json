@@ -379,6 +379,8 @@
       "messages": {
         "success": "تم الاستيراد من Clash Verge. وكيل النظام ووضع TUN متوقفان.",
         "successWithSkipped": "تم الاستيراد من Clash Verge (تم تخطي {{skipped}}: الملف مفقود أو موجود بالفعل). وكيل النظام ووضع TUN متوقفان.",
+        "profilesSuccess": "تم الاستيراد من Clash Verge.",
+        "profilesSuccessWithSkipped": "تم الاستيراد من Clash Verge (تم تخطي {{skipped}}: الملف مفقود أو موجود بالفعل).",
         "failed": "فشل الاستيراد: {{error}}"
       }
     },

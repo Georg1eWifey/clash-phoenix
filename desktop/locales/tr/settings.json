@@ -379,6 +379,8 @@
       "messages": {
         "success": "Clash Verge'den içe aktarıldı. Sistem Vekil'i ve TUN kapalı.",
         "successWithSkipped": "Clash Verge'den içe aktarıldı ({{skipped}} öğe atlandı: dosya eksik veya zaten var). Sistem Vekil'i ve TUN kapalı.",
+        "profilesSuccess": "Clash Verge'den içe aktarıldı.",
+        "profilesSuccessWithSkipped": "Clash Verge'den içe aktarıldı ({{skipped}} öğe atlandı: dosya eksik veya zaten var).",
         "failed": "İçe aktarma başarısız: {{error}}"
       }
     },

@@ -379,6 +379,8 @@
       "messages": {
         "success": "已從 Clash Verge 匯入。系統代理和 TUN 已關閉。",
         "successWithSkipped": "已從 Clash Verge 匯入（略過 {{skipped}} 項：檔案缺失或已存在）。系統代理和 TUN 已關閉。",
+        "profilesSuccess": "已從 Clash Verge 匯入。",
+        "profilesSuccessWithSkipped": "已從 Clash Verge 匯入（略過 {{skipped}} 項：檔案缺失或已存在）。",
         "failed": "匯入失敗：{{error}}"
       }
     },

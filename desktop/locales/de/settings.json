@@ -379,6 +379,8 @@
       "messages": {
         "success": "Aus Clash Verge importiert. Systemproxy und TUN sind deaktiviert.",
         "successWithSkipped": "Aus Clash Verge importiert ({{skipped}} übersprungen: Datei fehlt oder ist bereits vorhanden). Systemproxy und TUN sind deaktiviert.",
+        "profilesSuccess": "Aus Clash Verge importiert.",
+        "profilesSuccessWithSkipped": "Aus Clash Verge importiert ({{skipped}} übersprungen: Datei fehlt oder ist bereits vorhanden).",
         "failed": "Import fehlgeschlagen: {{error}}"
       }
     },

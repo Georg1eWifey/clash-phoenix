@@ -379,6 +379,8 @@
       "messages": {
         "success": "Clash Verge에서 가져왔습니다. 시스템 프록시와 TUN이 꺼져 있습니다.",
         "successWithSkipped": "Clash Verge에서 가져왔습니다({{skipped}}개 건너뜀: 파일이 없거나 이미 있음). 시스템 프록시와 TUN이 꺼져 있습니다.",
+        "profilesSuccess": "Clash Verge에서 가져왔습니다.",
+        "profilesSuccessWithSkipped": "Clash Verge에서 가져왔습니다({{skipped}}개 건너뜀: 파일이 없거나 이미 있음).",
         "failed": "가져오기 실패: {{error}}"
       }
     },

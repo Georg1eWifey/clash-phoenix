@@ -379,6 +379,8 @@
       "messages": {
         "success": "Импортировано из Clash Verge. Системный прокси и TUN выключены.",
         "successWithSkipped": "Импортировано из Clash Verge (пропущено: {{skipped}}; файл отсутствует или уже существует). Системный прокси и TUN выключены.",
+        "profilesSuccess": "Импортировано из Clash Verge.",
+        "profilesSuccessWithSkipped": "Импортировано из Clash Verge (пропущено: {{skipped}}; файл отсутствует или уже существует).",
         "failed": "Ошибка импорта: {{error}}"
       }
     },
