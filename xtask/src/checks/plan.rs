@@ -316,7 +316,7 @@ pub(super) fn plan(members: &[Member], paths: Vec<String>, options: &PlanOptions
 
     let mut crates = Vec::new();
     let mut unavailable = Vec::new();
-    let mut matrix = ["ubuntu-22.04", "windows-latest", "macos-latest"].map(|os| MatrixEntry {
+    let mut matrix = ["ubuntu-22.04", "windows-latest", "macos-15-intel"].map(|os| MatrixEntry {
         os,
         packages: Vec::new(),
     });
