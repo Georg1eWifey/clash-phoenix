@@ -26,7 +26,7 @@ Download a build from [Releases](https://github.com/Georg1eWifey/clash-phoenix/r
 - macOS: `.dmg` (Intel, Apple Silicon). Not notarized, so Gatekeeper will complain on first launch.
 - Linux: `.deb` and `.rpm` (x64, arm64, armv7). The armv7 build only runs on Wayland.
 
-The app checks for updates once a day, downloads them in the background and shows a button in the sidebar when one is ready to install. You can turn that off in Settings. Linux was tested in a VM under Sway on native Wayland. Hyprland itself and macOS haven't been tested by hand.
+The app checks for updates once a day, downloads them in the background and shows a button in the sidebar when one is ready to install. You can turn that off in Settings. Linux was tested in a VM under Sway on native Wayland. Hyprland and macOS haven't been tested by hand.
 
 Close any other proxy manager before turning on system proxy or TUN, or they'll fight over ports, DNS, TUN, and the service. Phoenix uses its own config directory (`io.github.georg1ewifey.clash-phoenix`) and leaves your Verge config alone, so import your profiles if you're moving over.
 
@@ -51,7 +51,7 @@ cargo build --locked --release -p clash-phoenix
 cargo xtask package
 ```
 
-`prepare` downloads Mihomo and the bundled runtime files (service helpers, geo databases); keep them next to the binary. `package` writes a portable archive (or `.app` bundle on macOS) to `target/release/dist`. Pass `--installer` if you want platform installers instead.
+`prepare` downloads Mihomo and the bundled runtime files (service helpers, geo databases); keep them next to the binary. `package` writes a portable archive (or `.app` bundle on macOS) to `target/release/dist`. Pass `--installer` to build the platform installers too.
 
 Pushing a version tag has GitHub Actions build and publish every target; see [Releasing](CONTRIBUTING.md#releasing).
 

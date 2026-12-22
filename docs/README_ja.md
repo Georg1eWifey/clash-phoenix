@@ -2,8 +2,6 @@
 
 <h1 align="center">Clash Phoenix</h1>
 
-<p align="center">Rust と GPUI で構築された Mihomo 向けネイティブデスクトップクライアント</p>
-
 <p align="center">
   <a href="../README.md">English</a> · <a href="README_zh.md">简体中文</a> ·
   <a href="README_es.md">Español</a> · <a href="README_fa.md">فارسی</a> ·
@@ -13,57 +11,39 @@
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="preview_light.png">
-  <img src="preview_dark.png" alt="プロファイルとネットワーク制御、ルーティングモード、リアルタイムのアップロード・ダウンロードグラフを表示する Clash Phoenix のホーム画面">
+  <img src="preview_dark.png" alt="Clash Phoenix">
 </picture>
 
-Phoenix は [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) の独立フォークです。
-デスクトップ UI は Rust で書かれており、8 つのページが 1 つのネイティブウィンドウ、
-キーボード検索、動作中の Mihomo コアのライブビューを共有しています。
+[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) をフォークして、Tauri/React の UI をネイティブの Rust と GPUI に置き換えた。裏で動くのは変わらず Mihomo で、設定やプロファイルの形式もそのまま互換がある。
 
-## はじめに
+Windows 11 環境（RTX 4070 SUPER）1 台で元の Tauri 版と比べたところ、ホームが操作できるようになるまで 220 ms 対 577 ms、メモリ使用量は約 81 MiB 対 263 MiB。10万件のルール一覧が表示されるまでは 345 ms 対 1,015 ms だった。あくまで 1 台での実測で、計測方法は [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md) にまとめてある。
 
-1. [このリポジトリのリリース](https://github.com/Georg1eWifey/clash-phoenix/releases)からビルドをインストールするか、
-   [ソースからビルド](#ソースからビルド)してください。アーカイブ版を使う場合は、起動前にディレクトリ全体を展開してください。
-2. **プロファイル**でサブスクリプション URL を貼り付けて**インポート**を選ぶか、**新規作成 → ローカル**から YAML ファイルを開きます。
-   使用するプロファイルを選択してください。
-3. **プロキシ**を開いてノードを選び、遅延を確認します。**ルール**モードはプロファイルのルーティングルールに従います。
-4. **ホーム**で**システムプロキシ**を有効にすると、OS のプロキシ設定に従うアプリで利用できます。
-   **TUN** には追加の権限が必要であり、システムサービスが必要になる場合があります。
+## インストール
 
-Phoenix は独自の設定ディレクトリを使用します。移行する場合は、既存ファイルのコピーを保持したうえで、
-利用するプロファイルをインポートしてください。システム全体のルーティングを有効にする前に、他のプロキシ管理クライアントを終了してください。
-2 つのクライアントが同じポート、システムプロキシ、DNS、TUN デバイス、特権サービスを競合させる可能性があります。
+[Releases](https://github.com/Georg1eWifey/clash-phoenix/releases) からビルドをダウンロードする：
 
-## 主な画面と操作
+- Windows：`setup.exe`（x64、arm64）。コード署名していないため SmartScreen の警告が出ることがある。
+- macOS：`.dmg`（Intel、Apple Silicon）。公証していないため初回起動時に Gatekeeper が警告を出す。
+- Linux：`.deb` と `.rpm`（x64、arm64、armv7）。armv7 ビルドは Wayland のみ対応。
 
-- **ホーム**ではリアルタイムの通信量、コアのメモリ使用量、接続数、ネットワーク状態を確認できます。グラフにカーソルを合わせると
-  時刻と正確な速度が表示されます。1 分・5 分・10 分の切り替えや、スムージングの切り替えにも対応しています。
-- **プロキシ**はノードをグループ表示し、プロファイルごとの選択を記憶するほか、遅延テスト、並び替え、チェーンに対応します。
-- **プロファイル**はサブスクリプション、YAML、JavaScript 拡張、プロファイル固有のルールを管理します。
-- **接続**ではセッションの確認と切断、列の並び替え、クイックルールの作成ができます。
-- **ルール**は有効なルールセットの検索とプロバイダー一覧表示に対応します。**ログ**ではリアルタイムのメッセージを一時停止・フィルタリングできます。
-- **テスト**は現在のルート経由で接続性を確認します。**設定**にはポート、DNS、
-  コントローラー、バックアップ、ホットキー、自動起動、外観が含まれます。
+アプリは 1 日 1 回アップデートを確認してバックグラウンドでダウンロードし、インストール準備ができたらサイドバーにボタンを出す。不要なら「設定」でオフにできる。Linux は VM 上のネイティブ Wayland 環境の Sway で動作確認した。Hyprland と macOS はまだ手動で確認していない。
 
-| Windows・Linux | macOS | 操作 |
+システムプロキシや TUN をオンにする前に、他のプロキシ管理クライアントは終了しておくこと。ポート、DNS、TUN、サービスを取り合ってしまう。Phoenix は独自の設定ディレクトリ（`io.github.georg1ewifey.clash-phoenix`）を使い Verge の設定には触らないので、移行する場合はプロファイルをインポートする。
+
+## ショートカット
+
+| Windows / Linux | macOS | 操作 |
 | --- | --- | --- |
-| Ctrl+K | ⌘K | ページまたは設定を検索 |
-| Ctrl+F | ⌘F | 利用可能な検索欄にフォーカス |
-| Ctrl+1 ～ Ctrl+8 | ⌘1 ～ ⌘8 | サイドバーの並び順でページを開く |
-| Ctrl+, | ⌘, | 設定を開く |
-| Ctrl+B | ⌘B | サイドバーの表示を切り替え |
-| Ctrl+R | ⌘R | 現在のビューを再読み込み |
-| Ctrl+W | ⌘W | ダッシュボードを閉じる |
+| `Ctrl+K` | `⌘K` | ページや設定へ移動 |
+| `Ctrl+F` | `⌘F` | 現在のページの検索欄にフォーカス |
+| `Ctrl+1` ～ `Ctrl+8` | `⌘1` ～ `⌘8` | サイドバーの並び順でページを切り替え |
+| `Ctrl+,` | `⌘,` | 設定を開く |
+| `Ctrl+B` | `⌘B` | サイドバーの表示を切り替え |
+| `Ctrl+W` | `⌘W` | ウィンドウをトレイに隠す |
 
-**設定 → テーマモード**からシステム設定に追従するか、Rosé Pine、Moon、Dawn を選択できます。
-Phoenix のロゴマークはパレットとカスタムアクセントカラーに連動します。Maple Mono NF フォントを同梱しています。
-設定検索で**グラフィックス**を検索すると、使用中のレンダラーとデバイスを確認できます。GPUI は Windows で Direct3D 11、
-Linux で Vulkan と OpenGL に対応した wgpu、macOS で Metal を使用します。
+## ビルド
 
-## ソースからビルド
-
-rustup で Rust をインストールし、[各プラットフォームのネイティブ前提条件](../CONTRIBUTING.md#development-setup)を整えてください。
-Cargo は [rust-toolchain.toml](../rust-toolchain.toml) に固定されたバージョンを使用します。
+rustup で Rust を入れ（バージョンは [rust-toolchain.toml](../rust-toolchain.toml) に固定）、[CONTRIBUTING.md](../CONTRIBUTING.md#development-setup) にあるネイティブの依存パッケージをインストールする。
 
 ```sh
 cargo xtask prepare --release
@@ -71,18 +51,12 @@ cargo build --locked --release -p clash-phoenix
 cargo xtask package
 ```
 
-最後のコマンドは `target/release/dist` に出力します。各プラットフォーム向けインストーラーには `cargo xtask package --installer` を
-使用してください。準備ステップではコア、サービス補助ツール、地理データベースをダウンロードします。
-これらのファイルはアプリと一緒に保持してください。デスクトップ版のビルドは一貫して Cargo を使用します。
+`prepare` は Mihomo と同梱のランタイムファイル（サービス補助ツールや geo データベース）をダウンロードするので、バイナリと同じ場所に置いておく。`package` は `target/release/dist` にポータブルアーカイブ（macOS は `.app` バンドル）を出力する。各プラットフォーム用のインストーラーも欲しい場合は `--installer` を付ける。
 
-## このフォークについて
+バージョンタグをプッシュすると GitHub Actions が全ターゲットをビルドして公開する。詳しくは[リリース手順](../CONTRIBUTING.md#releasing)を参照。
 
-上流の分岐元は [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c) です。
-Phoenix は互換性のある設定・プロファイル形式と、別途配布される
-[Mihomo](https://github.com/MetaCubeX/mihomo) コアおよび[サービス](https://github.com/clash-verge-rev/clash-verge-service-ipc)を引き継いでいます。
-[GPUI](https://github.com/zed-industries/gpui)、[GPUI Component](https://github.com/longbridge/gpui-component)、
-[Rosé Pine](https://rosepinetheme.com/en/palette/)、[Maple Mono](https://github.com/subframe7536/maple-font)、
-Material アイコンを使用しています。詳細は[ライセンスとクレジット](NOTICE.md)を参照してください。
+## クレジット
 
-[プライバシー](../PRIVACY.md) · [パフォーマンス計測](../scripts/perf/GUIDE.md) ·
-[コントリビューション](../CONTRIBUTING.md) · [変更履歴](../Changelog.md) · [GPL-3.0](../LICENSE)
+[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) の [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c) からフォーク。[Mihomo](https://github.com/MetaCubeX/mihomo)、[clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc)、[GPUI](https://github.com/zed-industries/gpui)、[GPUI Component](https://github.com/longbridge/gpui-component)、[Rosé Pine](https://rosepinetheme.com/en/palette/)、[Maple Mono](https://github.com/subframe7536/maple-font) を使用している。ライセンスとクレジットの詳細は [docs/NOTICE.md](NOTICE.md) を参照。
+
+[プライバシー](../PRIVACY.md) · [コントリビューション](../CONTRIBUTING.md) · [変更履歴](../Changelog.md) · [GPL-3.0](../LICENSE)
