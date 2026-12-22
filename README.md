@@ -24,7 +24,7 @@ Download a build from [Releases](https://github.com/Georg1eWifey/clash-phoenix/r
 
 - Windows: `setup.exe` (x64, arm64). Not code signed, so SmartScreen may warn.
 - macOS: `.dmg` (Intel, Apple Silicon). Not notarized, so Gatekeeper will complain on first launch.
-- Linux: `.deb` and `.rpm` (x64, arm64, armv7).
+- Linux: `.deb` and `.rpm` (x64, arm64, armv7). The armv7 build only runs on Wayland.
 
 The app checks for updates once a day, downloads them in the background and shows a button in the sidebar when one is ready to install. You can turn that off in Settings. Linux was tested in a VM under Sway on native Wayland. Hyprland itself and macOS haven't been tested by hand.
 
