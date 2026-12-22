@@ -12,6 +12,7 @@ use gpui_component::{
     button::{Button, ButtonVariants as _},
     scroll::ScrollableElement as _,
 };
+use phoenix_logging::{Type, logging};
 use std::collections::HashSet;
 
 pub(super) struct Unlock {
@@ -83,7 +84,7 @@ impl Unlock {
                     continue;
                 };
                 if let Err(err) = tokio::fs::write(&path, data).await {
-                    log::warn!("Could not cache media check results: {err}");
+                    logging!(warn, Type::File, "Could not cache media check results: {err}");
                 }
             }
         });

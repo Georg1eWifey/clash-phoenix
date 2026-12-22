@@ -3,10 +3,10 @@
 
 mod logic;
 
+use phoenix_logging::{Type, logging};
 use std::sync::Arc;
 
 use anyhow::{Context as _, anyhow};
-use phoenix_mihomo::models::Connection;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, prelude::FluentBuilder as _, px,
@@ -18,6 +18,7 @@ use gpui_component::{
     radio::Radio,
     scroll::ScrollableElement as _,
 };
+use phoenix_mihomo::models::Connection;
 
 use super::kit::{self, button, column, muted, row, run, tr};
 use crate::{cmd, core::validate::ValidationOutcome};
@@ -163,7 +164,7 @@ async fn load(no_profile: String) -> anyhow::Result<Loaded> {
                 }
             }
         }
-        Err(err) => log::warn!("quick rule: proxy view unavailable: {err}"),
+        Err(err) => logging!(warn, Type::Config, "quick rule: proxy view unavailable: {err}"),
     }
     let rule_mode = cmd::get_clash_mode().await?.is_none_or(|mode| mode == "rule");
     Ok(Loaded {

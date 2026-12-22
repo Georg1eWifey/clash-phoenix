@@ -3,6 +3,7 @@ mod presets;
 use crate::config::{ColorScheme, IVerge, IVergeTheme};
 use gpui::{App, Hsla, Styled as _, Svg, WindowAppearance, px, rgb, rgba, svg};
 use gpui_component::{ActiveTheme as _, Theme, ThemeMode, highlighter::SyntaxColors};
+use phoenix_logging::{Type, logging};
 use std::sync::Arc;
 
 pub(super) fn presets() -> &'static [ColorScheme] {
@@ -21,7 +22,7 @@ pub(crate) fn install_fonts(cx: &App) {
     if let Err(err) = cx.text_system().add_fonts(vec![Cow::Borrowed(include_bytes!(
         "../../assets/fonts/TwemojiFlags.ttf"
     ))]) {
-        log::warn!("Failed to load the bundled flags: {err}");
+        logging!(warn, Type::Window, "Failed to load the bundled flags: {err}");
     }
     if !cx
         .text_system()
@@ -33,7 +34,7 @@ pub(crate) fn install_fonts(cx: &App) {
             Cow::Borrowed(include_bytes!("../../assets/fonts/MapleMono-NF-Bold.ttf")),
         ])
     {
-        log::warn!("Failed to load bundled Maple Mono NF: {err}");
+        logging!(warn, Type::Window, "Failed to load bundled Maple Mono NF: {err}");
     }
 }
 

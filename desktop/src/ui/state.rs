@@ -1,6 +1,7 @@
 //! Native equivalents of local view preferences. Runtime and profile settings
 //! belong to Config. Only display choices belong here.
 use gpui::{App, Global};
+use phoenix_logging::{Type, logging};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 use std::{borrow::Cow, marker::PhantomData, sync::Arc};
@@ -26,10 +27,10 @@ impl Store {
             match tokio::fs::read(&path).await {
                 Ok(bytes) => match serde_json::from_slice(&bytes) {
                     Ok(saved) => values = saved,
-                    Err(err) => log::warn!("Could not parse UI preferences: {err}"),
+                    Err(err) => logging!(warn, Type::Config, "Could not parse UI preferences: {err}"),
                 },
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-                Err(err) => log::warn!("Could not read UI preferences: {err}"),
+                Err(err) => logging!(warn, Type::Config, "Could not read UI preferences: {err}"),
             }
             tokio::spawn(phoenix_task::watch_task::run(
                 changes,
@@ -42,11 +43,11 @@ impl Store {
                         }
                         .await;
                         if let Err(err) = result {
-                            log::warn!("Could not save UI preferences: {err:#}");
+                            logging!(warn, Type::Config, "Could not save UI preferences: {err:#}");
                         }
                     }
                 },
-                |_| log::error!("UI preference writer panicked"),
+                |_| logging!(error, Type::Config, "UI preference writer panicked"),
             ));
         }
         Self {
@@ -81,7 +82,7 @@ impl<T: DeserializeOwned + Serialize> Preference<T> {
         }
         Arc::make_mut(&mut store.values).insert(self.0.to_string(), value);
         if store.writer.send(Some(Arc::clone(&store.values))).is_err() {
-            log::warn!("UI preferences are unavailable");
+            logging!(warn, Type::Config, "UI preferences are unavailable");
         }
     }
 }

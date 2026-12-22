@@ -9,6 +9,7 @@ use gpui::{
     quad, size,
 };
 use gpui_component::ActiveTheme as _;
+use phoenix_logging::{Type, logging};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -336,7 +337,7 @@ impl Element for LiveIcon {
             .scale(size(scale, scale))
             .translate(point(-center.x, -center.y));
         if let Err(error) = window.paint_svg(bounds, self.path.clone(), None, transformation, color, cx) {
-            log::debug!("Could not paint {}: {error}", self.path);
+            logging!(debug, Type::Window, "Could not paint {}: {error}", self.path);
         }
     }
 }

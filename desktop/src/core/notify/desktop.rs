@@ -1,3 +1,4 @@
+use phoenix_logging::{Type, logging};
 use std::borrow::Cow;
 
 use crate::utils::window_manager::WindowState;
@@ -29,7 +30,7 @@ pub const fn needs_system_notification(state: WindowState) -> bool {
 
 fn notify(tag: &'static str, title: Cow<'_, str>, body: Cow<'_, str>) {
     if let Err(error) = crate::desktop::system_notification(tag, title.into_owned(), body.into_owned()) {
-        log::warn!("Could not queue system notification: {error}");
+        logging!(warn, Type::System, "Could not queue system notification: {error}");
     }
 }
 

@@ -20,6 +20,7 @@ mod search;
 mod settings;
 mod state;
 mod streams;
+use phoenix_logging::{Type, logging};
 pub(crate) use state::Store;
 mod style;
 pub(crate) use style::install_fonts;
@@ -39,7 +40,6 @@ use crate::{
     desktop,
     utils::{resolve, window_manager::WindowManager},
 };
-use phoenix_draft::SharedDraft;
 use gpui::{
     AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, StatefulInteractiveElement as _, Styled as _, Window, div, img, prelude::FluentBuilder as _, px,
@@ -50,6 +50,7 @@ use gpui_component::{
     menu::{ContextMenuExt as _, PopupMenuItem},
 };
 use kit::{button, column, error, row, run, tr};
+use phoenix_draft::SharedDraft;
 use std::{collections::VecDeque, time::Duration};
 use style::icon;
 
@@ -573,7 +574,7 @@ impl Workspace {
                 }
             }
             FrontendEvent::ProfileChanged { current_profile_id } => {
-                log::debug!("Profile changed to {current_profile_id}");
+                logging!(debug, Type::Config, "Profile changed to {current_profile_id}");
                 self.refresh(cx);
             }
             FrontendEvent::TimerUpdated { profile_index } => {

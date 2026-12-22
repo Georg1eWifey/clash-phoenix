@@ -6,6 +6,7 @@ use gpui::{
     Window, canvas, div, fill, linear_color_stop, linear_gradient, point, prelude::FluentBuilder as _, px, size,
 };
 use gpui_component::ActiveTheme as _;
+use phoenix_logging::{Type, logging};
 use std::{
     cell::RefCell,
     collections::VecDeque,
@@ -36,7 +37,7 @@ pub(super) fn receive<M: serde::de::DeserializeOwned + Send + 'static, T: Send +
                             }
                         }
                     }
-                    Err(err) => log::debug!("Could not subscribe to {endpoint}: {err}"),
+                    Err(err) => logging!(debug, Type::Core, "Could not subscribe to {endpoint}: {err}"),
                 }
                 tokio::time::sleep(backoff).await;
                 backoff = (backoff * 2).min(Duration::from_secs(5));

@@ -16,6 +16,7 @@ use gpui::{
     TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, WindowingRequest, px, size,
 };
 use gpui_component::{Root, Theme, ThemeMode, ThemeRegistry};
+use phoenix_logging::{Type, logging};
 use std::{
     process::ExitCode,
     rc::Rc,
@@ -156,7 +157,11 @@ pub(crate) fn match_titlebar(window: &Window, cx: &App) {
             )
         };
         if status < 0 {
-            log::debug!("DWM attribute {attribute} unavailable: {status:#x}");
+            logging!(
+                debug,
+                Type::Window,
+                "DWM attribute {attribute} unavailable: {status:#x}"
+            );
         }
     }
 }
@@ -396,7 +401,7 @@ pub(crate) fn run() -> ExitCode {
                             let _ = ack.send(result.is_ok());
                         }
                         if let Err(error) = result {
-                            log::error!("Could not open dashboard: {error:#}");
+                            logging!(error, Type::Window, "Could not open dashboard: {error:#}");
                             FAILED.store(true, Ordering::Release);
                             startup::report_error(&error);
                             cx.update(|cx| cx.quit());

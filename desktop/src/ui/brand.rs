@@ -5,6 +5,7 @@ use anyhow::{Context as _, Result};
 use gpui::{App, Global, Hsla, RenderImage, Rgba, WindowAppearance, rgb};
 use gpui_component::ThemeMode;
 use image::RgbaImage;
+use phoenix_logging::{Type, logging};
 use resvg::{tiny_skia, usvg};
 use std::sync::{
     Arc,
@@ -21,7 +22,7 @@ pub(crate) fn system_appearance(appearance: WindowAppearance) {
         crate::AsyncHandler::spawn(|| async {
             let settings = crate::config::Config::verge().await.data_arc();
             if let Err(error) = crate::core::tray::Tray::global().update_icon(&settings).await {
-                log::warn!("Could not refresh the tray theme: {error}");
+                logging!(warn, Type::Window, "Could not refresh the tray theme: {error}");
             }
         });
     }
@@ -196,7 +197,7 @@ pub(super) fn install(scheme: Scheme, cx: &mut App) {
     let mut pixels = match colors.render(128, None, false) {
         Ok(image) => image,
         Err(error) => {
-            log::warn!("Could not paint themed Phoenix icon: {error}");
+            logging!(warn, Type::Window, "Could not paint themed Phoenix icon: {error}");
             return;
         }
     };
@@ -294,7 +295,7 @@ pub(crate) fn set_window_icon(hwnd: isize, scale: f32, cx: &App) {
         Ok(())
     });
     if let Err(error) = result {
-        log::warn!("Could not set Phoenix title icon: {error}");
+        logging!(warn, Type::Window, "Could not set Phoenix title icon: {error}");
     }
 }
 
