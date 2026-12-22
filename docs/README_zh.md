@@ -14,9 +14,19 @@
   <img src="preview_dark.png" alt="Clash Phoenix">
 </picture>
 
-我从 [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) fork 了过来，把原来的 Tauri/React 界面换成了原生 Rust 和 GPUI。底层跑的还是 Mihomo 内核，配置和订阅格式也和原来一样。
+Clash Phoenix 是用 Rust 和 GPUI 写的 Mihomo 原生桌面客户端。这是个独立项目，配置和订阅格式依然兼容 Clash Verge，可以直接把原来的订阅迁过来。
 
-在一台 Windows 11 机器（RTX 4070 SUPER）上和原版 Tauri 对比测过：首页到可操作是 220 ms 对 577 ms，内存占用大概 81 MiB 对 263 MiB；10 万条规则列表显示出来是 345 ms 对 1,015 ms。这只是单机数据，测法写在 [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md)。
+在 v2.6.1 上用一台 Windows 11 机器（RTX 4070 SUPER）和 Clash Verge Rev 的 Tauri 版对比测过：首页到可操作是 220 ms 对 577 ms，内存占用大概 81 MiB 对 263 MiB；10 万条规则列表显示出来是 345 ms 对 1,015 ms。这只是单机数据，测法写在 [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md)。
+
+## 主题和节点链接
+
+![六个不同主题的 Clash Phoenix 首页并排展示](themes.png)
+
+主题选择器内置 22 个预设，支持搜索和键盘操作，也可以用十种颜色自定义主题。Logo、托盘图标、图表和代码编辑器都会跟着主题变。
+
+![「添加节点」对话框正在用粘贴的链接新建订阅，并从另一个订阅复制规则](add_nodes.png)
+
+可以把分享链接（`ss`、`ssr`、`vmess`、`vless`、`trojan`、`anytls`、`hysteria`、`hysteria2`、`tuic`、`wireguard`、`http`、`socks`）或 Base64 列表粘贴到已有订阅或新建订阅里。网页订阅链接还是照常按订阅导入。新建订阅时可以复制另一个订阅的规则、规则集和代理组，复制过来的代理组会自动用上新订阅里的节点。添加的节点在更新订阅后不会丢，会出现在「编辑节点」里，也不会改动本地 YAML 文件（注释也会原样保留）。
 
 ## 安装
 
@@ -41,6 +51,10 @@
 | `Ctrl+B` | `⌘B` | 折叠/展开侧边栏 |
 | `Ctrl+W` | `⌘W` | 隐藏窗口到托盘 |
 
+鼠标侧键可以后退和前进切换页面。按住中键移动可以滚动，或者点一下中键进入自动滚动，再点一下退出。Linux 上中键用于粘贴，所以中键滚动是关闭的。
+
+点 Logo 默认打开搜索。在「设置」>「点击 Logo」里可以改成打开主题选择器、首页、设置、移动窗口（Windows），或者在其他系统上设为无操作。
+
 ## 编译
 
 先用 rustup 装好 Rust（版本锁在 [rust-toolchain.toml](../rust-toolchain.toml)），再把 [CONTRIBUTING.md](../CONTRIBUTING.md#development-setup) 里列的原生编译依赖装上。
@@ -57,6 +71,6 @@ cargo xtask package
 
 ## 致谢
 
-基于 [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) 的 [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c) 修改。用到了 [Mihomo](https://github.com/MetaCubeX/mihomo)、[clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc)、[GPUI](https://github.com/zed-industries/gpui)、[GPUI Component](https://github.com/longbridge/gpui-component)、[Rosé Pine](https://rosepinetheme.com/en/palette/) 和 [Maple Mono](https://github.com/subframe7536/maple-font)。完整的许可和署名说明见 [docs/NOTICE.md](NOTICE.md)。
+起步于 [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) 的 [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c)。用到了 [Mihomo](https://github.com/MetaCubeX/mihomo)、[clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc)、[GPUI](https://github.com/zed-industries/gpui)、[GPUI Component](https://github.com/longbridge/gpui-component) 和 [Maple Mono](https://github.com/subframe7536/maple-font)。内置主题使用了 [Rosé Pine](https://rosepinetheme.com/en/palette/) 等配色。所有来源以及完整的许可和署名说明见 [docs/NOTICE.md](NOTICE.md)。
 
 [隐私说明](../PRIVACY.md) · [参与贡献](../CONTRIBUTING.md) · [更新日志](../Changelog.md) · [GPL-3.0](../LICENSE)

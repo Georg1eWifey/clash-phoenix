@@ -11,11 +11,11 @@ units, keyboard labels and product names.
 The [language catalog](../desktop/src/ui/locale.rs) loads each section when
 the UI first needs it and clears its cache on language changes. GPUI strings
 have an English fallback. Add each new key to all shipped languages.
-Backend notifications and tray text use the [YAML catalogs](../crates/clash-verge-i18n/locales)
-and the language mapping in [clash-verge-i18n](../crates/clash-verge-i18n).
+Backend notifications and tray text use the [YAML catalogs](../crates/phoenix-i18n/locales)
+and the language mapping in [phoenix-i18n](../crates/phoenix-i18n).
 
 1. Update the matching JSON or YAML entries, preserving interpolation names.
-2. Run `cargo xtask check locales` and `cargo test --locked -p clash-verge-i18n`.
+2. Run `cargo xtask check locales` and `cargo test --locked -p phoenix-i18n`.
 3. Build the desktop client and switch languages without restarting. Check the
    new text at the minimum window size and test search in both English and
    the selected language. Verify that dialogs, menu actions and status

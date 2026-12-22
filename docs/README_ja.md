@@ -14,9 +14,19 @@
   <img src="preview_dark.png" alt="Clash Phoenix">
 </picture>
 
-[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) をフォークして、Tauri/React の UI をネイティブの Rust と GPUI に置き換えた。裏で動くのは変わらず Mihomo で、設定やプロファイルの形式もそのまま互換がある。
+Clash Phoenix は Rust と GPUI で書いた Mihomo 向けのネイティブデスクトップクライアント。独立したプロジェクトだが、設定やプロファイルの形式は Clash Verge と同じものを読めるので、そのまま移行できる。
 
-Windows 11 環境（RTX 4070 SUPER）1 台で元の Tauri 版と比べたところ、ホームが操作できるようになるまで 220 ms 対 577 ms、メモリ使用量は約 81 MiB 対 263 MiB。10万件のルール一覧が表示されるまでは 345 ms 対 1,015 ms だった。あくまで 1 台での実測で、計測方法は [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md) にまとめてある。
+v2.6.1 を Windows 11 環境（RTX 4070 SUPER）1 台で Clash Verge Rev の Tauri 版と比べたところ、ホームが操作できるようになるまで 220 ms 対 577 ms、メモリ使用量は約 81 MiB 対 263 MiB。10万件のルール一覧が表示されるまでは 345 ms 対 1,015 ms だった。あくまで 1 台での実測で、計測方法は [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md) にまとめてある。
+
+## テーマとノードリンク
+
+![異なるテーマの Clash Phoenix のホーム画面を 6 つ並べた画像](themes.png)
+
+テーマ選択画面には 22 個のプリセットがあり、検索やキーボード操作に対応している。10 色からカスタムテーマを作ることもできる。ロゴ、トレイアイコン、グラフ、コードエディタもテーマに合わせて変わる。
+
+![「ノードを追加」ダイアログで貼り付けたリンクから新しいプロファイルを作成し、別のプロファイルからルールをコピーしている画面](add_nodes.png)
+
+共有リンク（`ss`、`ssr`、`vmess`、`vless`、`trojan`、`anytls`、`hysteria`、`hysteria2`、`tuic`、`wireguard`、`http`、`socks`）や Base64 リストを、既存のプロファイルにも新規プロファイルにも貼り付けられる。サブスクリプション URL はこれまでどおりサブスクリプションとしてインポートされる。新規プロファイルでは別のプロファイルからルール、ルールプロバイダー、プロキシグループをコピーでき、コピーしたグループは新しいプロファイルのノードを使う。追加したノードはサブスクリプションの更新後も残り、「ノードを編集」に表示され、ローカルの YAML ファイルはコメントも含めて変更しない。
 
 ## インストール
 
@@ -41,6 +51,10 @@ Windows 11 環境（RTX 4070 SUPER）1 台で元の Tauri 版と比べたとこ�
 | `Ctrl+B` | `⌘B` | サイドバーの表示を切り替え |
 | `Ctrl+W` | `⌘W` | ウィンドウをトレイに隠す |
 
+マウスのサイドボタンでページを戻ったり進んだりできる。中ボタンを押しながら動かすとスクロールでき、一度クリックすれば次にクリックするまでスクロールが続く。Linux では中ボタンが貼り付けに使われるため、中ボタンスクロールは無効になっている。
+
+ロゴをクリックすると、デフォルトでは検索が開く。「設定」>「ロゴのクリック」で、テーマ選択画面、ホーム、設定、Windows ではウィンドウを移動、その他の OS では何もしないように変更できる。
+
 ## ビルド
 
 rustup で Rust を入れ（バージョンは [rust-toolchain.toml](../rust-toolchain.toml) に固定）、[CONTRIBUTING.md](../CONTRIBUTING.md#development-setup) にあるネイティブの依存パッケージをインストールする。
@@ -57,6 +71,6 @@ cargo xtask package
 
 ## クレジット
 
-[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) の [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c) からフォーク。[Mihomo](https://github.com/MetaCubeX/mihomo)、[clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc)、[GPUI](https://github.com/zed-industries/gpui)、[GPUI Component](https://github.com/longbridge/gpui-component)、[Rosé Pine](https://rosepinetheme.com/en/palette/)、[Maple Mono](https://github.com/subframe7536/maple-font) を使用している。ライセンスとクレジットの詳細は [docs/NOTICE.md](NOTICE.md) を参照。
+[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) の [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c) を出発点としている。[Mihomo](https://github.com/MetaCubeX/mihomo)、[clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc)、[GPUI](https://github.com/zed-industries/gpui)、[GPUI Component](https://github.com/longbridge/gpui-component)、[Maple Mono](https://github.com/subframe7536/maple-font) を使用している。組み込みテーマには [Rosé Pine](https://rosepinetheme.com/en/palette/) などのパレットを使っている。すべての出典とライセンス、クレジットの詳細は [docs/NOTICE.md](NOTICE.md) を参照。
 
 [プライバシー](../PRIVACY.md) · [コントリビューション](../CONTRIBUTING.md) · [変更履歴](../Changelog.md) · [GPL-3.0](../LICENSE)

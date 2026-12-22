@@ -14,9 +14,19 @@
   <img src="preview_dark.png" alt="Clash Phoenix">
 </picture>
 
-[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev)를 포크해서 Tauri/React UI를 네이티브 Rust와 GPUI로 바꿨어요. 내부에서는 여전히 Mihomo가 돌아가고, 기존 설정과 프로필 형식도 그대로 유지돼요.
+Clash Phoenix는 Rust와 GPUI로 만든 Mihomo용 네이티브 데스크톱 클라이언트예요. 별도의 독립 프로젝트지만 설정과 프로필 형식은 Clash Verge와 같은 걸 읽어서, 쓰던 프로필을 그대로 옮겨올 수 있어요.
 
-Windows 11 PC 한 대(RTX 4070 SUPER)에서 기존 Tauri 빌드와 비교해 보니, 홈 화면을 쓸 수 있게 되기까지 220 ms vs 577 ms, 메모리 사용량은 대략 81 MiB vs 263 MiB였어요. 10만 개 규칙 목록이 화면에 뜨는 시간은 345 ms vs 1,015 ms예요. PC 한 대에서 잰 결과일 뿐이고, 측정 방법은 [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md)에 적어 뒀어요.
+v2.6.1을 Windows 11 PC 한 대(RTX 4070 SUPER)에서 Clash Verge Rev의 Tauri 빌드와 비교해 보니, 홈 화면을 쓸 수 있게 되기까지 220 ms vs 577 ms, 메모리 사용량은 대략 81 MiB vs 263 MiB였어요. 10만 개 규칙 목록이 화면에 뜨는 시간은 345 ms vs 1,015 ms예요. PC 한 대에서 잰 결과일 뿐이고, 측정 방법은 [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md)에 적어 뒀어요.
+
+## 테마와 노드 링크
+
+![서로 다른 테마의 Clash Phoenix 홈 화면 여섯 개를 나란히 놓은 이미지](themes.png)
+
+테마 선택기에는 프리셋 22개가 있고 검색과 키보드 조작을 지원해요. 색상 열 가지로 직접 테마를 만들 수도 있어요. 로고, 트레이 아이콘, 차트, 코드 편집기도 테마를 따라 바뀌어요.
+
+![노드 추가 대화상자에서 붙여넣은 링크로 새 프로필을 만들고 다른 프로필의 규칙을 복사하는 화면](add_nodes.png)
+
+공유 링크(`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `wireguard`, `http`, `socks`)나 Base64 목록을 기존 프로필이나 새 프로필에 붙여넣을 수 있어요. 웹 구독 URL은 그대로 구독으로 가져와요. 새 프로필에서는 다른 프로필의 규칙, 규칙 공급자, 프록시 그룹을 복사할 수 있고, 복사된 그룹은 새 프로필의 노드를 써요. 추가한 노드는 구독을 갱신해도 그대로 남고, 프록시 편집에서 볼 수 있으며, 로컬 YAML 파일은 주석까지 포함해 건드리지 않아요.
 
 ## 설치
 
@@ -41,6 +51,10 @@ Windows 11 PC 한 대(RTX 4070 SUPER)에서 기존 Tauri 빌드와 비교해 보
 | `Ctrl+B` | `⌘B` | 사이드바 접기/펼치기 |
 | `Ctrl+W` | `⌘W` | 창을 트레이로 숨기기 |
 
+마우스 측면 버튼으로 페이지를 뒤로 가거나 앞으로 갈 수 있어요. 가운데 버튼을 누른 채 움직이면 스크롤되고, 한 번 클릭하면 다음 클릭까지 계속 스크롤돼요. Linux에서는 가운데 버튼이 붙여넣기로 쓰여서 가운데 버튼 스크롤이 꺼져 있어요.
+
+로고를 클릭하면 기본으로 검색이 열려요. 설정 > 로고 클릭에서 테마 선택기, 홈, 설정, 창 이동(Windows), 또는 다른 시스템에서는 아무 동작 안 함으로 바꿀 수 있어요.
+
 ## 빌드
 
 rustup으로 Rust를 설치하고(버전은 [rust-toolchain.toml](../rust-toolchain.toml)에 고정돼 있어요), [CONTRIBUTING.md](../CONTRIBUTING.md#development-setup)에 적힌 네이티브 사전 요구 사항도 함께 설치하세요.
@@ -57,6 +71,6 @@ cargo xtask package
 
 ## 크레딧
 
-[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev)의 [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c)에서 포크했어요. [Mihomo](https://github.com/MetaCubeX/mihomo), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component), [Rosé Pine](https://rosepinetheme.com/en/palette/), [Maple Mono](https://github.com/subframe7536/maple-font)를 사용해요. 전체 라이선스와 출처는 [docs/NOTICE.md](NOTICE.md)에 있어요.
+[Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev)의 [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c)에서 출발했어요. [Mihomo](https://github.com/MetaCubeX/mihomo), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component), [Maple Mono](https://github.com/subframe7536/maple-font)를 사용해요. 기본 테마는 [Rosé Pine](https://rosepinetheme.com/en/palette/) 등의 팔레트를 써요. 모든 출처와 전체 라이선스 및 저작권 표시는 [docs/NOTICE.md](NOTICE.md)에 있어요.
 
 [개인정보 처리방침](../PRIVACY.md) · [기여하기](../CONTRIBUTING.md) · [변경 이력](../Changelog.md) · [GPL-3.0](../LICENSE)

@@ -14,9 +14,19 @@
   <img src="preview_dark.png" alt="Clash Phoenix">
 </picture>
 
-Hice un fork de [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) y cambié la interfaz de Tauri/React por Rust nativo y GPUI. Por debajo sigue corriendo Mihomo y mantiene los mismos formatos de configuración y perfiles.
+Clash Phoenix es un cliente de escritorio nativo para Mihomo escrito en Rust y GPUI. Es un proyecto propio y sigue leyendo los mismos formatos de configuración y perfiles que Clash Verge, así que puedes traer tus perfiles.
 
-Medido en un equipo con Windows 11 (RTX 4070 SUPER) frente a la versión original de Tauri: Hogar queda lista en 220 ms frente a 577 ms y usa unos 81 MiB frente a 263 MiB de memoria. Una lista de 100k reglas aparece en 345 ms frente a 1,015 ms. Eso es solo en una máquina; el método está en [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md).
+Medido en la v2.6.1 en un equipo con Windows 11 (RTX 4070 SUPER) frente a la compilación en Tauri de Clash Verge Rev: Hogar queda lista en 220 ms frente a 577 ms y usa unos 81 MiB frente a 263 MiB de memoria. Una lista de 100k reglas aparece en 345 ms frente a 1,015 ms. Eso es solo en una máquina; el método está en [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md).
+
+## Temas y enlaces de nodos
+
+![Seis páginas de Hogar de Clash Phoenix lado a lado con distintos temas](themes.png)
+
+El selector de temas tiene 22 temas predefinidos con búsqueda y control por teclado, además de temas personalizados creados con diez colores. El logotipo, el icono de la bandeja, los gráficos y los editores de código siguen el tema.
+
+![El cuadro de diálogo Añadir nodos creando un nuevo perfil a partir de enlaces pegados con reglas copiadas de otro perfil](add_nodes.png)
+
+Puedes pegar enlaces compartidos (`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `wireguard`, `http`, `socks`) o una lista en Base64 en un perfil existente o en uno nuevo. Las URL de suscripción web se siguen importando como suscripciones. Un perfil nuevo puede copiar las reglas, los proveedores de reglas y los grupos de proxy de otro perfil, y los grupos copiados usan los nodos del perfil nuevo. Los nodos añadidos sobreviven a las actualizaciones de la suscripción, aparecen en Editar nodos y dejan intactos los archivos YAML locales, comentarios incluidos.
 
 ## Instalación
 
@@ -41,6 +51,10 @@ Cierra cualquier otro gestor de proxies antes de activar el proxy del sistema o 
 | `Ctrl+B` | `⌘B` | Mostrar u ocultar la barra lateral |
 | `Ctrl+W` | `⌘W` | Ocultar ventana en la bandeja |
 
+Los botones laterales del ratón van atrás y adelante entre páginas. Mantén pulsado el botón central y mueve para desplazarte, o haz clic una vez para seguir desplazándote hasta el siguiente clic. El desplazamiento con el botón central está desactivado en Linux, donde sirve para pegar.
+
+Al hacer clic en el logotipo se abre la búsqueda por defecto. Ajustes > Clic en el logotipo permite cambiarlo al selector de temas, Hogar, Ajustes, mover la ventana en Windows, o no hacer nada en otros sistemas.
+
 ## Compilar
 
 Instala Rust con rustup (la versión está fijada en [rust-toolchain.toml](../rust-toolchain.toml)) y las dependencias nativas que figuran en [CONTRIBUTING.md](../CONTRIBUTING.md#development-setup).
@@ -57,6 +71,6 @@ Al subir una etiqueta de versión, GitHub Actions compila y publica todos los de
 
 ## Créditos
 
-Fork de [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) en el commit [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). Usa [Mihomo](https://github.com/MetaCubeX/mihomo), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component), [Rosé Pine](https://rosepinetheme.com/en/palette/) y [Maple Mono](https://github.com/subframe7536/maple-font). Las licencias y atribuciones completas están en [docs/NOTICE.md](NOTICE.md).
+Partió de [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) en el commit [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). Usa [Mihomo](https://github.com/MetaCubeX/mihomo), [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc), [GPUI](https://github.com/zed-industries/gpui), [GPUI Component](https://github.com/longbridge/gpui-component) y [Maple Mono](https://github.com/subframe7536/maple-font). Los temas integrados usan la paleta de [Rosé Pine](https://rosepinetheme.com/en/palette/) y otras. Todas las fuentes, con sus licencias y atribuciones completas, están en [docs/NOTICE.md](NOTICE.md).
 
 [Privacidad](../PRIVACY.md) · [Contribuir](../CONTRIBUTING.md) · [Cambios](../Changelog.md) · [GPL-3.0](../LICENSE)

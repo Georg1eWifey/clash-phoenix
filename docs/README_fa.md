@@ -14,9 +14,19 @@
   <img src="preview_dark.png" alt="Clash Phoenix">
 </picture>
 
-من [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) را فورک کردم و رابط کاربری Tauri/React آن را با Rust بومی و GPUI عوض کردم. زیر کار همچنان Mihomo اجرا می‌شود و همان فرمت‌های کانفیگ و پروفایل قبلی را نگه داشته است.
+Clash Phoenix یک کلاینت دسکتاپ بومی برای Mihomo است که با Rust و GPUI نوشته شده. این یک پروژهٔ مستقل است، اما همچنان همان فرمت‌های کانفیگ و پروفایل Clash Verge را می‌خواند تا بتوانید پروفایل‌هایتان را منتقل کنید.
 
-روی یک سیستم Windows 11 (با RTX 4070 SUPER) در مقایسه با نسخهٔ اصلی Tauri اندازه گرفتم: صفحهٔ Home در 220 ms در برابر 577 ms آمادهٔ استفاده می‌شود و حدود 81 MiB در برابر 263 MiB رم مصرف می‌کند. یک لیست با 100k قانون هم در 345 ms در برابر 1,015 ms نمایش داده می‌شود. البته این فقط روی یک سیستم بوده؛ روش تست در [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md) آمده است.
+در نسخهٔ v2.6.1 روی یک سیستم Windows 11 (با RTX 4070 SUPER) در مقایسه با بیلد Tauri از Clash Verge Rev اندازه گرفتم: صفحهٔ Home در 220 ms در برابر 577 ms آمادهٔ استفاده می‌شود و حدود 81 MiB در برابر 263 MiB رم مصرف می‌کند. یک لیست با 100k قانون هم در 345 ms در برابر 1,015 ms نمایش داده می‌شود. البته این فقط روی یک سیستم بوده؛ روش تست در [scripts/perf/GUIDE.md](../scripts/perf/GUIDE.md) آمده است.
+
+## تم‌ها و لینک‌های گره
+
+![شش صفحهٔ Home در Clash Phoenix کنار هم با تم‌های مختلف](themes.png)
+
+انتخاب‌گر تم شامل 22 تم آماده با جستجو و کنترل با صفحه‌کلید است، به‌علاوهٔ تم‌های سفارشی که از ده رنگ ساخته می‌شوند. نشان، آیکون سینی سیستم، نمودارها و ویرایشگرهای کد هم از تم پیروی می‌کنند.
+
+![پنجرهٔ افزودن گره‌ها در حال ساخت یک پروفایل جدید از لینک‌های پیست‌شده با قوانین کپی‌شده از پروفایل دیگر](add_nodes.png)
+
+می‌توانید لینک‌های اشتراک‌گذاری (`ss`، `ssr`، `vmess`، `vless`، `trojan`، `anytls`، `hysteria`، `hysteria2`، `tuic`، `wireguard`، `http`، `socks`) یا یک لیست Base64 را در یک پروفایل موجود یا جدید پیست کنید. لینک‌های سابسکریپشن وب همچنان به‌عنوان اشتراک ایمپورت می‌شوند. یک پروفایل جدید می‌تواند قوانین، ارائه‌دهندگان قوانین و گروه‌های پروکسی یک پروفایل دیگر را کپی کند و گروه‌های کپی‌شده از گره‌های پروفایل جدید استفاده می‌کنند. گره‌های اضافه‌شده پس از به‌روزرسانی اشتراک هم باقی می‌مانند، در بخش «ویرایش پروکسی‌ها» نمایش داده می‌شوند و فایل‌های YAML محلی را، از جمله کامنت‌ها، دست‌نخورده نگه می‌دارند.
 
 ## نصب
 
@@ -41,6 +51,10 @@
 | `Ctrl+B` | `⌘B` | باز و بسته کردن نوار کناری |
 | `Ctrl+W` | `⌘W` | پنهان کردن پنجره در سینی سیستم |
 
+دکمه‌های کناری ماوس بین صفحه‌ها عقب و جلو می‌روند. برای اسکرول، دکمهٔ میانی ماوس را نگه دارید و حرکت دهید، یا یک بار کلیک کنید تا اسکرول تا کلیک بعدی ادامه داشته باشد. اسکرول با دکمهٔ میانی در لینوکس خاموش است، چون آنجا متن پیست می‌کند.
+
+کلیک روی نشان به‌طور پیش‌فرض جستجو را باز می‌کند. از مسیر تنظیمات ← کلیک روی نشان می‌توانید آن را به انتخاب‌گر تم، Home، تنظیمات، جابه‌جایی پنجره در ویندوز یا هیچ‌کدام در سیستم‌های دیگر تغییر دهید.
+
 ## بیلد از سورس
 
 اول Rust را با rustup نصب کنید (نسخه در [rust-toolchain.toml](../rust-toolchain.toml) ثابت شده) و پیش‌نیازهای بومی فهرست‌شده در [CONTRIBUTING.md](../CONTRIBUTING.md#development-setup) را هم نصب کنید.
@@ -57,6 +71,6 @@ cargo xtask package
 
 ## منابع و قدردانی
 
-فورک‌شده از [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) در کامیت [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). از [Mihomo](https://github.com/MetaCubeX/mihomo)، [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc)، [GPUI](https://github.com/zed-industries/gpui)، [GPUI Component](https://github.com/longbridge/gpui-component)، [Rosé Pine](https://rosepinetheme.com/en/palette/) و [Maple Mono](https://github.com/subframe7536/maple-font) استفاده می‌کند. متن کامل مجوزها و قدردانی‌ها در [docs/NOTICE.md](NOTICE.md) آمده است.
+شروع‌شده از [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) در کامیت [65ebc190](https://github.com/clash-verge-rev/clash-verge-rev/commit/65ebc19020012b793ff3d48ad273aa648b57635c). از [Mihomo](https://github.com/MetaCubeX/mihomo)، [clash-verge-service-ipc](https://github.com/clash-verge-rev/clash-verge-service-ipc)، [GPUI](https://github.com/zed-industries/gpui)، [GPUI Component](https://github.com/longbridge/gpui-component) و [Maple Mono](https://github.com/subframe7536/maple-font) استفاده می‌کند. تم‌های داخلی از پالت رنگ [Rosé Pine](https://rosepinetheme.com/en/palette/) و چند پالت دیگر استفاده می‌کنند. همهٔ منابع، همراه با متن کامل مجوزها و قدردانی‌ها، در [docs/NOTICE.md](NOTICE.md) آمده‌اند.
 
 [حریم خصوصی](../PRIVACY.md) · [مشارکت](../CONTRIBUTING.md) · [تغییرات](../Changelog.md) · [GPL-3.0](../LICENSE)
