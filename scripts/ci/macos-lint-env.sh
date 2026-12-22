@@ -9,7 +9,9 @@ target=x86_64_apple_darwin
 root="${RUNNER_TEMP:?}/apple-stubs"
 mkdir -p "$root/bin" "$root/sdk"
 
-cat > "$root/bin/cc" <<'STUB'
+# This directory joins PATH, and rustc links host build scripts with `cc`, so the
+# stand-ins must not use that name.
+cat > "$root/bin/apple-cc" <<'STUB'
 #!/usr/bin/env bash
 out=''
 while (($#)); do
@@ -24,7 +26,7 @@ done
 [[ -z "$out" ]] || : > "$out"
 STUB
 
-cat > "$root/bin/ar" <<'STUB'
+cat > "$root/bin/apple-ar" <<'STUB'
 #!/usr/bin/env bash
 for arg in "$@"; do
   [[ "$arg" != *.a ]] || printf '!<arch>\n' > "$arg"
@@ -48,10 +50,10 @@ STUB
 chmod +x "$root/bin/"*
 echo "$root/bin" >> "${GITHUB_PATH:-/dev/stdout}"
 {
-  echo "CC_$target=$root/bin/cc"
-  echo "CXX_$target=$root/bin/cc"
-  echo "AR_$target=$root/bin/ar"
-  echo "RANLIB_$target=$root/bin/ar"
+  echo "CC_$target=$root/bin/apple-cc"
+  echo "CXX_$target=$root/bin/apple-cc"
+  echo "AR_$target=$root/bin/apple-ar"
+  echo "RANLIB_$target=$root/bin/apple-ar"
   echo "SDKROOT=$root/sdk"
   echo "MACOSX_DEPLOYMENT_TARGET=11.0"
   echo "RUSTC_WRAPPER=$root/bin/rustc-wrapper"
