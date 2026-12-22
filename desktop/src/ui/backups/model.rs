@@ -1,7 +1,7 @@
 use chrono::{DateTime, Local, NaiveDateTime, TimeZone as _, Utc};
 use tristr::alias::String as TriString;
 
-use crate::{config::IVerge, feat::LocalBackupFile};
+use crate::{cmd::CommandFailure, config::IVerge, feat::LocalBackupFile, ui::kit};
 use reqwest_dav::list_cmd::ListFile;
 
 pub(super) const PAGE_SIZE: usize = 8;
@@ -72,6 +72,7 @@ pub(super) struct WebDavSnapshot {
     pub(super) url: String,
     pub(super) username: String,
     pub(super) password: String,
+    pub(super) accept_invalid_certs: bool,
 }
 
 impl WebDavSnapshot {
@@ -80,6 +81,7 @@ impl WebDavSnapshot {
             url: opt_tristr(verge.webdav_url.as_ref()),
             username: opt_tristr(verge.webdav_username.as_ref()),
             password: opt_tristr(verge.webdav_password.as_ref()),
+            accept_invalid_certs: verge.webdav_accept_invalid_certs.unwrap_or_default(),
         }
     }
 
@@ -93,7 +95,7 @@ impl WebDavSnapshot {
         if url.is_empty() && username.is_empty() && self.password.is_empty() {
             return String::new();
         }
-        format!("{url}\0{username}\0{}", self.password)
+        format!("{url}\0{username}\0{}\0{}", self.password, self.accept_invalid_certs)
     }
 }
 
@@ -375,6 +377,19 @@ pub(super) fn parse_interval_hours(raw: &str) -> Option<u64> {
         .round()
         .clamp(MIN_INTERVAL_HOURS as f64, MAX_INTERVAL_HOURS as f64);
     Some(rounded as u64)
+}
+
+pub(super) fn describe_webdav_failure(error: &anyhow::Error) -> String {
+    let code = error
+        .downcast_ref::<CommandFailure>()
+        .and_then(|failure| failure.code.as_deref());
+    if code == Some("WEBDAV_CERTIFICATE_UNTRUSTED") {
+        return kit::tr(
+            "settings.modals.backup.webdav.certificateRejected",
+            "The server's certificate could not be verified. If this is your own server with a self-signed certificate, turn on \"Allow invalid certificates\" and save.",
+        );
+    }
+    error.to_string()
 }
 
 pub(super) fn format_template(template: &str, replacements: &[(&str, &str)]) -> String {

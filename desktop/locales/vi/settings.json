@@ -458,7 +458,10 @@
         "unchecked": "Chưa kiểm tra",
         "ready": "Đã kết nối",
         "failed": "Kết nối thất bại",
-        "unsavedHint": "Hãy lưu thay đổi trước khi sao lưu hoặc làm mới WebDAV. Xóa tất cả các trường rồi lưu để gỡ thông tin đăng nhập."
+        "unsavedHint": "Hãy lưu thay đổi trước khi sao lưu hoặc làm mới WebDAV. Xóa tất cả các trường rồi lưu để gỡ thông tin đăng nhập.",
+        "acceptInvalidCerts": "Cho phép chứng chỉ không hợp lệ",
+        "acceptInvalidCertsHelper": "Chỉ dùng cho máy chủ bạn tin cậy, chẳng hạn máy chủ tại nhà dùng chứng chỉ tự ký.",
+        "certificateRejected": "Không thể xác minh chứng chỉ của máy chủ. Nếu đây là máy chủ của bạn dùng chứng chỉ tự ký, hãy bật \"Cho phép chứng chỉ không hợp lệ\" rồi lưu."
       },
       "table": {
         "filename": "Tên tệp",

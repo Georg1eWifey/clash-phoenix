@@ -430,6 +430,7 @@ const ENTRIES: &[Entry] = &[
     BACKUP.entry("settings.modals.backup.auto.changeLabel", "Backup on critical changes", "changeLabel backup 备份"),
     BACKUP_HISTORY.entry("settings.modals.backup.history.title", "Backup history", "备份 历史 恢复 删除 restore delete history"),
     BACKUP_WEBDAV.entry("shared.labels.password", "Password", "webdav password"),
+    BACKUP_WEBDAV.entry("settings.modals.backup.webdav.acceptInvalidCerts", "Allow invalid certificates", "webdav certificate self-signed tls https 证书 自签名"),
     BACKUP_WEBDAV.entry("shared.actions.save", "Save", "webdav save"),
     BACKUP_WEBDAV.entry("settings.modals.backup.actions.backup", "Backup", "webdav backup"),
     BACKUP_WEBDAV.entry("shared.actions.refresh", "Refresh", "webdav refresh"),

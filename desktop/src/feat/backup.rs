@@ -99,11 +99,12 @@ pub(super) async fn reload_and_apply_verge_config(
     Ok(())
 }
 
-/// Reloads restored configs into memory while preserving WebDAV credentials.
+/// Reloads restored configs into memory while preserving the WebDAV settings.
 async fn finalize_restored_verge_config(
     webdav_url: Option<String>,
     webdav_username: Option<String>,
     webdav_password: Option<String>,
+    webdav_accept_invalid_certs: Option<bool>,
 ) -> Result<()> {
     let config_write = Config::lock_config_write().await;
 
@@ -112,6 +113,7 @@ async fn finalize_restored_verge_config(
     restored.webdav_url = webdav_url;
     restored.webdav_username = webdav_username;
     restored.webdav_password = webdav_password;
+    restored.webdav_accept_invalid_certs = webdav_accept_invalid_certs;
     restored.save_file().await?;
 
     let disable_system_proxy = !restored.enable_system_proxy.unwrap_or_default();
@@ -161,15 +163,16 @@ pub async fn delete_webdav_backup(filename: String) -> Result<()> {
     })
 }
 
-/// Backup creation strips the WebDAV credentials, so the live ones are kept.
+/// Backup creation strips the WebDAV settings, so the live ones are kept.
 async fn restore_backup_archive(path: PathBuf) -> Result<()> {
-    let (webdav_url, webdav_username, webdav_password) = {
+    let (webdav_url, webdav_username, webdav_password, webdav_accept_invalid_certs) = {
         let verge = Config::verge().await;
         let verge = verge.latest_arc();
         (
             verge.webdav_url.clone(),
             verge.webdav_username.clone(),
             verge.webdav_password.clone(),
+            verge.webdav_accept_invalid_certs,
         )
     };
 
@@ -184,7 +187,13 @@ async fn restore_backup_archive(path: PathBuf) -> Result<()> {
     .map_err(|join| anyhow!("backup extraction task failed: {join}"))??;
 
     let _profile_write = crate::config::profiles::PROFILE_WRITE_LOCK.lock().await;
-    finalize_restored_verge_config(webdav_url, webdav_username, webdav_password).await
+    finalize_restored_verge_config(
+        webdav_url,
+        webdav_username,
+        webdav_password,
+        webdav_accept_invalid_certs,
+    )
+    .await
 }
 
 #[tracing::instrument(skip_all, level = "info", fields(filename = %filename))]

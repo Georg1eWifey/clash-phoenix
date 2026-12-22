@@ -458,7 +458,10 @@
         "unchecked": "Não verificado",
         "ready": "Conectado",
         "failed": "Falha na conexão",
-        "unsavedHint": "Salve as alterações antes de fazer backup ou atualizar o WebDAV. Limpe todos os campos e salve para remover as credenciais."
+        "unsavedHint": "Salve as alterações antes de fazer backup ou atualizar o WebDAV. Limpe todos os campos e salve para remover as credenciais.",
+        "acceptInvalidCerts": "Permitir certificados inválidos",
+        "acceptInvalidCertsHelper": "Apenas para um servidor em que você confia, como um servidor doméstico com certificado autoassinado.",
+        "certificateRejected": "Não foi possível verificar o certificado do servidor. Se este for o seu próprio servidor com certificado autoassinado, ative \"Permitir certificados inválidos\" e salve."
       },
       "table": {
         "filename": "Nome do Arquivo",

@@ -1427,6 +1427,7 @@ dependencies = [
  "qrcode",
  "quick-xml 0.42.0",
  "raw-window-handle",
+ "rcgen",
  "regex",
  "reqwest 0.13.5",
  "reqwest_dav",

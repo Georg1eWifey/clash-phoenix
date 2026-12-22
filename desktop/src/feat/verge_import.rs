@@ -7,6 +7,7 @@ use crate::{
     constants::files::DNS_CONFIG,
     core::{
         CoreManager, Timer,
+        backup::WEBDAV_KEYS,
         notify::{Refresh, announce},
         tray::Tray,
     },
@@ -25,7 +26,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const WEBDAV_KEYS: [&str; 3] = ["webdav_url", "webdav_username", "webdav_password"];
 const PROTECTED_CLASH_KEYS: [&str; 4] = [
     "secret",
     "external-controller",
@@ -131,7 +131,7 @@ pub(crate) fn prepare_imported_verge(
         _ => bail!("Clash Verge verge.yaml must be a YAML mapping"),
     };
 
-    // WebDAV fields are encrypted with Clash Verge's own key; strip them before deserializing.
+    // WebDAV credentials are encrypted with Clash Verge's own key; strip them before deserializing.
     for key in WEBDAV_KEYS {
         map.remove(key);
     }
@@ -747,6 +747,7 @@ clash_core: verge-mihomo-alpha
 webdav_url: "YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXoxMjM0NTY="
 webdav_username: "not-valid-base64!!!"
 webdav_password: "ZmFrZS1lbmNyeXB0ZWQtYmxvYg=="
+webdav_accept_invalid_certs: true
 unknown_verge_only_flag: true
 "#;
 
@@ -759,6 +760,7 @@ unknown_verge_only_flag: true
         assert_eq!(without_alpha.webdav_url.as_deref(), Some("https://phoenix.example/dav"));
         assert_eq!(without_alpha.webdav_username.as_deref(), Some("phoenix-user"));
         assert_eq!(without_alpha.webdav_password.as_deref(), Some("phoenix-pass"));
+        assert_eq!(without_alpha.webdav_accept_invalid_certs, None);
         assert_eq!(without_alpha.clash_core.as_deref(), Some(IVerge::BUNDLED_CLASH_CORE));
 
         let with_alpha = prepare_imported_verge(verge_yaml, &current, |core| core == "verge-mihomo-alpha")?;

@@ -458,7 +458,10 @@
         "unchecked": "Kontrol edilmedi",
         "ready": "Bağlandı",
         "failed": "Bağlantı başarısız",
-        "unsavedHint": "WebDAV yedekleme veya yenileme öncesinde değişiklikleri kaydedin. Kimlik bilgilerini kaldırmak için tüm alanları temizleyip kaydedin."
+        "unsavedHint": "WebDAV yedekleme veya yenileme öncesinde değişiklikleri kaydedin. Kimlik bilgilerini kaldırmak için tüm alanları temizleyip kaydedin.",
+        "acceptInvalidCerts": "Geçersiz sertifikalara izin ver",
+        "acceptInvalidCertsHelper": "Yalnızca güvendiğiniz bir sunucu için, örneğin kendinden imzalı sertifikası olan bir ev sunucusu.",
+        "certificateRejected": "Sunucunun sertifikası doğrulanamadı. Bu, kendinden imzalı sertifikası olan kendi sunucunuzsa \"Geçersiz sertifikalara izin ver\" seçeneğini açıp kaydedin."
       },
       "table": {
         "filename": "Dosya Adı",

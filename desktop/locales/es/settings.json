@@ -458,7 +458,10 @@
         "unchecked": "No comprobado",
         "ready": "Conectado",
         "failed": "Error de conexión",
-        "unsavedHint": "Guarde los cambios antes de hacer una copia o actualizar WebDAV. Borre todos los campos y guarde para eliminar las credenciales."
+        "unsavedHint": "Guarde los cambios antes de hacer una copia o actualizar WebDAV. Borre todos los campos y guarde para eliminar las credenciales.",
+        "acceptInvalidCerts": "Permitir certificados no válidos",
+        "acceptInvalidCertsHelper": "Solo para un servidor de confianza, como un servidor doméstico con un certificado autofirmado.",
+        "certificateRejected": "No se pudo verificar el certificado del servidor. Si es su propio servidor con un certificado autofirmado, active «Permitir certificados no válidos» y guarde."
       },
       "table": {
         "filename": "Nombre del archivo",

@@ -458,7 +458,10 @@
         "unchecked": "未检测",
         "ready": "已连接",
         "failed": "连接失败",
-        "unsavedHint": "在备份或刷新 WebDAV 前请先保存更改。清空所有字段并保存可移除凭据。"
+        "unsavedHint": "在备份或刷新 WebDAV 前请先保存更改。清空所有字段并保存可移除凭据。",
+        "acceptInvalidCerts": "允许无效证书",
+        "acceptInvalidCertsHelper": "仅用于您信任的服务器，例如使用自签名证书的家庭服务器。",
+        "certificateRejected": "无法验证服务器证书。如果这是您自己的服务器并使用自签名证书，请开启「允许无效证书」并保存。"
       },
       "table": {
         "filename": "文件名称",

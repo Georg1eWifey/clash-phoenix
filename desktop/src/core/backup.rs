@@ -9,6 +9,8 @@ use reqwest_dav::list_cmd::{ListEntity, ListFile, ListMultiStatus};
 use std::{
     collections::HashMap,
     env::{consts::OS, temp_dir},
+    error::Error as StdError,
+    fmt,
     io::Write as _,
     path::PathBuf,
     sync::{Arc, OnceLock},
@@ -24,11 +26,33 @@ const TIMEOUT_DOWNLOAD: u64 = 300;
 const TIMEOUT_LIST: u64 = 30;
 const TIMEOUT_DELETE: u64 = 30;
 
+/// Settings that belong to this device's WebDAV server. Backups omit them, and neither a
+/// restored backup nor an import may replace them.
+pub(crate) const WEBDAV_KEYS: [&str; 4] = [
+    "webdav_url",
+    "webdav_username",
+    "webdav_password",
+    "webdav_accept_invalid_certs",
+];
+
+/// The WebDAV server's certificate could not be verified.
+#[derive(Debug)]
+pub(crate) struct UntrustedCertificate;
+
+impl fmt::Display for UntrustedCertificate {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("the WebDAV server's certificate could not be verified")
+    }
+}
+
+impl StdError for UntrustedCertificate {}
+
 #[derive(Clone)]
 struct WebDavConfig {
     url: String,
     username: String,
     password: String,
+    accept_invalid_certs: bool,
 }
 
 #[derive(Debug, Clone, Copy, Hash, Eq, PartialEq)]
@@ -94,6 +118,7 @@ impl WebDavClient {
                         .into(),
                     username: verge.webdav_username.clone().unwrap_or_default(),
                     password: verge.webdav_password.clone().unwrap_or_default(),
+                    accept_invalid_certs: verge.webdav_accept_invalid_certs.unwrap_or_default(),
                 };
 
                 self.config.store(Some(Arc::new(config.clone())));
@@ -102,27 +127,19 @@ impl WebDavClient {
         };
 
         let client = reqwest_dav::ClientBuilder::new()
-            .set_agent(
-                reqwest::Client::builder()
-                    .use_rustls_tls()
-                    .danger_accept_invalid_certs(true)
-                    .timeout(Duration::from_secs(op.timeout()))
-                    .user_agent(format!("clash-phoenix/{APP_VERSION} ({OS} WebDAV-Client)"))
-                    .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                        if attempt.previous().len() >= 5 {
-                            attempt.error("重定向次数过多")
-                        } else {
-                            attempt.follow()
-                        }
-                    }))
-                    .build()?,
-            )
+            .set_agent(http_client(op, config.accept_invalid_certs)?)
             .set_host(config.url.into())
             .set_auth(reqwest_dav::Auth::Basic(config.username.into(), config.password.into()))
             .build()?;
 
         // 直接使用 MKCOL；部分服务器的 depth-0 PROPFIND 会误报解码错误。
         if let Err(e) = client.mkcol(dirs::BACKUP_DIR).await {
+            if matches!(&e, reqwest_dav::Error::Reqwest(error) if is_certificate_rejection(error)) {
+                logging!(warn, Type::Backup, "Rejected the WebDAV server certificate: {}", e);
+                self.reset();
+                return Err(UntrustedCertificate.into());
+            }
+
             let (status_code, message) = match &e {
                 reqwest_dav::Error::Decode(reqwest_dav::DecodeError::Server(server_err)) => {
                     (Some(server_err.response_code), Some(server_err.message.as_str()))
@@ -261,6 +278,37 @@ impl WebDavClient {
     }
 }
 
+fn http_client(operation: Operation, accept_invalid_certs: bool) -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .use_rustls_tls()
+        .danger_accept_invalid_certs(accept_invalid_certs)
+        .timeout(Duration::from_secs(operation.timeout()))
+        .user_agent(format!("clash-phoenix/{APP_VERSION} ({OS} WebDAV-Client)"))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 {
+                attempt.error("重定向次数过多")
+            } else {
+                attempt.follow()
+            }
+        }))
+        .build()
+}
+
+fn is_certificate_rejection(error: &reqwest::Error) -> bool {
+    let mut next = error.source();
+    while let Some(mut cause) = next {
+        // `io::Error::source` skips the error it wraps, and TLS failures are wrapped twice.
+        while let Some(inner) = cause.downcast_ref::<std::io::Error>().and_then(std::io::Error::get_ref) {
+            cause = inner;
+        }
+        if let Some(rustls::Error::InvalidCertificate(_)) = cause.downcast_ref() {
+            return true;
+        }
+        next = cause.source();
+    }
+    false
+}
+
 fn parse_webdav_list(xml: &str) -> Result<Vec<ListEntity>, reqwest_dav::Error> {
     // Some WebDAV servers emit RFC 2822's numeric UTC offset instead of HTTP-date's `GMT`.
     let normalized_xml = xml.replace(" +0000</", " GMT</");
@@ -299,9 +347,9 @@ pub async fn create_backup() -> Result<(String, PathBuf), Error> {
     let verge_text = fs::read_to_string(dirs::verge_path()?).await?;
     let mut verge_config: serde_json::Value = serde_yaml_ng::from_str(&verge_text)?;
     if let Some(obj) = verge_config.as_object_mut() {
-        obj.remove("webdav_username");
-        obj.remove("webdav_password");
-        obj.remove("webdav_url");
+        for key in WEBDAV_KEYS {
+            obj.remove(key);
+        }
     }
     archive
         .start_file(dirs::VERGE_CONFIG)?
@@ -319,4 +367,63 @@ pub async fn create_backup() -> Result<(String, PathBuf), Error> {
         .write_all(&fs::read(dirs::profiles_path()?).await?)?;
     archive.finish()?;
     Ok((zip_file_name, zip_path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustls::pki_types::PrivatePkcs8KeyDer;
+    use tokio::{
+        io::{AsyncReadExt as _, AsyncWriteExt as _},
+        net::TcpListener,
+    };
+    use tokio_rustls::TlsAcceptor;
+
+    /// Serves HTTPS with a certificate that no trust store knows.
+    async fn self_signed_server() -> Result<std::string::String, Error> {
+        let issued = rcgen::generate_simple_self_signed(["127.0.0.1".to_owned()])?;
+        let key = PrivatePkcs8KeyDer::from(issued.signing_key.serialize_der());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()?
+            .with_no_client_auth()
+            .with_single_cert(vec![issued.cert.der().clone()], key.into())?;
+        let acceptor = TlsAcceptor::from(Arc::new(config));
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+        let url = format!("https://{}/", listener.local_addr()?);
+        AsyncHandler::spawn(move || async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                if let Ok(mut stream) = acceptor.accept(stream).await {
+                    // Closing with an unread request would reset the connection.
+                    let _ = stream.read(&mut [0; 1024]).await;
+                    let _ = stream
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                        .await;
+                    let _ = stream.shutdown().await;
+                }
+            }
+        });
+        Ok(url)
+    }
+
+    #[tokio::test]
+    async fn unverified_certificates_need_the_users_permission() -> Result<(), Error> {
+        let url = self_signed_server().await?;
+        let rejected = http_client(Operation::List, false)?.get(&url).send().await;
+        assert!(rejected.is_err_and(|error| is_certificate_rejection(&error)));
+
+        let accepted = http_client(Operation::List, true)?.get(&url).send().await?;
+        assert!(accepted.status().is_success());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_server_is_not_a_certificate_problem() -> Result<(), Error> {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+        let url = format!("https://{}/", listener.local_addr()?);
+        drop(listener);
+        let failed = http_client(Operation::List, false)?.get(&url).send().await;
+        assert!(failed.is_err_and(|error| !is_certificate_rejection(&error)));
+        Ok(())
+    }
 }

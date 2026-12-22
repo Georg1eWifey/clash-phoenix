@@ -26,8 +26,8 @@ use crate::{
 use self::model::{
     AutoBackupSnapshot, BackupRow, BackupSource, ConfirmAction, MAX_INTERVAL_HOURS, MIN_INTERVAL_HOURS,
     PendingConfirmation, VergeBackupSnapshot, WebDavFieldError, WebDavSnapshot, WebDavStatus, WebDavValidation,
-    format_relative_time, format_template, pagination_bounds, parse_interval_hours, parse_local_rows,
-    parse_webdav_rows, validate_webdav_credentials,
+    describe_webdav_failure, format_relative_time, format_template, pagination_bounds, parse_interval_hours,
+    parse_local_rows, parse_webdav_rows, validate_webdav_credentials,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -63,6 +63,7 @@ pub(crate) struct Backups {
     webdav_url_input: Entity<InputState>,
     webdav_username_input: Entity<InputState>,
     webdav_password_input: Entity<InputState>,
+    webdav_accept_invalid_certs: bool,
     webdav_dirty: bool,
     pending_webdav_sync: Option<WebDavSnapshot>,
     webdav_status: WebDavStatus,
@@ -133,6 +134,7 @@ impl Backups {
             webdav_url_input,
             webdav_username_input,
             webdav_password_input,
+            webdav_accept_invalid_certs: false,
             webdav_dirty: false,
             pending_webdav_sync: None,
             webdav_status: WebDavStatus::Unconfigured,
@@ -247,6 +249,7 @@ impl Backups {
             url: self.webdav_url_input.read(cx).value().to_string(),
             username: self.webdav_username_input.read(cx).value().to_string(),
             password: self.webdav_password_input.read(cx).value().to_string(),
+            accept_invalid_certs: self.webdav_accept_invalid_certs,
         }
     }
 
@@ -285,6 +288,7 @@ impl Backups {
                 .update(cx, |input, cx| input.set_value(webdav.username, window, cx));
             self.webdav_password_input
                 .update(cx, |input, cx| input.set_value(webdav.password, window, cx));
+            self.webdav_accept_invalid_certs = webdav.accept_invalid_certs;
             true
         } else {
             false
@@ -456,7 +460,7 @@ impl Backups {
                         }
                     }
                     Err(err) => {
-                        let detail = err.to_string();
+                        let detail = describe_webdav_failure(&err);
                         this.webdav_rows.clear();
                         this.webdav_loaded = true;
                         this.webdav_status = WebDavStatus::Failed;
@@ -630,6 +634,7 @@ impl Backups {
                 url,
                 username,
                 password,
+                accept_invalid_certs: draft.accept_invalid_certs,
             },
         };
 
@@ -642,9 +647,14 @@ impl Backups {
         kit::run(
             cx,
             Box::pin(async move {
-                cmd::save_webdav_config(payload.url, payload.username, payload.password)
-                    .await
-                    .map_err(anyhow::Error::from)
+                cmd::save_webdav_config(
+                    payload.url,
+                    payload.username,
+                    payload.password,
+                    payload.accept_invalid_certs,
+                )
+                .await
+                .map_err(anyhow::Error::from)
             }),
             move |this, result, _cx| {
                 this.webdav_saving = false;
@@ -688,6 +698,7 @@ impl Backups {
             .update(cx, |input, cx| input.set_value(saved.username, window, cx));
         self.webdav_password_input
             .update(cx, |input, cx| input.set_value(saved.password, window, cx));
+        self.webdav_accept_invalid_certs = saved.accept_invalid_certs;
         self.webdav_dirty = false;
         self.webdav_error = None;
         self.pending_webdav_sync = None;
@@ -863,7 +874,7 @@ impl Backups {
                         this.load_webdav_backups(false, cx);
                     }
                     Err(err) => {
-                        let detail = err.to_string();
+                        let detail = describe_webdav_failure(&err);
                         this.webdav_status = WebDavStatus::Failed;
                         this.webdav_error = Some(detail.clone());
                         let msg = format_template(
@@ -1387,6 +1398,42 @@ impl Backups {
                     ),
             );
 
+        let certificates_row = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_4()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .min_w_0()
+                    .child(div().font_weight(FontWeight::MEDIUM).child(kit::tr(
+                        "settings.modals.backup.webdav.acceptInvalidCerts",
+                        "Allow invalid certificates",
+                    )))
+                    .child(kit::muted(
+                        kit::tr(
+                            "settings.modals.backup.webdav.acceptInvalidCertsHelper",
+                            "Only for a server you trust, such as a home server with a self-signed certificate.",
+                        ),
+                        cx,
+                    )),
+            )
+            .child(
+                Switch::new("backups-webdav-invalid-certs")
+                    .small()
+                    .checked(self.webdav_accept_invalid_certs)
+                    .disabled(fields_disabled)
+                    .on_change(cx.listener(|this, checked: &bool, _window, cx| {
+                        this.webdav_accept_invalid_certs = *checked;
+                        this.recompute_webdav_dirty(cx);
+                        this.webdav_error = None;
+                        cx.notify();
+                    })),
+            );
+
         let error_banner = self.webdav_error.as_ref().map(|message| {
             let danger = cx.theme().danger;
             div()
@@ -1461,6 +1508,7 @@ impl Backups {
             .child(header)
             .child(url_field)
             .child(credentials_row)
+            .child(certificates_row)
             .when_some(error_banner, |el, banner| el.child(banner))
             .when(self.webdav_dirty, |el| {
                 el.child(kit::muted(
