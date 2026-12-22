@@ -167,7 +167,7 @@ impl super::Preferences {
 
     #[cfg(target_os = "macos")]
     /// Segmented buttons for short option lists.
-    pub(super) fn segmented(&self, choice: super::fields::Choice, cx: &mut gpui::Context<Self>) -> Div {
+    pub(super) fn segmented(&self, choice: super::fields::Choice, cx: &gpui::Context<Self>) -> Div {
         use gpui_component::{
             Disableable as _, Selectable as _, Sizable as _,
             button::{Button, ButtonGroup},
