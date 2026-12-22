@@ -5,6 +5,8 @@
 
 /// Space the page header leaves for the window buttons.
 pub(super) const WIDTH: f32 = if cfg!(windows) { BUTTON * 3. + EDGE } else { 0. };
+/// Space above a dialog that would otherwise reach under the window buttons, which stay on top.
+pub(super) const CLEARANCE: f32 = if cfg!(windows) { 56. } else { 0. };
 const BUTTON: f32 = 38.;
 const EDGE: f32 = 8.;
 
@@ -22,6 +24,7 @@ pub(super) const fn drag<E: gpui::InteractiveElement>(area: E) -> E {
 #[cfg(windows)]
 pub(super) fn controls(window: &mut gpui::Window, cx: &mut gpui::App) -> impl gpui::IntoElement + use<> {
     use super::{kit, locale::tr, motion};
+    use crate::utils::window_manager::WindowManager;
     use gpui::{
         InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
         WindowControlArea as Area, deferred, div, prelude::FluentBuilder as _, px,
@@ -29,20 +32,22 @@ pub(super) fn controls(window: &mut gpui::Window, cx: &mut gpui::App) -> impl gp
     use gpui_component::{ActiveTheme as _, IconName, IconNamed as _, WindowExt as _};
 
     let dialog = window.has_active_dialog(cx);
-    let resize = if window.is_maximized() {
-        IconName::WindowRestore
+    let (resize, resize_label) = if window.is_maximized() {
+        (IconName::WindowRestore, tr("shared.window.restore", "Restore"))
     } else {
-        IconName::WindowMaximize
+        (IconName::WindowMaximize, tr("shared.window.maximize", "Maximize"))
     };
     let theme = cx.theme();
     let (color, tint) = (theme.foreground, theme.foreground.opacity(0.12));
-    let button = |area, icon: IconName, label: String, tint, over| {
+    // Windows handles the mouse. Assistive technology has no pointer, so it needs an action here.
+    let button = |area, icon: IconName, label: String, tint, over, press: fn(&gpui::Window)| {
         div()
             .id(icon.clone().path())
             .window_control_area(area)
             .occlude()
             .role(gpui::Role::Button)
             .aria_label(label)
+            .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, _| press(window))
             .size(px(BUTTON))
             .flex()
             .items_center()
@@ -73,13 +78,15 @@ pub(super) fn controls(window: &mut gpui::Window, cx: &mut gpui::App) -> impl gp
                         tr("shared.window.minimize", "Minimize"),
                         tint,
                         color,
+                        gpui::Window::minimize_window,
                     ))
                     .child(button(
                         Area::Max,
                         resize,
-                        tr("shared.window.maximize", "Maximize"),
+                        resize_label,
                         tint,
                         color,
+                        gpui::Window::zoom_window,
                     ))
                     .child(button(
                         Area::Close,
@@ -87,6 +94,7 @@ pub(super) fn controls(window: &mut gpui::Window, cx: &mut gpui::App) -> impl gp
                         tr("shared.actions.close", "Close"),
                         theme.danger,
                         theme.button_danger_foreground,
+                        |_| WindowManager::hide_main_window(),
                     )),
             ),
     )

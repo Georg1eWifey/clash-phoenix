@@ -38,6 +38,7 @@ impl ProxiesPage {
             .items_center()
             .justify_center()
             .p(px(16.))
+            .pt(px(crate::ui::caption::CLEARANCE.max(16.)))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.providers_open = false;
                 cx.notify();

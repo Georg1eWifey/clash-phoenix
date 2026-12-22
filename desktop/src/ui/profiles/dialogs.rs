@@ -15,7 +15,10 @@ use super::enhancements::render_sequence_editor;
 use super::form::render_form_modal;
 use super::logs::{render_delete_confirm_modal, render_log_viewer_modal};
 use super::{ActiveView, ProfilesModal, ProfilesPage};
-use crate::ui::kit::{self, tr};
+use crate::ui::{
+    caption,
+    kit::{self, tr},
+};
 
 pub(super) struct QrCodeModal {
     pub(super) code: Rc<QrCode>,
@@ -426,11 +429,7 @@ impl ProfilesPage {
             .w(viewport.width)
             .h(viewport.height)
             .p(padding)
-            // On a compact Windows frame the caption controls sit above the form's close button.
-            .when(
-                cfg!(windows) && viewport.width < px(700.) && matches!(self.modal, Some(ProfilesModal::Form(_))),
-                |backdrop| backdrop.pt(px(56.)),
-            )
+            .pt(padding.max(px(caption::CLEARANCE)))
             .occlude()
             .flex()
             .items_center()

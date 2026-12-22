@@ -6,7 +6,7 @@ use table::Grid;
 const TABLE_VIEW: Preference<bool> = Preference::new("connections.table");
 
 use super::{
-    kit::{button, card, column, empty, error, heading, icon_button, material, muted, notice, page, row, run, tr},
+    kit::{button, card, column, empty, error, icon_button, material, muted, notice, page, row, run, tr},
     quick_rule::{Dismiss, QuickRule},
     search::{Filter, Search},
     streams::{bytes, format_bytes, subscribe},
@@ -571,18 +571,17 @@ impl Connections {
             (Field::Start.label(), c.start.clone()),
             ("ID".into(), id.clone()),
         ];
-        column()
+        let back = button("back", tr("shared.actions.close", "Close")).on_click(cx.listener(|view, _, _, cx| {
+            view.detailed = None;
+            cx.notify();
+        }));
+        let body = column()
             .size_full()
+            .p(px(12.))
             .child(
                 row()
                     .flex_wrap()
-                    .child(
-                        button("back", tr("shared.actions.close", "Close")).on_click(cx.listener(|view, _, _, cx| {
-                            view.detailed = None;
-                            cx.notify();
-                        })),
-                    )
-                    .child(div().flex_1())
+                    .justify_end()
                     .child(
                         button("quick-rule", tr("connections.ruleDialog.entry", "Configure rule…"))
                             .primary()
@@ -603,7 +602,7 @@ impl Connections {
             )
             .child(
                 div().flex_1().min_h_0().overflow_y_scrollbar().child(
-                    card(cx).child(heading(transfer.host().to_owned())).children(
+                    card(cx).children(
                         fields
                             .into_iter()
                             .filter(|(_, value)| !value.is_empty())
@@ -625,7 +624,8 @@ impl Connections {
                             }),
                     ),
                 ),
-            )
+            );
+        page(transfer.host().to_owned(), back, body, cx)
     }
 
     fn toolbar(&self, width: f32, cx: &Context<Self>) -> Div {

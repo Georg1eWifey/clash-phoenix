@@ -77,7 +77,8 @@
   },
   "window": {
     "maximize": "Зурайту",
-    "minimize": "Кечерәйтү"
+    "minimize": "Кечерәйтү",
+    "restore": "Элеккегечә"
   },
   "editorModes": {
     "visualization": "Визуализация",

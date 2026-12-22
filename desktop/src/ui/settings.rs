@@ -14,6 +14,7 @@ use gpui_component::{
 
 use super::{
     backups::{Backups, Section as Backup},
+    caption,
     core_settings::{CoreSettings, Section as Core, UpdateAvailable},
     kit::{self, tr},
     network_settings::{NetworkSettings, Section as Network},
@@ -210,6 +211,9 @@ impl Settings {
         window.open_dialog(cx, move |dialog, window, cx| {
             let page = page.clone();
             let available = window.viewport_size();
+            // Centering leaves equal space above and below, next to 78 for the title and padding.
+            let under_caption = px(width) > available.width - px(caption::WIDTH * 2.);
+            let margins = if under_caption { caption::CLEARANCE } else { 0. }.max(35.) * 2.;
             dialog
                 .centered()
                 .entrance(gpui_component::dialog::DialogEntrance::Fade)
@@ -224,7 +228,7 @@ impl Settings {
                 .child(
                     div()
                         .w_full()
-                        .h(px(height).min((available.height - px(148.)).max(px(100.))))
+                        .h(px(height).min((available.height - px(78. + margins)).max(px(100.))))
                         .overflow_hidden()
                         .child(view.clone()),
                 )

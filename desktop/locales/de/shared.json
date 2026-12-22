@@ -77,7 +77,8 @@
   },
   "window": {
     "maximize": "Maximieren",
-    "minimize": "Minimieren"
+    "minimize": "Minimieren",
+    "restore": "Wiederherstellen"
   },
   "editorModes": {
     "visualization": "Visualisierung",

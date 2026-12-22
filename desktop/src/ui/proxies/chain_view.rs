@@ -909,6 +909,7 @@ impl ProxiesPage {
             .items_center()
             .justify_center()
             .p(px(16.))
+            .pt(px(crate::ui::caption::CLEARANCE.max(16.)))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.chain_confirm_enable_open = false;
                 cx.notify();
@@ -995,6 +996,7 @@ impl ProxiesPage {
             .items_center()
             .justify_center()
             .p(px(16.))
+            .pt(px(crate::ui::caption::CLEARANCE.max(16.)))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.chain_overview_open = false;
                 this.chain_clear_unused_confirm = None;
