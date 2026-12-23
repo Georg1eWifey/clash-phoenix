@@ -10,8 +10,8 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="preview_light.png">
-  <img src="preview_dark.png" alt="Clash Phoenix">
+  <source media="(prefers-color-scheme: light)" srcset="es/preview_light.png">
+  <img src="es/preview_dark.png" alt="Clash Phoenix">
 </picture>
 
 Clash Phoenix es un cliente de escritorio nativo para Mihomo escrito en Rust y GPUI. Es un proyecto propio y sigue leyendo los mismos formatos de configuración y perfiles que Clash Verge, así que puedes traer tus perfiles.
@@ -20,11 +20,11 @@ Medido en la v2.6.1 en un equipo con Windows 11 (RTX 4070 SUPER) frente a la com
 
 ## Temas y enlaces de nodos
 
-![Seis páginas de Hogar de Clash Phoenix lado a lado con distintos temas](themes.png)
+![Seis páginas de Hogar de Clash Phoenix lado a lado con distintos temas](es/themes.webp)
 
 El selector de temas tiene 22 temas predefinidos con búsqueda y control por teclado, además de temas personalizados creados con diez colores. El logotipo, el icono de la bandeja, los gráficos y los editores de código siguen el tema.
 
-![El cuadro de diálogo Añadir nodos creando un nuevo perfil a partir de enlaces pegados con reglas copiadas de otro perfil](add_nodes.png)
+![El cuadro de diálogo Añadir nodos creando un nuevo perfil a partir de enlaces pegados con reglas copiadas de otro perfil](es/add_nodes.png)
 
 Puedes pegar enlaces compartidos (`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `wireguard`, `http`, `socks`) o una lista en Base64 en un perfil existente o en uno nuevo. Las URL de suscripción web se siguen importando como suscripciones. Un perfil nuevo puede copiar las reglas, los proveedores de reglas y los grupos de proxy de otro perfil, y los grupos copiados usan los nodos del perfil nuevo. Los nodos añadidos sobreviven a las actualizaciones de la suscripción, aparecen en Editar nodos y dejan intactos los archivos YAML locales, comentarios incluidos.
 
