@@ -57,7 +57,8 @@
         "detectionFailedWithName": "Fallo en la detección para {{name}}",
         "detectionTimeout": "Detection timeout or failed"
       },
-      "title": "Prueba de desbloqueo"
+      "title": "Prueba de desbloqueo",
+      "summary": "{{count}} de {{total}} disponibles"
     }
   }
 }

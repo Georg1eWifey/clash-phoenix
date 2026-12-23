@@ -145,9 +145,9 @@
         "communication": "Kesalahan komunikasi inti, mulai ulang komputer dan coba lagi"
       },
       "labels": {
-        "rule": "Mode Aturan",
-        "global": "Mode Global",
-        "direct": "Mode Langsung"
+        "rule": "Aturan",
+        "global": "Global",
+        "direct": "Langsung"
       },
       "descriptions": {
         "rule": "Automatically choose proxies according to the rule set.",

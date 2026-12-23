@@ -145,9 +145,9 @@
         "communication": "خطای ارتباط با هسته، لطفاً رایانه را مجدداً راه‌اندازی کرده و دوباره تلاش کنید"
       },
       "labels": {
-        "rule": "حالت قانون",
-        "global": "حالت جهانی",
-        "direct": "حالت مستقیم"
+        "rule": "قانون",
+        "global": "جهانی",
+        "direct": "مستقیم"
       },
       "descriptions": {
         "rule": "Automatically choose proxies according to the rule set.",

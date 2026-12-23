@@ -616,7 +616,7 @@ impl Connections {
                                     .p_2()
                                     .hover(|d| d.bg(cx.theme().muted))
                                     .child(muted(label, cx).w(px(148.)).flex_shrink_0())
-                                    .child(div().flex_1().min_w_0().child(value))
+                                    .child(div().flex_1().min_w_0().child(crate::ui::kit::name(value)))
                                     .on_click(move |_, _, cx| {
                                         cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
                                         notice("Copied");

@@ -145,9 +145,9 @@
         "communication": "Үзәк белән элемтә хатасы, компьютерны яңадан кабызып карагыз"
       },
       "labels": {
-        "rule": "Кагыйдәләр режимы",
-        "global": "Глобаль режим",
-        "direct": "Туры режим"
+        "rule": "Кагыйдәләр",
+        "global": "Глобаль",
+        "direct": "Туры"
       },
       "descriptions": {
         "rule": "Automatically choose proxies according to the rule set.",

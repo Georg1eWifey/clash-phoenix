@@ -19,7 +19,7 @@
     "system": {
       "title": "Ajustes del sistema",
       "toggles": {
-        "tunMode": "Modo de interfaz virtual (TUN)",
+        "tunMode": "Modo TUN",
         "systemProxy": "Proxy del sistema"
       },
       "tooltips": {

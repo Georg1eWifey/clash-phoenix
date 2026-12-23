@@ -19,7 +19,7 @@
     "system": {
       "title": "システム設定",
       "toggles": {
-        "tunMode": "仮想ネットワークカードモード",
+        "tunMode": "TUN モード",
         "systemProxy": "システムプロキシ"
       },
       "tooltips": {

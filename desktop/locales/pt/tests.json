@@ -57,7 +57,8 @@
         "detectionFailedWithName": "Falha na detecção de {{name}}",
         "detectionTimeout": "Tempo limite da detecção esgotado ou falhou"
       },
-      "title": "Teste de desbloqueio"
+      "title": "Teste de desbloqueio",
+      "summary": "{{count}} de {{total}} disponíveis"
     }
   }
 }

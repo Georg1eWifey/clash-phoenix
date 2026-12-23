@@ -57,7 +57,8 @@
         "detectionFailedWithName": "{{name}} 检测失败",
         "detectionTimeout": "检测超时或失败"
       },
-      "title": "解锁测试"
+      "title": "解锁测试",
+      "summary": "{{total}} 项中 {{count}} 项可用"
     }
   }
 }

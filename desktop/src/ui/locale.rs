@@ -21,6 +21,12 @@ pub(super) fn select(language: Option<&str>) {
     });
 }
 
+/// The code of the selected interface language, such as `zhtw`.
+#[cfg(windows)]
+pub(super) fn language() -> String {
+    CATALOG.with_borrow(|catalog| catalog.language.clone())
+}
+
 fn source(language: &str, section: &str) -> Option<&'static str> {
     include!(concat!(env!("OUT_DIR"), "/locales.rs"))
 }
