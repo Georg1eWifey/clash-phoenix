@@ -419,6 +419,12 @@ impl Home {
         let (muted_fg, primary) = (t.muted_foreground, t.primary);
         let Some(item) = current else {
             let hover = t.foreground.opacity(0.04);
+            let mut import = tr("profiles.page.actions.import", "Import");
+            // Chinese and Japanese put no space between words.
+            if !import.ends_with(|c| matches!(c, '\u{3040}'..='\u{9fff}')) {
+                import.push(' ');
+            }
+            import.push_str(&tr("profiles.page.title", "Profiles"));
             let empty = column()
                 .gap(px(4.))
                 .items_center()
@@ -428,11 +434,7 @@ impl Home {
                 .id("profile-empty")
                 .hover(move |d| d.bg(hover))
                 .child(material("CloudUploadOutlined", 60., primary).mb(px(16.)))
-                .child(div().text_size(px(20.)).font_weight(FontWeight::MEDIUM).child(format!(
-                    "{} {}",
-                    tr("profiles.page.actions.import", "Import"),
-                    tr("profiles.page.title", "Profiles")
-                )))
+                .child(div().text_size(px(20.)).font_weight(FontWeight::MEDIUM).child(import))
                 .child(
                     muted(
                         tr(
@@ -861,7 +863,10 @@ impl Home {
                     tr("home.components.currentProxy.labels.group", "Group")
                 };
                 let now = level.current.as_ref().map_or_else(String::new, |m| m.name.clone());
-                let display = div().truncate().child(now.clone()).into_any_element();
+                let display = div()
+                    .truncate()
+                    .child(crate::ui::kit::name(now.clone()))
+                    .into_any_element();
                 let (home, group) = (cx.weak_entity(), level.group.clone());
                 line = line.child(div().flex_1().min_w_0().child(select(
                     ("level-select", index),
@@ -963,6 +968,7 @@ impl Home {
         row()
             .id(id)
             .relative()
+            .min_w_0()
             .gap(px(8.))
             .justify_center()
             .px(px(12.))
@@ -979,6 +985,8 @@ impl Home {
             .child(material(symbol, 20., fg))
             .child(
                 div()
+                    .min_w_0()
+                    .truncate()
                     .text_size(px(14.))
                     .font_weight(if active {
                         FontWeight::SEMIBOLD
@@ -1044,7 +1052,7 @@ impl Home {
             .gap(px(8.))
             .justify_center()
             .child(
-                div().flex_1().max_w(px(160.)).child(
+                div().flex_1().min_w_0().max_w(px(200.)).child(
                     self.segment_button(
                         "tab-sysproxy",
                         "ComputerRounded",
@@ -1062,7 +1070,7 @@ impl Home {
                 ),
             )
             .child(
-                div().flex_1().max_w(px(160.)).child(
+                div().flex_1().min_w_0().max_w(px(200.)).child(
                     self.segment_button(
                         "tab-tun",
                         "TroubleshootRounded",

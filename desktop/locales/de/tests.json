@@ -57,7 +57,8 @@
         "detectionFailedWithName": "Erkennung für {{name}} fehlgeschlagen",
         "detectionTimeout": "Erkennung fehlgeschlagen oder Zeitüberschreitung"
       },
-      "title": "Entsperrungstest"
+      "title": "Entsperrungstest",
+      "summary": "{{count}} von {{total}} verfügbar"
     }
   }
 }

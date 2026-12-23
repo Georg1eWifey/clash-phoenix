@@ -57,7 +57,8 @@
         "detectionFailedWithName": "{{name}} の検出に失敗しました",
         "detectionTimeout": "Detection timeout or failed"
       },
-      "title": "ロック解除テスト"
+      "title": "ロック解除テスト",
+      "summary": "{{total}} 件中 {{count}} 件が利用可能"
     }
   }
 }

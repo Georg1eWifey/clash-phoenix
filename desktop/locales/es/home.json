@@ -145,9 +145,9 @@
         "communication": "Error de comunicación del núcleo, reinicie el equipo e inténtelo de nuevo"
       },
       "labels": {
-        "rule": "Modo de reglas",
-        "global": "Modo global",
-        "direct": "Modo de conexión directa"
+        "rule": "Reglas",
+        "global": "Global",
+        "direct": "Directo"
       },
       "descriptions": {
         "rule": "Automatically choose proxies according to the rule set.",

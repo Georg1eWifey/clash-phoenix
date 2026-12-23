@@ -57,7 +57,8 @@
         "detectionFailedWithName": "{{name}} için tespit başarısız oldu",
         "detectionTimeout": "Algılama zaman aşımına uğradı veya başarısız oldu"
       },
-      "title": "Kilit Açma Testi"
+      "title": "Kilit Açma Testi",
+      "summary": "{{total}} hizmetten {{count}} tanesi kullanılabilir"
     }
   }
 }

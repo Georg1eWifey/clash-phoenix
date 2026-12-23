@@ -57,7 +57,8 @@
         "detectionFailedWithName": "Kiểm tra thất bại với {{name}}",
         "detectionTimeout": "Kiểm tra quá thời gian hoặc thất bại"
       },
-      "title": "Kiểm tra mở khoá"
+      "title": "Kiểm tra mở khoá",
+      "summary": "{{count}}/{{total}} khả dụng"
     }
   }
 }

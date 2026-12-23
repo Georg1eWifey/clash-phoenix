@@ -74,6 +74,12 @@ pub async fn change_clash_core(clash_core: std::string::String) -> CmdResult<Opt
     }
 }
 
+pub async fn retry_core_start() -> CmdResult {
+    feat::retry_core_start()
+        .await
+        .map_err(|error| proxy_aware_coded_error(&error, "CORE_START_FAILED"))
+}
+
 pub async fn restart_core() -> CmdResult {
     logging_error!(Type::Core, save_committed_profiles().await);
     let result = CoreManager::global()

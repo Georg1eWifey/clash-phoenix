@@ -145,9 +145,9 @@
         "communication": "Kernkommunikationsfehler, bitte starten Sie den Computer neu und versuchen Sie es erneut"
       },
       "labels": {
-        "rule": "Regel-Modus",
-        "global": "Globaler Modus",
-        "direct": "Direktverbindungs-Modus"
+        "rule": "Regel",
+        "global": "Global",
+        "direct": "Direkt"
       },
       "descriptions": {
         "rule": "Wählt Proxys automatisch anhand der Regeln aus.",

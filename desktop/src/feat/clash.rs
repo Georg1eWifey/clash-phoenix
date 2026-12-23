@@ -2,7 +2,12 @@ use crate::core::notify::NoticeStatus;
 use crate::core::notify::{Refresh, announce};
 use crate::{
     config::{Config, MixedPort},
-    core::{CoreManager, handle, tray},
+    core::{
+        CoreManager, handle,
+        manager::{CoreFailure, RunningMode},
+        service::{SERVICE_MANAGER, ServiceStatus},
+        tray,
+    },
     feat::run_exit_cleanup_flow,
     process::AsyncHandler,
     utils,
@@ -28,6 +33,37 @@ pub async fn restart_clash_core() {
             logging!(error, Type::Core, "restart core failed: {err:#}");
         }
     }
+}
+
+/// Repeats the core part of a launch after a failed start or a takeover by another client.
+/// Unlike a restart, this never stops a core.
+pub async fn retry_core_start() -> anyhow::Result<()> {
+    let manager = CoreManager::global();
+    if *manager.get_running_mode() != RunningMode::NotRunning {
+        return Ok(());
+    }
+    // Nothing is attempted then, so the recorded reason for the stopped core still stands.
+    anyhow::ensure!(!manager.is_updating_config(), "configuration update is already running");
+    let result = async {
+        // A start trusts the last reading, which may predate the user's fix.
+        if matches!(SERVICE_MANAGER.current().await, ServiceStatus::Unavailable(_)) {
+            SERVICE_MANAGER.detect_startup_status().await;
+        }
+        Config::prepare_core_retry().await?;
+        anyhow::ensure!(
+            manager.init().await?,
+            "the core did not start; service status: {:?}",
+            SERVICE_MANAGER.current().await
+        );
+        Ok(())
+    }
+    .await;
+    if let Err(error) = &result {
+        logging!(error, Type::Core, "core start retry failed: {error:#}");
+        manager.record_startup_error(CoreFailure::StartFailed(format!("{error:#}")));
+    }
+    announce(Refresh::Clash);
+    result
 }
 
 pub async fn restart_app() {

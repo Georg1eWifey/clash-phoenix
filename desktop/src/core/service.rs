@@ -1739,11 +1739,8 @@ async fn recover_after_owner_loss_while_locked(reason: OwnerRecoveryReason) {
     mark_service_unavailable_after_owner_loss(&RUN_STATE, reason);
     proxy_control::stop_guard().await;
     let displaced = matches!(reason, OwnerRecoveryReason::Displaced);
-    let policy = owner_recovery_policy(
-        reason,
-        cfg!(target_os = "macos"),
-        displaced && coexistence::account_was_taken_over().await,
-    );
+    let taken_over = displaced && coexistence::account_was_taken_over().await;
+    let policy = owner_recovery_policy(reason, cfg!(target_os = "macos"), taken_over);
     // Clear while still in Service mode with the session: on macOS it routes through the helper.
     if policy.reset_system_proxy {
         clear_proxy_after_owner_loss().await;
@@ -1754,6 +1751,17 @@ async fn recover_after_owner_loss_while_locked(reason: OwnerRecoveryReason) {
         coexistence::forget_session().await;
     }
     CoreManager::global().core_stopped();
+    // Nothing else tells the user, who has to start the core again once the other client is done.
+    if displaced {
+        let detail = if taken_over {
+            format!("{:#}", coexistence::in_use())
+        } else {
+            "the service no longer runs the core that Clash Phoenix started".to_owned()
+        };
+        CoreManager::global().record_startup_error(CoreFailure::ServiceCoreStopped(detail));
+        Handle::notice(NoticeStatus::CoreStartError, "");
+        Handle::refresh_clash();
+    }
     // A displaced Service may still run TUN for its new owner, and DNS settings are system-wide.
     #[cfg(target_os = "macos")]
     if policy.reset_system_proxy {

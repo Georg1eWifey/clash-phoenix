@@ -340,7 +340,7 @@ impl TableDelegate for Grid {
                 .text_size(px(13.))
                 .text_color(tint)
                 .cursor_pointer()
-                .child(value)
+                .child(crate::ui::kit::name(value))
                 .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(label.clone()).build(window, cx));
             return if field.traffic() { cell.text_right() } else { cell }.into_any_element();
         }

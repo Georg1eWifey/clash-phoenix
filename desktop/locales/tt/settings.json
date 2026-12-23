@@ -19,7 +19,7 @@
     "system": {
       "title": "Система көйләүләре",
       "toggles": {
-        "tunMode": "Tun режимы (виртуаль челтәр адаптеры)",
+        "tunMode": "TUN режимы",
         "systemProxy": "Системалы прокси"
       },
       "tooltips": {

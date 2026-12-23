@@ -93,6 +93,14 @@ pub enum CoreFailure {
     ServiceCoreStopped(String),
 }
 
+impl CoreFailure {
+    pub(crate) fn detail(&self) -> &str {
+        match self {
+            Self::StartFailed(detail) | Self::ServiceCoreStopped(detail) => detail,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct CoreManager {
     /// The Run State this manager reports transitions to.
@@ -229,6 +237,10 @@ impl CoreManager {
 
     pub fn set_last_update(&self, time: Instant) {
         self.last_update.store(Some(Arc::new(time)));
+    }
+
+    pub(crate) fn is_updating_config(&self) -> bool {
+        self.config_update_in_progress.load(Ordering::Acquire)
     }
 
     pub(crate) fn try_start_config_update(&self) -> bool {

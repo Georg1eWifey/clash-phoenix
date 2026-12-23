@@ -38,6 +38,26 @@ pub(crate) fn install_fonts(cx: &App) {
     }
 }
 
+/// The default font has no Chinese, Japanese or Korean characters. Left alone, Windows picks a font
+/// for each of them by the system language, so one word can mix a Japanese and a Chinese font.
+/// Name the font of the interface language instead, then one that covers the rest.
+#[cfg(windows)]
+pub(crate) fn apply_fallback_fonts(root: &mut impl gpui::Styled) {
+    const WIDEST: &str = "Microsoft YaHei UI";
+    let own = match super::locale::language().as_str() {
+        "zhtw" => Some("Microsoft JhengHei UI"),
+        "jp" => Some("Yu Gothic UI"),
+        "ko" => Some("Malgun Gothic"),
+        _ => None,
+    };
+    // Every font listed here delays the first frame.
+    let fonts = own.into_iter().chain([WIDEST]).map(str::to_owned).collect();
+    root.text_style().font_fallbacks = Some(gpui::FontFallbacks::from_fonts(fonts));
+}
+
+#[cfg(not(windows))]
+pub(crate) const fn apply_fallback_fonts(_: &mut impl gpui::Styled) {}
+
 pub(super) fn icon(name: &'static str, size: f32, color: Hsla) -> Svg {
     svg()
         .path(format!("icons/{name}.svg"))

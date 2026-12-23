@@ -10,8 +10,8 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="preview_light.png">
-  <img src="preview_dark.png" alt="Clash Phoenix">
+  <source media="(prefers-color-scheme: light)" srcset="ja/preview_light.png">
+  <img src="ja/preview_dark.png" alt="Clash Phoenix">
 </picture>
 
 Clash Phoenix は Rust と GPUI で書いた Mihomo 向けのネイティブデスクトップクライアント。独立したプロジェクトだが、設定やプロファイルの形式は Clash Verge と同じものを読めるので、そのまま移行できる。
@@ -20,11 +20,11 @@ v2.6.1 を Windows 11 環境（RTX 4070 SUPER）1 台で Clash Verge Rev の Tau
 
 ## テーマとノードリンク
 
-![異なるテーマの Clash Phoenix のホーム画面を 6 つ並べた画像](themes.png)
+![異なるテーマの Clash Phoenix のホーム画面を 6 つ並べた画像](ja/themes.webp)
 
 テーマ選択画面には 22 個のプリセットがあり、検索やキーボード操作に対応している。10 色からカスタムテーマを作ることもできる。ロゴ、トレイアイコン、グラフ、コードエディタもテーマに合わせて変わる。
 
-![「ノードを追加」ダイアログで貼り付けたリンクから新しいプロファイルを作成し、別のプロファイルからルールをコピーしている画面](add_nodes.png)
+![「ノードを追加」ダイアログで貼り付けたリンクから新しいプロファイルを作成し、別のプロファイルからルールをコピーしている画面](ja/add_nodes.png)
 
 共有リンク（`ss`、`ssr`、`vmess`、`vless`、`trojan`、`anytls`、`hysteria`、`hysteria2`、`tuic`、`wireguard`、`http`、`socks`）や Base64 リストを、既存のプロファイルにも新規プロファイルにも貼り付けられる。サブスクリプション URL はこれまでどおりサブスクリプションとしてインポートされる。新規プロファイルでは別のプロファイルからルール、ルールプロバイダー、プロキシグループをコピーでき、コピーしたグループは新しいプロファイルのノードを使う。追加したノードはサブスクリプションの更新後も残り、「ノードを編集」に表示され、ローカルの YAML ファイルはコメントも含めて変更しない。
 

@@ -19,7 +19,7 @@
     "system": {
       "title": "Systemeinstellungen",
       "toggles": {
-        "tunMode": "Virtual Network Interface-Modus",
+        "tunMode": "TUN-Modus",
         "systemProxy": "Systemproxy"
       },
       "tooltips": {

@@ -41,7 +41,7 @@ impl std::fmt::Display for SharedCoreInUse {
 
 impl std::error::Error for SharedCoreInUse {}
 
-fn in_use() -> anyhow::Error {
+pub(super) fn in_use() -> anyhow::Error {
     anyhow::Error::from(SharedCoreInUse).context(phoenix_i18n::t!("core.alreadyRunning").into_owned())
 }
 

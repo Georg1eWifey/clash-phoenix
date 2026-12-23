@@ -19,7 +19,7 @@
     "system": {
       "title": "تنظیمات سیستم",
       "toggles": {
-        "tunMode": "Tun (کارت شبکه مجازی)",
+        "tunMode": "حالت TUN",
         "systemProxy": "پراکسی سیستم"
       },
       "tooltips": {

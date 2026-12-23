@@ -145,9 +145,9 @@
         "communication": "Çekirdek iletişim hatası, lütfen bilgisayarınızı yeniden başlatıp tekrar deneyin"
       },
       "labels": {
-        "rule": "Kural Modu",
-        "global": "Küresel Mod",
-        "direct": "Doğrudan Mod"
+        "rule": "Kural",
+        "global": "Küresel",
+        "direct": "Doğrudan"
       },
       "descriptions": {
         "rule": "Vekilleri kural kümesine göre otomatik olarak seçer.",
