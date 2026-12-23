@@ -145,9 +145,9 @@
         "communication": "خطأ في الاتصال بالنواة، يرجى إعادة تشغيل الكمبيوتر والمحاولة مرة أخرى"
       },
       "labels": {
-        "rule": "وضع القواعد",
-        "global": "الوضع العالمي",
-        "direct": "الوضع المباشر"
+        "rule": "القواعد",
+        "global": "عالمي",
+        "direct": "مباشر"
       },
       "descriptions": {
         "rule": "Automatically choose proxies according to the rule set.",

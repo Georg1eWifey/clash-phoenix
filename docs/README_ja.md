@@ -10,8 +10,8 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="preview_light.png">
-  <img src="preview_dark.png" alt="Clash Phoenix">
+  <source media="(prefers-color-scheme: light)" srcset="ja/preview_light.png">
+  <img src="ja/preview_dark.png" alt="Clash Phoenix">
 </picture>
 
 Clash Phoenix は Rust と GPUI で書いた Mihomo 向けのネイティブデスクトップクライアント。独立したプロジェクトだが、設定やプロファイルの形式は Clash Verge と同じものを読めるので、そのまま移行できる。
@@ -20,11 +20,11 @@ v2.6.1 を Windows 11 環境（RTX 4070 SUPER）1 台で Clash Verge Rev の Tau
 
 ## テーマとノードリンク
 
-![異なるテーマの Clash Phoenix のホーム画面を 6 つ並べた画像](themes.png)
+![異なるテーマの Clash Phoenix のホーム画面を 6 つ並べた画像](ja/themes.webp)
 
 テーマ選択画面には 22 個のプリセットがあり、検索やキーボード操作に対応している。10 色からカスタムテーマを作ることもできる。ロゴ、トレイアイコン、グラフ、コードエディタもテーマに合わせて変わる。
 
-![「ノードを追加」ダイアログで貼り付けたリンクから新しいプロファイルを作成し、別のプロファイルからルールをコピーしている画面](add_nodes.png)
+![「ノードを追加」ダイアログで貼り付けたリンクから新しいプロファイルを作成し、別のプロファイルからルールをコピーしている画面](ja/add_nodes.png)
 
 共有リンク（`ss`、`ssr`、`vmess`、`vless`、`trojan`、`anytls`、`hysteria`、`hysteria2`、`tuic`、`wireguard`、`http`、`socks`）や Base64 リストを、既存のプロファイルにも新規プロファイルにも貼り付けられる。サブスクリプション URL はこれまでどおりサブスクリプションとしてインポートされる。新規プロファイルでは別のプロファイルからルール、ルールプロバイダー、プロキシグループをコピーでき、コピーしたグループは新しいプロファイルのノードを使う。追加したノードはサブスクリプションの更新後も残り、「ノードを編集」に表示され、ローカルの YAML ファイルはコメントも含めて変更しない。
 
@@ -33,7 +33,7 @@ v2.6.1 を Windows 11 環境（RTX 4070 SUPER）1 台で Clash Verge Rev の Tau
 [Releases](https://github.com/Georg1eWifey/clash-phoenix/releases) からビルドをダウンロードする：
 
 - Windows：`setup.exe`（x64、arm64）。コード署名していないため SmartScreen の警告が出ることがある。
-- macOS：`.dmg`（Intel、Apple Silicon）。公証していないため初回起動時に Gatekeeper が警告を出す。
+- macOS：今のところ新しいパッケージはない。ソースからのビルドは可能。
 - Linux：`.deb` と `.rpm`（x64、arm64、armv7）。armv7 ビルドは Wayland のみ対応。
 
 アプリは 1 日 1 回アップデートを確認してバックグラウンドでダウンロードし、インストール準備ができたらサイドバーにボタンを出す。不要なら「設定」でオフにできる。Linux は VM 上のネイティブ Wayland 環境の Sway で動作確認した。Hyprland と macOS はまだ手動で確認していない。

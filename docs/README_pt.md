@@ -10,8 +10,8 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="preview_light.png">
-  <img src="preview_dark.png" alt="Clash Phoenix">
+  <source media="(prefers-color-scheme: light)" srcset="pt/preview_light.png">
+  <img src="pt/preview_dark.png" alt="Clash Phoenix">
 </picture>
 
 O Clash Phoenix é um cliente desktop nativo para Mihomo escrito em Rust e GPUI. Ele é um projeto próprio e continua lendo os mesmos formatos de configuração e de perfis do Clash Verge, então você pode trazer seus perfis.
@@ -20,11 +20,11 @@ Medido na v2.6.1 em uma máquina com Windows 11 (RTX 4070 SUPER) contra o build 
 
 ## Temas e links de nós
 
-![Seis telas Início do Clash Phoenix lado a lado em temas diferentes](themes.png)
+![Seis telas Início do Clash Phoenix lado a lado em temas diferentes](pt/themes.webp)
 
 O seletor de temas tem 22 predefinições com busca e controle pelo teclado, além de temas personalizados montados com dez cores. O logotipo, o ícone da bandeja, os gráficos e os editores de código acompanham o tema.
 
-![A caixa de diálogo Adicionar nós criando um novo perfil a partir de links colados com regras copiadas de outro perfil](add_nodes.png)
+![A caixa de diálogo Adicionar nós criando um novo perfil a partir de links colados com regras copiadas de outro perfil](pt/add_nodes.png)
 
 Você pode colar links de compartilhamento (`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `wireguard`, `http`, `socks`) ou uma lista em Base64 em um perfil existente ou em um novo. URLs de assinatura web continuam sendo importadas como assinaturas. Um perfil novo pode copiar as regras, os provedores de regras e os grupos de proxy de outro perfil, e os grupos copiados usam os nós do novo perfil. Os nós adicionados sobrevivem às atualizações de assinatura, aparecem em Editar proxies e deixam os arquivos YAML locais intactos, incluindo comentários.
 
@@ -33,7 +33,7 @@ Você pode colar links de compartilhamento (`ss`, `ssr`, `vmess`, `vless`, `troj
 Baixe um build em [Releases](https://github.com/Georg1eWifey/clash-phoenix/releases):
 
 - Windows: `setup.exe` (x64, arm64). Não tem assinatura de código, então o SmartScreen pode avisar.
-- macOS: `.dmg` (Intel, Apple Silicon). Não é notarizado, então o Gatekeeper vai reclamar na primeira vez que abrir.
+- macOS: sem novos pacotes por enquanto. Ainda dá para compilar a partir do código-fonte.
 - Linux: `.deb` e `.rpm` (x64, arm64, armv7). O build armv7 só roda em Wayland.
 
 O app verifica atualizações uma vez por dia, baixa em segundo plano e mostra um botão na barra lateral quando tiver uma pronta para instalar. Dá para desligar isso em Ajustes. O Linux foi testado em uma VM com Sway em Wayland nativo. O Hyprland e o macOS não foram testados na mão.

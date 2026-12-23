@@ -57,7 +57,8 @@
         "detectionFailedWithName": "تشخیص برای {{name}} ناموفق بود",
         "detectionTimeout": "Detection timeout or failed"
       },
-      "title": "Unlock Test"
+      "title": "Unlock Test",
+      "summary": "{{count}} از {{total}} در دسترس"
     }
   }
 }

@@ -19,7 +19,7 @@
     "system": {
       "title": "Pengaturan Sistem",
       "toggles": {
-        "tunMode": "Mode Tun (NIC Virtual)",
+        "tunMode": "Mode TUN",
         "systemProxy": "Proksi Sistem"
       },
       "tooltips": {

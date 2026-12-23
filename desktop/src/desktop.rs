@@ -410,7 +410,12 @@ pub(crate) fn run() -> ExitCode {
                     }
                     Event::Titlebar => {
                         if let Some((handle, _)) = &desktop.main {
-                            let _ = handle.update(cx, |_, window, cx| match_titlebar(window, cx));
+                            let _ = handle.update(cx, |root, window, cx| {
+                                match_titlebar(window, cx);
+                                // The language may have changed too.
+                                crate::ui::apply_fallback_fonts(root);
+                                cx.notify();
+                            });
                         }
                     }
                     Event::SystemSettings(tun) => {
@@ -671,7 +676,11 @@ impl Desktop {
                     });
                 }
                 let _ = tx.send(view.clone());
-                cx.new(|cx| Root::new(view, window, cx))
+                cx.new(|cx| {
+                    let mut root = Root::new(view, window, cx);
+                    crate::ui::apply_fallback_fonts(&mut root);
+                    root
+                })
             })
             .await;
         let handle = match (handle, graphics) {

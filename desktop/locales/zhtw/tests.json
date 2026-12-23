@@ -57,7 +57,8 @@
         "detectionFailedWithName": "{{name}} 檢測失敗",
         "detectionTimeout": "檢測逾時或失敗"
       },
-      "title": "解鎖測試"
+      "title": "解鎖測試",
+      "summary": "{{total}} 項中 {{count}} 項可用"
     }
   }
 }

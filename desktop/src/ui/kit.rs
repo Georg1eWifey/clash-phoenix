@@ -174,6 +174,7 @@ pub(crate) fn page(
                 )
                 .child(actions),
         )
+        .children(super::problem::strip(cx))
         .child(
             div()
                 .flex_1()

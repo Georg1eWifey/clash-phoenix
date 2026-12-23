@@ -10,8 +10,8 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="preview_light.png">
-  <img src="preview_dark.png" alt="Clash Phoenix">
+  <source media="(prefers-color-scheme: light)" srcset="zh/preview_light.png">
+  <img src="zh/preview_dark.png" alt="Clash Phoenix">
 </picture>
 
 Clash Phoenix 是用 Rust 和 GPUI 写的 Mihomo 原生桌面客户端。这是个独立项目，配置和订阅格式依然兼容 Clash Verge，可以直接把原来的订阅迁过来。
@@ -20,11 +20,11 @@ Clash Phoenix 是用 Rust 和 GPUI 写的 Mihomo 原生桌面客户端。这是�
 
 ## 主题和节点链接
 
-![六个不同主题的 Clash Phoenix 首页并排展示](themes.png)
+![六个不同主题的 Clash Phoenix 首页并排展示](zh/themes.webp)
 
 主题选择器内置 22 个预设，支持搜索和键盘操作，也可以用十种颜色自定义主题。Logo、托盘图标、图表和代码编辑器都会跟着主题变。
 
-![「添加节点」对话框正在用粘贴的链接新建订阅，并从另一个订阅复制规则](add_nodes.png)
+![「添加节点」对话框正在用粘贴的链接新建订阅，并从另一个订阅复制规则](zh/add_nodes.png)
 
 可以把分享链接（`ss`、`ssr`、`vmess`、`vless`、`trojan`、`anytls`、`hysteria`、`hysteria2`、`tuic`、`wireguard`、`http`、`socks`）或 Base64 列表粘贴到已有订阅或新建订阅里。网页订阅链接还是照常按订阅导入。新建订阅时可以复制另一个订阅的规则、规则集和代理组，复制过来的代理组会自动用上新订阅里的节点。添加的节点在更新订阅后不会丢，会出现在「编辑节点」里，也不会改动本地 YAML 文件（注释也会原样保留）。
 
@@ -33,7 +33,7 @@ Clash Phoenix 是用 Rust 和 GPUI 写的 Mihomo 原生桌面客户端。这是�
 去 [Releases](https://github.com/Georg1eWifey/clash-phoenix/releases) 下载对应版本：
 
 - Windows：`setup.exe`（x64、arm64）。没做代码签名，SmartScreen 可能会弹窗提醒。
-- macOS：`.dmg`（Intel、Apple Silicon）。没做公证，首次打开 Gatekeeper 会拦一下。
+- macOS：暂时不出新的安装包，但仍可从源码构建。
 - Linux：`.deb` 和 `.rpm`（x64、arm64、armv7）。armv7 版本只支持 Wayland。
 
 应用每天检查一次更新，后台下好之后，有新版本可装时会在侧边栏显示一个按钮，不想自动检查可以在「设置」里关掉。Linux 只在虚拟机里的原生 Wayland + Sway 下测过；Hyprland 和 macOS 还没手动测过。

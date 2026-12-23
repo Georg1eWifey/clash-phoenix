@@ -149,6 +149,19 @@ impl Config {
         STARTUP_CORE_BLOCK_REASON.lock().clone()
     }
 
+    /// Repeats the configuration step of a launch for a stopped core, if that step left it blocked,
+    /// without a configuration or on a replacement port.
+    pub(crate) async fn prepare_core_retry() -> Result<()> {
+        let blocked = STARTUP_CORE_BLOCK_REASON.lock().take().is_some();
+        let moved = MixedPort::session_fallback().is_some();
+        if !blocked && !moved && Self::runtime().await.latest_arc().config.is_some() {
+            return Ok(());
+        }
+        // The port the user chose may be free again.
+        MixedPort::clear_session_fallback();
+        Self::init_runtime_config().await
+    }
+
     pub(crate) fn notify_startup_mixed_port_fallback() {
         let Some(change) = PENDING_FALLBACK_NOTICE.lock().take() else {
             return;

@@ -12,6 +12,7 @@ mod motion;
 mod network_settings;
 mod pointer;
 mod preferences;
+mod problem;
 mod profiles;
 mod proxies;
 mod quick_rule;
@@ -23,7 +24,7 @@ mod streams;
 use phoenix_logging::{Type, logging};
 pub(crate) use state::Store;
 mod style;
-pub(crate) use style::install_fonts;
+pub(crate) use style::{apply_fallback_fonts, install_fonts};
 mod unlock;
 mod verge_import;
 mod wheel;
@@ -50,7 +51,7 @@ use gpui_component::{
     button::{Button, ButtonVariants as _},
     menu::{ContextMenuExt as _, PopupMenuItem},
 };
-use kit::{button, column, error, row, run, tr};
+use kit::{column, error, row, run, tr};
 use phoenix_draft::SharedDraft;
 use std::{
     collections::VecDeque,
@@ -74,16 +75,15 @@ pub(crate) struct Snapshot {
 impl Snapshot {
     pub(crate) async fn read() -> Self {
         let clash = Config::clash().await.data_arc();
-        let failure = cmd::get_pending_failures()
-            .last()
-            .map(|failure| failure.detail.to_string())
-            .or_else(|| cmd::get_sidecar_failure().detail.map(|detail| detail.to_string()))
+        // Only recorded while the core is stopped, which matters more than an older proxy failure.
+        let failure = cmd::get_core_startup_error()
+            .map(|failure| failure.detail().to_owned())
             .or_else(|| {
-                cmd::get_core_startup_error().map(|failure| match failure {
-                    crate::core::manager::CoreFailure::StartFailed(detail)
-                    | crate::core::manager::CoreFailure::ServiceCoreStopped(detail) => detail,
-                })
-            });
+                cmd::get_pending_failures()
+                    .last()
+                    .map(|failure| failure.detail.to_string())
+            })
+            .or_else(|| cmd::get_sidecar_failure().detail.map(|detail| detail.to_string()));
         Self {
             verge: Config::verge().await.data_arc(),
             profiles: Config::profiles().await.data_arc(),
@@ -211,6 +211,7 @@ pub(crate) struct Workspace {
     generation: u64,
     paused: bool,
     focused: bool,
+    problem: Entity<problem::Problem>,
     collapsed: bool,
     #[cfg(not(target_os = "macos"))]
     quitting: bool,
@@ -289,6 +290,7 @@ impl Workspace {
             generation: 0,
             paused: false,
             focused: true,
+            problem: problem::Problem::new(cx),
             #[cfg(not(target_os = "macos"))]
             quitting: false,
         };
@@ -417,6 +419,7 @@ impl Workspace {
                 .into(),
         };
         self.active_view = Some(view);
+        self.sync_problem(cx);
         self.refresh_page(cx);
         cx.notify();
     }
@@ -557,6 +560,7 @@ impl Workspace {
             }
             view.snapshot = snapshot;
             view.update_meter(cx);
+            view.sync_problem(cx);
             view.refresh_page(cx);
         });
     }
@@ -579,6 +583,11 @@ impl Workspace {
             self.invalidate_rules(cx);
         }
         match event {
+            // The strip below the page header shows this one, along with what to do about it.
+            FrontendEvent::NoticeMessage {
+                status: NoticeStatus::CoreStartError,
+                ..
+            } if self.page != Page::Settings => self.refresh(cx),
             FrontendEvent::NoticeMessage { status, message } => {
                 if let Some((text, failure)) = describe_notice(status, &message) {
                     self.toast(text, failure, cx);
@@ -607,6 +616,12 @@ impl Workspace {
             FrontendEvent::RefreshProxyConfig if self.page != Page::Home && self.page != Page::Proxies => {}
             _ => self.refresh(cx),
         }
+    }
+
+    fn sync_problem(&self, cx: &mut Context<Self>) {
+        self.problem.update(cx, |problem, cx| {
+            problem.sync(&self.snapshot, self.page == Page::Settings, cx);
+        });
     }
 
     fn update_meter(&self, cx: &mut Context<Self>) {
@@ -1044,39 +1059,6 @@ impl Workspace {
             .when(!compact, |side| side.child(self.meter.clone()))
     }
 
-    fn status_banner(&self, cx: &Context<Self>) -> Option<Div> {
-        if self.page == Page::Settings || !self.snapshot.ready {
-            return None;
-        }
-        let problem = self.snapshot.failure.clone().or_else(|| {
-            self.snapshot.state.service_needs_attention.then(|| {
-                self.snapshot
-                    .state
-                    .service_unavailable_reason
-                    .clone()
-                    .unwrap_or_else(|| tr("layout.components.serviceMigration.title", "Service needs attention"))
-            })
-        })?;
-        let danger = cx.theme().danger;
-        Some(
-            row()
-                .bg(danger.opacity(0.09))
-                .rounded(px(9.))
-                .px_3()
-                .py_2()
-                .flex_shrink_0()
-                .child(icon("triangle-alert", 16., danger))
-                .child(div().flex_1().min_w_0().line_clamp(2).child(problem))
-                .child(
-                    button("repair", tr("settings.page.title", "Settings")).on_click(cx.listener(
-                        |view, _, window, cx| {
-                            view.open_core_settings(window, cx);
-                        },
-                    )),
-                ),
-        )
-    }
-
     fn toast_view(&self, toast: &Toast, cx: &Context<Self>) -> Div {
         let color = if toast.error {
             cx.theme().danger
@@ -1084,6 +1066,8 @@ impl Workspace {
             cx.theme().success
         };
         let position = self.snapshot.verge.notice_position.as_deref().unwrap_or("top-right");
+        // Up there it would cover the buttons of a problem.
+        let top = position.starts_with("top") && !self.problem.read(cx).visible();
         row()
             .absolute()
             .occlude()
@@ -1093,8 +1077,8 @@ impl Workspace {
             .px_3()
             .py_3()
             .shadow_lg()
-            .when(position.starts_with("top"), |d| d.top(px(68.)))
-            .when(!position.starts_with("top"), |d| d.bottom_5())
+            .when(top, |d| d.top(px(68.)))
+            .when(!top, |d| d.bottom_5())
             .when(position.ends_with("left"), |d| d.left_5())
             .when(!position.ends_with("left"), |d| d.right_5())
             .bg(cx.theme().background)
@@ -1116,7 +1100,7 @@ impl Workspace {
                 Button::new("dismiss")
                     .ghost()
                     .small()
-                    .child(icon("x", 15., cx.theme().muted_foreground))
+                    .child(kit::material("CloseRounded", 15., cx.theme().muted_foreground))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.dismiss_notice(cx);
                     })),
@@ -1149,9 +1133,6 @@ impl Render for Workspace {
             .gap_0()
             .pt(px(5.))
             .pr(px(1.));
-        if let Some(banner) = self.status_banner(cx) {
-            main = main.child(banner.mr(px(caption::WIDTH)));
-        }
         if let Some(page) = &self.active_view {
             // Meter samples should not reconstruct an unrelated list, form or editor.
             main = main.child(

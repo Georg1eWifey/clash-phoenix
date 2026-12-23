@@ -10,8 +10,8 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="preview_light.png">
-  <img src="preview_dark.png" alt="Clash Phoenix">
+  <source media="(prefers-color-scheme: light)" srcset="ko/preview_light.png">
+  <img src="ko/preview_dark.png" alt="Clash Phoenix">
 </picture>
 
 Clash Phoenix는 Rust와 GPUI로 만든 Mihomo용 네이티브 데스크톱 클라이언트예요. 별도의 독립 프로젝트지만 설정과 프로필 형식은 Clash Verge와 같은 걸 읽어서, 쓰던 프로필을 그대로 옮겨올 수 있어요.
@@ -20,11 +20,11 @@ v2.6.1을 Windows 11 PC 한 대(RTX 4070 SUPER)에서 Clash Verge Rev의 Tauri �
 
 ## 테마와 노드 링크
 
-![서로 다른 테마의 Clash Phoenix 홈 화면 여섯 개를 나란히 놓은 이미지](themes.png)
+![서로 다른 테마의 Clash Phoenix 홈 화면 여섯 개를 나란히 놓은 이미지](ko/themes.webp)
 
 테마 선택기에는 프리셋 22개가 있고 검색과 키보드 조작을 지원해요. 색상 열 가지로 직접 테마를 만들 수도 있어요. 로고, 트레이 아이콘, 차트, 코드 편집기도 테마를 따라 바뀌어요.
 
-![노드 추가 대화상자에서 붙여넣은 링크로 새 프로필을 만들고 다른 프로필의 규칙을 복사하는 화면](add_nodes.png)
+![노드 추가 대화상자에서 붙여넣은 링크로 새 프로필을 만들고 다른 프로필의 규칙을 복사하는 화면](ko/add_nodes.png)
 
 공유 링크(`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `wireguard`, `http`, `socks`)나 Base64 목록을 기존 프로필이나 새 프로필에 붙여넣을 수 있어요. 웹 구독 URL은 그대로 구독으로 가져와요. 새 프로필에서는 다른 프로필의 규칙, 규칙 공급자, 프록시 그룹을 복사할 수 있고, 복사된 그룹은 새 프로필의 노드를 써요. 추가한 노드는 구독을 갱신해도 그대로 남고, 프록시 편집에서 볼 수 있으며, 로컬 YAML 파일은 주석까지 포함해 건드리지 않아요.
 
@@ -33,7 +33,7 @@ v2.6.1을 Windows 11 PC 한 대(RTX 4070 SUPER)에서 Clash Verge Rev의 Tauri �
 [Releases](https://github.com/Georg1eWifey/clash-phoenix/releases)에서 빌드를 내려받으세요:
 
 - Windows: `setup.exe` (x64, arm64). 코드 서명이 안 되어 있어서 SmartScreen 경고가 뜰 수 있어요.
-- macOS: `.dmg` (Intel, Apple Silicon). 공증이 안 되어 있어서 처음 실행할 때 Gatekeeper가 막을 거예요.
+- macOS: 당분간 새 패키지는 나오지 않아요. 소스에서 직접 빌드할 수는 있어요.
 - Linux: `.deb`와 `.rpm` (x64, arm64, armv7). armv7 빌드는 Wayland에서만 동작해요.
 
 앱은 하루에 한 번 업데이트를 확인해 백그라운드에서 내려받고, 설치할 준비가 되면 사이드바에 버튼을 띄워요. 원치 않으면 설정에서 끌 수 있어요. Linux는 VM의 네이티브 Wayland 위 Sway 환경에서 테스트했어요. Hyprland와 macOS는 아직 직접 테스트하지 않았어요.

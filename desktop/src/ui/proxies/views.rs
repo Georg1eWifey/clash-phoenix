@@ -1105,7 +1105,6 @@ impl ProxiesPage {
             .h_full()
             .rounded(px(8.))
             .border_1()
-            .when(selected, |this| this.border_l_3())
             .border_color(border_color)
             .bg(card_bg)
             .overflow_hidden()
@@ -1395,6 +1394,10 @@ impl ProxiesPage {
     }
 
     pub(super) fn render_empty_state(&self, reason: ProxyEmptyReason, cx: &Context<Self>) -> Div {
+        // One explanation with one way to start the core is enough.
+        if matches!(reason, ProxyEmptyReason::CoreUnavailable) && crate::ui::problem::core_stopped(cx) {
+            return crate::ui::kit::empty(cx);
+        }
         let theme = cx.theme();
         let (title, description, show_core_actions) = match reason {
             ProxyEmptyReason::NoSubscriptions => (
