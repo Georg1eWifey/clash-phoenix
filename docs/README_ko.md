@@ -33,7 +33,7 @@ v2.6.1을 Windows 11 PC 한 대(RTX 4070 SUPER)에서 Clash Verge Rev의 Tauri �
 [Releases](https://github.com/Georg1eWifey/clash-phoenix/releases)에서 빌드를 내려받으세요:
 
 - Windows: `setup.exe` (x64, arm64). 코드 서명이 안 되어 있어서 SmartScreen 경고가 뜰 수 있어요.
-- macOS: `.dmg` (Intel, Apple Silicon). 공증이 안 되어 있어서 처음 실행할 때 Gatekeeper가 막을 거예요.
+- macOS: 당분간 새 패키지는 나오지 않아요. 소스에서 직접 빌드할 수는 있어요.
 - Linux: `.deb`와 `.rpm` (x64, arm64, armv7). armv7 빌드는 Wayland에서만 동작해요.
 
 앱은 하루에 한 번 업데이트를 확인해 백그라운드에서 내려받고, 설치할 준비가 되면 사이드바에 버튼을 띄워요. 원치 않으면 설정에서 끌 수 있어요. Linux는 VM의 네이티브 Wayland 위 Sway 환경에서 테스트했어요. Hyprland와 macOS는 아직 직접 테스트하지 않았어요.

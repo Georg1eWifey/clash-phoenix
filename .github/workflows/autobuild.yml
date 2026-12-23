@@ -47,6 +47,7 @@ jobs:
       - name: Generate release.txt
         env:
           VERSION: ${{ needs.check_commit.outputs.autobuild_version }}
+          MACOS: ${{ vars.MACOS_RUNNER != '' && 'true' || 'none' }}
         run: |
           DOWNLOAD_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG_NAME" \
             bash scripts/release/render-release-notes.sh > release.txt
