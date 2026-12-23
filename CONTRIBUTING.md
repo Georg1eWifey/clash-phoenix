@@ -85,8 +85,9 @@ changes, a package name, a base/head pair or the entire workspace.
 | Lint | `cargo clippy --workspace --locked --all-targets -- -D warnings` |
 | Cross-target verification | `cargo xtask check cross --target TRIPLE` |
 
-Pull requests lint the macOS code from a Linux runner. macOS tests run in the
-weekly validation or when you start **Clippy Lint** from the Actions tab.
+Pull requests lint the macOS code from a Linux runner. macOS tests only run while
+`MACOS_RUNNER` is set, in the weekly validation or when you start **Clippy Lint**
+from the Actions tab.
 
 Changes to the UI test entry also need a build with `--features ui-test`.
 For changes to the frame sampler, check `--features frame-metrics`. Test compact
@@ -115,11 +116,15 @@ Pushing a version tag builds and publishes every installer:
    `Changelog.md` a matching `## v2.6.2` heading. Commit and push to `main`.
 2. Run `git tag v2.6.2` and `git push <remote> v2.6.2`.
 
-The [Release Build](.github/workflows/release.yml) workflow packages Windows,
-macOS and Linux, then publishes the release once every target has succeeded.
+The [Release Build](.github/workflows/release.yml) workflow packages Windows and
+Linux, then publishes the release once every target has succeeded.
 Until then it stays a draft. Tags such as `v2.6.2-rc` publish a pre-release.
 
-GitHub sometimes has no macOS runner free. To release Windows and Linux first,
+macOS builds and tests are paused until a reliable runner is available. To resume
+them, set the `MACOS_RUNNER` repository variable to the label of that runner, such as
+`macos-15-intel`. Pull requests still lint the macOS code from Linux.
+
+If that runner is not free during a release, publish Windows and Linux first:
 cancel the Release Build run if it still waits for one, then run **Publish
 Without macOS** from the Actions tab with the tag. Then re-run the
 failed jobs of the Release Build run within three days, while its packages are

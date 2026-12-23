@@ -33,7 +33,7 @@ Você pode colar links de compartilhamento (`ss`, `ssr`, `vmess`, `vless`, `troj
 Baixe um build em [Releases](https://github.com/Georg1eWifey/clash-phoenix/releases):
 
 - Windows: `setup.exe` (x64, arm64). Não tem assinatura de código, então o SmartScreen pode avisar.
-- macOS: `.dmg` (Intel, Apple Silicon). Não é notarizado, então o Gatekeeper vai reclamar na primeira vez que abrir.
+- macOS: sem novos pacotes por enquanto. Ainda dá para compilar a partir do código-fonte.
 - Linux: `.deb` e `.rpm` (x64, arm64, armv7). O build armv7 só roda em Wayland.
 
 O app verifica atualizações uma vez por dia, baixa em segundo plano e mostra um botão na barra lateral quando tiver uma pronta para instalar. Dá para desligar isso em Ajustes. O Linux foi testado em uma VM com Sway em Wayland nativo. O Hyprland e o macOS não foram testados na mão.

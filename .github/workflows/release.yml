@@ -124,11 +124,14 @@ jobs:
           UPDATER_PRIVATE_KEY: ${{ secrets.UPDATER_PRIVATE_KEY }}
           UPDATER_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_PRIVATE_KEY_PASSWORD }}
           VERSION: ${{ needs.build.outputs.version }}
+          MACOS_RUNNER: ${{ vars.MACOS_RUNNER }}
         run: |
           sudo apt-get update
           sudo apt-get install -y minisign
           bash scripts/release/sign-updates.sh packages
-          node scripts/release/native-feed.mjs build packages "$VERSION"
+          options=()
+          [[ -n "$MACOS_RUNNER" ]] || options+=(--without-macos)
+          node scripts/release/native-feed.mjs build packages "$VERSION" "${options[@]}"
       # GitHub does not offer attestations to private personal repositories.
       - name: Attest packages
         if: ${{ !github.event.repository.private }}
@@ -173,6 +176,8 @@ jobs:
         run: bash ./scripts/release/extract-update-logs.sh
 
       - name: Generate release.txt
+        env:
+          MACOS: ${{ vars.MACOS_RUNNER != '' && 'true' || 'none' }}
         run: |
           VERSION="${RELEASE_TAG#v}" \
           DOWNLOAD_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG" \

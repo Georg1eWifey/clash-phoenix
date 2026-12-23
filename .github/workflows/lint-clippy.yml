@@ -42,6 +42,7 @@ jobs:
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PACKAGE: ${{ inputs.package }}
+          MACOS_RUNNER: ${{ vars.MACOS_RUNNER }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             git merge-base --is-ancestor "$PR_BASE" HEAD
@@ -55,7 +56,10 @@ jobs:
             args+=(--deep)
           fi
           cargo xtask check scope "${args[@]}" --output "$RUNNER_TEMP/plan.json"
-          jq -r '"matrix=\(.matrix)", "desktop=\(.desktop)", "boundaries=\(.boundaries)", "format=\(.format // "")"' \
+          # Without MACOS_RUNNER, the macOS lint on Linux is the only check of that code.
+          jq -r --arg macos "$MACOS_RUNNER" '
+            .matrix |= map(if .os | startswith("macos") then select($macos != "") | .os = $macos else . end) |
+            "matrix=\(.matrix)", "desktop=\(.desktop)", "boundaries=\(.boundaries)", "format=\(.format // "")"' \
             "$RUNNER_TEMP/plan.json" >> "$GITHUB_OUTPUT"
       - name: Check crate boundaries
         if: steps.scope.outputs.boundaries == 'true'
@@ -105,7 +109,7 @@ jobs:
       fail-fast: false
       matrix:
         # Hosted macOS runners often have no capacity, so they must not gate pull requests.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest", "ubuntu-22.04"]' || '["windows-latest", "ubuntu-22.04", "macos-15-intel"]') }}
+        os: ${{ fromJSON(github.event_name != 'pull_request' && vars.MACOS_RUNNER != '' && format('["windows-latest", "ubuntu-22.04", "{0}"]', vars.MACOS_RUNNER) || '["windows-latest", "ubuntu-22.04"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - *checkout

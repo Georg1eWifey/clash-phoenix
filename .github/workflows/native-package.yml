@@ -75,6 +75,8 @@ jobs:
           UPDATES: ${{ inputs.updates }}
           PUBKEY: ${{ vars.CVR_UPDATE_PUBKEY }}
           ENDPOINT: ${{ vars.CVR_UPDATE_ENDPOINT }}
+          # Opt-in: set MACOS_RUNNER to the label of a runner that is reliably available.
+          MACOS_RUNNER: ${{ vars.MACOS_RUNNER }}
           PRIVATE: ${{ github.event.repository.private }}
         run: |
           entries=()
@@ -82,8 +84,14 @@ jobs:
           for target in $TARGETS; do
             case "$target" in
               x86_64-pc-windows-msvc | aarch64-pc-windows-msvc) os=windows-latest ;;
-              # Apple Silicon runners often have no capacity, and either host builds both.
-              x86_64-apple-darwin | aarch64-apple-darwin) os=macos-15-intel ;;
+              # An Intel or Apple Silicon host builds both.
+              x86_64-apple-darwin | aarch64-apple-darwin)
+                if [[ -z "$MACOS_RUNNER" ]]; then
+                  echo "::notice::Skipping $target because MACOS_RUNNER is not set."
+                  continue
+                fi
+                os="$MACOS_RUNNER"
+                ;;
               x86_64-unknown-linux-gnu | aarch64-unknown-linux-gnu | armv7-unknown-linux-gnueabihf) os=ubuntu-22.04 ;;
               *) echo "::error::Unsupported target $target"; exit 1 ;;
             esac
