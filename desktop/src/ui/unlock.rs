@@ -254,7 +254,7 @@ impl Unlock {
                                 .text_color(primary)
                                 .px_2()
                                 .truncate()
-                                .child(region),
+                                .child(crate::ui::kit::name(region)),
                         )
                     })),
             )
