@@ -43,6 +43,61 @@ impl Filter {
             .map_or(Self::Invalid, Self::Pattern)
     }
 
+    pub(super) const fn is_active(&self) -> bool {
+        !matches!(self, Self::All)
+    }
+
+    pub(super) const fn is_invalid(&self) -> bool {
+        matches!(self, Self::Invalid)
+    }
+
+    pub(super) fn match_ranges(&self, text: &str) -> Vec<std::ops::Range<usize>> {
+        match self {
+            Self::All | Self::Invalid => Vec::new(),
+            Self::Plain { query, .. } if query.is_empty() => Vec::new(),
+            Self::Plain {
+                query,
+                case_sensitive: true,
+            } => text
+                .match_indices(query)
+                .map(|(start, matched)| start..start + matched.len())
+                .collect(),
+            Self::Plain {
+                query,
+                case_sensitive: false,
+            } if text.is_ascii() && query.is_ascii() => {
+                let needle = query.as_bytes();
+                let hay = text.as_bytes();
+                let mut ranges = Vec::new();
+                let mut pos = 0;
+                while pos + needle.len() <= hay.len() {
+                    if hay[pos..pos + needle.len()].eq_ignore_ascii_case(needle) {
+                        ranges.push(pos..pos + needle.len());
+                        pos += needle.len();
+                    } else {
+                        pos += 1;
+                    }
+                }
+                ranges
+            }
+            Self::Plain { query, .. } => RegexBuilder::new(&regex::escape(query))
+                .case_insensitive(true)
+                .build()
+                .map_or_default(|pattern| {
+                    pattern
+                        .find_iter(text)
+                        .filter(|m| !m.is_empty())
+                        .map(|m| m.range())
+                        .collect()
+                }),
+            Self::Pattern(pattern) => pattern
+                .find_iter(text)
+                .filter(|m| !m.is_empty())
+                .map(|m| m.range())
+                .collect(),
+        }
+    }
+
     pub(super) fn matches(&self, text: &str) -> bool {
         match self {
             Self::All => true,
@@ -95,6 +150,15 @@ impl Search {
 
     pub(super) fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         cx.focus_view(&self.input, window);
+    }
+
+    pub(super) fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.options = [false; 3];
+        self.invalid = false;
+        if !self.input.read(cx).value().is_empty() {
+            self.input.update(cx, |input, cx| input.set_value("", window, cx));
+        }
+        self.changed(cx);
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
@@ -198,5 +262,35 @@ mod tests {
         assert!(!Filter::compile("x.y", false, false, false).matches("x-y"));
         assert!(Filter::compile("x.y", false, false, true).matches("x-y"));
         assert!(matches!(Filter::compile("[", false, false, true), Filter::Invalid));
+    }
+
+    #[test]
+    fn match_ranges_returns_valid_utf8_offsets() {
+        assert!(Filter::All.match_ranges("hello").is_empty());
+        assert!(
+            Filter::compile("[", false, false, true)
+                .match_ranges("hello")
+                .is_empty()
+        );
+        assert_eq!(
+            Filter::compile("ab", false, false, false).match_ranges("ABxxaBab"),
+            vec![0..2, 4..6, 6..8]
+        );
+        assert_eq!(
+            Filter::compile("ab", true, false, false).match_ranges("ABxxab"),
+            vec![4..6]
+        );
+        assert_eq!(
+            Filter::compile(r"\d+", false, false, true).match_ranges("p12:q345"),
+            vec![1..3, 5..8]
+        );
+        // Turkish dotted I changes byte length when lowercased, so regex offsets stay exact.
+        let unicode = "İzmir İ";
+        let ranges = Filter::compile("i", false, false, false).match_ranges(unicode);
+        assert!(!ranges.is_empty());
+        for range in ranges {
+            assert!(unicode.is_char_boundary(range.start));
+            assert!(unicode.is_char_boundary(range.end));
+        }
     }
 }

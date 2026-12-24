@@ -642,6 +642,9 @@ impl Workspace {
         self.autoscroll.stop();
         self.toast_timeout = None;
         self.stop_page(cx);
+        if let Some(page) = &self.logs {
+            page.update(cx, |page, _| page.release_memory());
+        }
         self.update_meter(cx);
     }
 
