@@ -48,8 +48,8 @@ pub(crate) fn profiles(config: &IProfiles) -> impl Iterator<Item = (&str, &str)>
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-pub(crate) async fn connected() -> Result<Vec<String>> {
-    anyhow::bail!("Network detection unavailable")
+pub(crate) fn connected() -> impl Future<Output = Result<Vec<String>>> {
+    std::future::ready(Err(anyhow!("Network detection unavailable")))
 }
 
 #[cfg(any(windows, target_os = "linux"))]

@@ -282,14 +282,14 @@ pub async fn import_local_backup(source: String) -> Result<String> {
 
     let (_, picked) = configured_backup_dir().await?;
     // Another file gets a name that is listed, from when it was written.
+    let backup_dir = local_backup_dir().await?;
     let file_name = if is_listed(file_name, picked) {
         file_name.into()
     } else {
         let written = fs::metadata(&source_path).await?.modified()?;
-        backup::backup_file_name(chrono::DateTime::<Local>::from(written))
+        free_backup_name(&backup_dir, &source_path, written.into()).await?
     };
 
-    let backup_dir = local_backup_dir().await?;
     let target_path = backup_dir.join(file_name.as_str());
 
     if target_path == source_path {
@@ -306,6 +306,18 @@ pub async fn import_local_backup(source: String) -> Result<String> {
     }
 
     Ok(file_name)
+}
+
+/// The name for a backup written at `time`, or a moment later if a different one has that name.
+async fn free_backup_name(dir: &Path, source: &Path, mut time: chrono::DateTime<Local>) -> Result<String> {
+    loop {
+        let name = backup::backup_file_name(time);
+        let taken = dir.join(name.as_str());
+        if !taken.exists() || fs::read(&taken).await? == fs::read(source).await? {
+            return Ok(name);
+        }
+        time += chrono::Duration::seconds(1);
+    }
 }
 
 async fn move_file(from: PathBuf, to: PathBuf) -> Result<()> {
@@ -494,6 +506,24 @@ mod tests {
         assert!(ensure_usable_backup_dir(&dir.join("missing")).is_err());
         assert!(ensure_usable_backup_dir(Path::new(".")).is_err());
         assert_eq!(std::fs::read_dir(&dir)?.count(), 3);
+        fs::remove_dir_all(&dir).await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn different_backups_of_the_same_second_get_different_names() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("phoenix-backup-name-{}", nanoid::nanoid!()));
+        fs::create_dir_all(&dir).await?;
+        let (first, second) = (dir.join("first.zip"), dir.join("second.zip"));
+        fs::write(&first, b"1").await?;
+        fs::write(&second, b"2").await?;
+        let time = Local::now();
+        let name = free_backup_name(&dir, &first, time).await?;
+        fs::copy(&first, dir.join(name.as_str())).await?;
+
+        assert_ne!(free_backup_name(&dir, &second, time).await?, name);
+        // The same backup again is refused by its name.
+        assert_eq!(free_backup_name(&dir, &first, time).await?, name);
         fs::remove_dir_all(&dir).await?;
         Ok(())
     }

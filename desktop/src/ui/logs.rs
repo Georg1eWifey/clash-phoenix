@@ -17,7 +17,12 @@ use gpui_component::{
     input::{Editor, EditorState},
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem},
 };
-use std::{collections::VecDeque, ops::Range, time::Duration};
+use std::{
+    cmp::Ordering,
+    collections::{HashSet, VecDeque},
+    ops::Range,
+    time::Duration,
+};
 
 const MAX_LOGS: usize = 1000;
 const MAX_BUFFER_BYTES: usize = 2 * 1024 * 1024;
@@ -39,7 +44,7 @@ const ALL_THRESHOLDS: [LogThreshold; 4] = [
     LogThreshold::Error,
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum LogLevel {
     Debug,
     Info,
@@ -332,6 +337,25 @@ fn compensated_offset(offset_y: f32, newest: bool, added_visible: usize, evicted
     }
 }
 
+/// When the log was cleared, and the newest line it had then: times are only exact to the second.
+struct Cleared {
+    time: String,
+    last: Option<(LogLevel, SharedString)>,
+}
+
+impl Cleared {
+    /// How many of `lines`, newest first, came after the log was cleared.
+    fn lines_since(&self, lines: &[Entry]) -> usize {
+        let after = |line: &Entry| match line.full_time.as_ref().cmp(self.time.as_str()) {
+            _ if line.full_time.is_empty() => true,
+            Ordering::Greater => true,
+            Ordering::Equal => !matches!(&self.last, Some((level, text)) if *level == line.level && *text == line.text),
+            Ordering::Less => false,
+        };
+        lines.iter().take_while(|line| after(line)).count()
+    }
+}
+
 struct LogBuffer {
     entries: VecDeque<Entry>,
     /// Leading entries from before the stream was last opened, which the next history read covers again.
@@ -458,10 +482,22 @@ impl LogBuffer {
             .rev()
             .map(|line| line.full_time.clone())
             .find(|time| !time.is_empty());
+        // The history may begin in the middle of a second.
+        let first_second: HashSet<_> = lines
+            .iter()
+            .rev()
+            .take_while(|line| line.full_time.is_empty() || Some(&line.full_time) == begins.as_ref())
+            .map(|line| (line.level, line.text.clone()))
+            .collect();
         let older = retained.into_iter().rev().filter(|entry| {
-            begins
-                .as_ref()
-                .is_some_and(|begins| !entry.full_time.is_empty() && entry.full_time.as_ref() < begins.as_ref())
+            begins.as_ref().is_some_and(|begins| {
+                !entry.full_time.is_empty()
+                    && match entry.full_time.as_ref().cmp(begins.as_ref()) {
+                        Ordering::Less => true,
+                        Ordering::Equal => !first_second.contains(&(entry.level, entry.text.clone())),
+                        Ordering::Greater => false,
+                    }
+            })
         });
         let max_overlap = lines.len().min(self.entries.len());
         let overlap = (0..=max_overlap)
@@ -526,6 +562,10 @@ impl LogBuffer {
         if self.visible.capacity() > keep.saturating_mul(2) {
             self.visible.shrink_to_fit();
         }
+    }
+
+    fn last_received(&self) -> Option<&Entry> {
+        self.pending.back().or_else(|| self.entries.back())
     }
 
     fn clear_pending(&mut self) {
@@ -610,8 +650,9 @@ pub(super) struct Logs {
     unseen: usize,
     running: bool,
     history_loaded: bool,
-    /// When the log was last cleared. The core still has the lines from before.
-    cleared: Option<String>,
+    /// The core still has the lines from before.
+    cleared: Option<Cleared>,
+    history_request: u64,
     generation: u64,
     stream: Option<Task<()>>,
     scroll: UniformListScrollHandle,
@@ -652,6 +693,7 @@ impl Logs {
             running: false,
             history_loaded: false,
             cleared: None,
+            history_request: 0,
             generation: 0,
             stream: None,
             scroll: UniformListScrollHandle::new(),
@@ -707,8 +749,11 @@ impl Logs {
         }
     }
 
-    fn load_history(&self, cx: &Context<Self>) {
+    fn load_history(&mut self, cx: &Context<Self>) {
         let generation = self.generation;
+        // An earlier request that still runs would add the same lines a second time.
+        self.history_request = self.history_request.wrapping_add(1);
+        let request = self.history_request;
         run(
             cx,
             async {
@@ -721,15 +766,13 @@ impl Logs {
                     .collect::<Vec<_>>())
             },
             move |view, result, cx| {
-                if generation != view.generation {
+                if generation != view.generation || request != view.history_request {
                     return;
                 }
                 if let Ok(mut lines) = result {
                     view.history_loaded = true;
                     if let Some(cleared) = &view.cleared {
-                        let shown =
-                            |line: &Entry| line.full_time.is_empty() || line.full_time.as_ref() > cleared.as_str();
-                        lines.truncate(lines.iter().take_while(|line| shown(line)).count());
+                        lines.truncate(cleared.lines_since(&lines));
                     }
                     let inserted = view.buffer.merge_history(lines, view.threshold, &view.filter);
                     if inserted > 0 && view.following {
@@ -1328,8 +1371,14 @@ impl Render for Logs {
             .child(
                 icon_button("clear", "DeleteOutlineRounded", tr("shared.actions.clear", "Clear"), cx).on_click(
                     cx.listener(|view, _, _, cx| {
+                        view.cleared = Some(Cleared {
+                            time: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+                            last: view
+                                .buffer
+                                .last_received()
+                                .map(|entry| (entry.level, entry.text.clone())),
+                        });
                         view.buffer.clear();
-                        view.cleared = Some(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
                         view.selected_id = None;
                         view.pending_detail_text = Some(String::new());
                         view.unseen = 0;
@@ -1583,6 +1632,35 @@ mod tests {
             buffer.entries.iter().map(Entry::byte_len).sum::<usize>()
         );
         assert_eq!(buffer.counts[LogThreshold::All.index()], 5);
+    }
+
+    #[test]
+    fn lines_of_the_second_in_which_the_history_begins_or_was_cleared_are_kept_apart() {
+        let line = |second: u32, text: &str| Entry {
+            id: 0,
+            time: format!("12:00:{second:02}").into(),
+            full_time: format!("2026-12-24 12:00:{second:02}").into(),
+            level: LogLevel::Info,
+            text: text.to_owned().into(),
+        };
+        let mut buffer = LogBuffer::new();
+        for (second, text) in [(1, "cut off"), (1, "a"), (2, "b")] {
+            buffer.push_entry(line(second, text), LogThreshold::All, &Filter::All);
+        }
+        buffer.retained = buffer.entries.len();
+        let history = vec![line(2, "b"), line(1, "a")];
+        buffer.merge_history(history, LogThreshold::All, &Filter::All);
+        let texts: Vec<&str> = buffer.entries.iter().map(|entry| entry.text.as_ref()).collect();
+        assert_eq!(texts, ["cut off", "a", "b"]);
+
+        let cleared = |last: Option<&str>| Cleared {
+            time: "2026-12-24 12:00:02".to_owned(),
+            last: last.map(|text| (LogLevel::Info, text.to_owned().into())),
+        };
+        let lines = [line(3, "d"), line(2, "c"), line(2, "b"), line(1, "a")];
+        assert_eq!(cleared(Some("b")).lines_since(&lines), 2);
+        assert_eq!(cleared(Some("a")).lines_since(&lines), 3);
+        assert_eq!(cleared(None).lines_since(&lines), 3);
     }
 
     #[test]

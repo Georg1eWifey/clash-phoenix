@@ -9,6 +9,8 @@ use phoenix_mihomo::models::ConnectionMetaData;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use tokio::sync::Mutex;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunningApp {
@@ -16,14 +18,30 @@ pub struct RunningApp {
     pub path: Option<String>,
 }
 
+/// How many lookups live, and the turn to change the mode of the core.
+static LOOKUPS: AtomicUsize = AtomicUsize::new(0);
+static MODE: Mutex<()> = Mutex::const_new(());
+
 /// The core names the program behind a connection only when a rule needs it. While this
-/// lives it does so for every new one; dropping it returns to the loaded configuration.
-#[derive(Default)]
+/// lives it does so for every new one; dropping the last returns to the loaded configuration.
 pub struct ProcessLookup(());
+
+impl Default for ProcessLookup {
+    fn default() -> Self {
+        LOOKUPS.fetch_add(1, Ordering::SeqCst);
+        Self(())
+    }
+}
 
 impl Drop for ProcessLookup {
     fn drop(&mut self) {
+        LOOKUPS.fetch_sub(1, Ordering::SeqCst);
         AsyncHandler::spawn(|| async {
+            let _turn = MODE.lock().await;
+            // A newer list may have opened meanwhile.
+            if LOOKUPS.load(Ordering::SeqCst) > 0 {
+                return;
+            }
             let runtime = Config::runtime().await.latest_arc();
             let mode = runtime
                 .config
@@ -47,7 +65,10 @@ async fn set_process_mode(mode: &str) {
 /// Programs with an open connection. The lookup is taken along so a late reply cannot
 /// leave it switched on.
 pub async fn list_running_apps(_lookup: Arc<ProcessLookup>) -> Result<Vec<RunningApp>> {
-    set_process_mode("always").await;
+    {
+        let _turn = MODE.lock().await;
+        set_process_mode("always").await;
+    }
     let connections = Handle::mihomo().get_connections().await?.connections;
     Ok(distinct_apps(
         connections.iter().flatten().map(|connection| &connection.metadata),

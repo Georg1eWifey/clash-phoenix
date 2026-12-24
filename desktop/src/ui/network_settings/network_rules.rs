@@ -103,16 +103,22 @@ impl NetworkSettings {
         kit::run(
             cx,
             async move { Ok(cmd::patch_verge_config(patch).await?) },
-            Self::rules_done,
+            Self::rules_saved,
         );
         cx.notify();
     }
 
+    fn rules_saved(&mut self, result: anyhow::Result<()>, cx: &mut Context<Self>) {
+        if result.is_ok() {
+            self.rules.entries.commit();
+        }
+        self.rules_done(result, cx);
+    }
+
     fn rules_done(&mut self, result: anyhow::Result<()>, cx: &mut Context<Self>) {
         self.rules.busy = false;
-        match result {
-            Ok(()) => self.rules.entries.commit(),
-            Err(error) => kit::error(error),
+        if let Err(error) = result {
+            kit::error(error);
         }
         self.refresh(cx);
     }
