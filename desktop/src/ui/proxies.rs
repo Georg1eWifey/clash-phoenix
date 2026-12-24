@@ -62,7 +62,7 @@ pub(crate) struct ProxiesPage {
     switch_seq: HashMap<String, u64>,
     switch_run: u64,
     delay_run_seq: u64,
-    pending_delays: HashMap<(String, String), u64>,
+    pending_delays: HashMap<(String, latency::Target), u64>,
     /// The hovered rail row and the timer that will open its group.
     group_hover: Option<(usize, Task<()>)>,
 
@@ -978,20 +978,20 @@ impl ProxiesPage {
 
     /// Checks one node now, also while a check of its whole group is running.
     fn check_single_delay(&mut self, group_name: String, target: latency::Target, cx: &mut Context<Self>) {
-        if self.is_checked_alone(&group_name, &target.name) {
+        if self.is_checked_alone(&group_name, &target) {
             return;
         }
         let Ok(test_url) = self.resolve_group_test_url(&group_name) else {
             return;
         };
         if let Some(batch) = self.active_batches.get(&group_name) {
-            batch.control.skip(&target.name);
+            batch.control.skip(target.clone());
         }
         let timeout_ms = effective_latency_timeout(self.verge.as_deref().map(Box::as_ref));
-        self.delays.set(&group_name, &target.name, DelayValue::Testing);
+        self.delays.set(&group_name, &target, DelayValue::Testing);
         cx.notify();
 
-        let key = (group_name.clone(), target.name.clone());
+        let key = (group_name.clone(), target.clone());
         self.delay_run_seq = self.delay_run_seq.wrapping_add(1);
         let request = self.delay_run_seq;
         self.pending_delays.insert(key.clone(), request);
@@ -1013,10 +1013,10 @@ impl ProxiesPage {
     }
 
     /// Whether the user asked for a check of just this node and it is still running.
-    pub(super) fn is_checked_alone(&self, group_name: &str, name: &str) -> bool {
+    pub(super) fn is_checked_alone(&self, group_name: &str, node: &latency::Target) -> bool {
         self.pending_delays
             .keys()
-            .any(|(group, node)| group == group_name && node == name)
+            .any(|(group, pending)| group == group_name && pending == node)
     }
 
     /// Whether a check of the whole group leaves out nodes the search hides.
@@ -1062,9 +1062,9 @@ impl ProxiesPage {
             previous.control.cancel();
             self.finish_batch(&group_name);
         }
-        let retested: HashSet<&str> = targets.iter().map(|target| target.name.as_str()).collect();
+        let retested: HashSet<&latency::Target> = targets.iter().collect();
         self.pending_delays
-            .retain(|(group, name), _| group != &group_name || !retested.contains(name.as_str()));
+            .retain(|(group, node), _| group != &group_name || !retested.contains(node));
 
         self.delay_run_seq = self.delay_run_seq.wrapping_add(1);
         let run_id = self.delay_run_seq;
@@ -1101,11 +1101,11 @@ impl ProxiesPage {
                         if batch.run_id != run_id {
                             return false;
                         }
-                        for (name, probe) in std::iter::once(first).chain(std::iter::from_fn(|| rx.try_recv().ok())) {
+                        for (node, probe) in std::iter::once(first).chain(std::iter::from_fn(|| rx.try_recv().ok())) {
                             batch.completed = batch.completed.saturating_add(1);
                             // The node may have been clicked after its result was sent.
-                            if let Some(probe) = probe.filter(|_| !control.skips(&name)) {
-                                view.delays.set(&group_name, &name, DelayValue::from_probe(probe));
+                            if let Some(probe) = probe.filter(|_| !control.skips(&node)) {
+                                view.delays.set(&group_name, &node, DelayValue::from_probe(probe));
                             }
                         }
                         cx.notify();
@@ -1140,8 +1140,10 @@ impl ProxiesPage {
 
     fn finish_batch(&mut self, group_name: &str) {
         let pending = &self.pending_delays;
-        self.delays.clear_testing_for_group(group_name, |name| {
-            pending.keys().any(|(group, node)| group == group_name && node == name)
+        self.delays.clear_testing_for_group(group_name, |provider, name| {
+            pending.keys().any(|(group, node)| {
+                group == group_name && node.name == name && node.provider.as_deref().unwrap_or_default() == provider
+            })
         });
     }
 

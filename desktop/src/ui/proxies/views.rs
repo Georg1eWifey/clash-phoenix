@@ -5,6 +5,7 @@ use super::model::{
     effective_latency_timeout, is_chain_node_name, is_selectable_group_type, member_at, policy_tooltip,
     strategy_tooltip,
 };
+use crate::feat::latency::Target;
 use crate::ui::kit::{name as label_text, tr};
 use crate::ui::motion;
 use gpui::{
@@ -445,7 +446,7 @@ impl ProxiesPage {
         let current_delay = group.now.as_deref().map_or(DelayValue::Untested, |now| {
             self.delays
                 .group(&group.name, timeout_ms)
-                .named(now, group.now_history_delay)
+                .node(now, group.now_provider.as_deref(), group.now_history_delay)
         });
         let batch_running = self.active_batches.contains_key(&group.name);
         let name = SharedString::from(group.name.as_str());
@@ -711,7 +712,7 @@ impl ProxiesPage {
         let active_delay = group.now.as_deref().map_or(DelayValue::Untested, |now| {
             self.delays
                 .group(&group.name, timeout_ms)
-                .named(now, group.now_history_delay)
+                .node(now, group.now_provider.as_deref(), group.now_history_delay)
         });
         let strategy_hint = strategy_tooltip(&group.proxy_type);
         let fixed_name = group.fixed.clone();
@@ -1262,7 +1263,7 @@ impl ProxiesPage {
         let delay = list.delays.of(member);
         let (text, color, pill_bg) = match delay {
             DelayValue::Testing => {
-                let running = self.render_running_check(&list.group_name, member.index, &name, cx);
+                let running = self.render_running_check(&list.group_name, member, cx);
                 return card.child(running.mr(px(8.)));
             }
             DelayValue::Untested => (
@@ -1310,15 +1311,15 @@ impl ProxiesPage {
     pub(super) fn render_running_check(
         &self,
         group_name: &SharedString,
-        index: usize,
-        name: &SharedString,
+        member: Member<'_>,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let theme = cx.theme();
-        let alone = self.is_checked_alone(group_name, name);
+        let alone = Target::of(member).is_some_and(|node| self.is_checked_alone(group_name, &node));
         let waits = !alone && self.active_batches.contains_key(group_name.as_ref());
         let color = if alone { theme.primary } else { theme.muted_foreground };
-        let (group_name, name) = (group_name.clone(), name.clone());
+        let index = member.index;
+        let (group_name, name) = (group_name.clone(), SharedString::from(member.name.as_str()));
         div()
             .id("delay")
             .flex_shrink_0()

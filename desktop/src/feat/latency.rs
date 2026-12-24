@@ -44,6 +44,7 @@ impl Probe {
     }
 }
 
+/// A node as the app tells it apart. Its name alone can be that of several nodes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Target {
     pub name: String,
@@ -84,7 +85,7 @@ pub fn concurrency(verge: &IVerge) -> usize {
 #[derive(Debug, Default)]
 pub struct BatchControl {
     cancelled: AtomicBool,
-    skipped: Mutex<HashSet<String>>,
+    skipped: Mutex<HashSet<Target>>,
 }
 
 impl BatchControl {
@@ -97,12 +98,12 @@ impl BatchControl {
     }
 
     /// Leaves a node to someone else, who already checks it or has its result.
-    pub fn skip(&self, name: &str) {
-        self.skipped.lock().insert(name.to_owned());
+    pub fn skip(&self, node: Target) {
+        self.skipped.lock().insert(node);
     }
 
-    pub fn skips(&self, name: &str) -> bool {
-        self.skipped.lock().contains(name)
+    pub fn skips(&self, node: &Target) -> bool {
+        self.skipped.lock().contains(node)
     }
 }
 
@@ -142,7 +143,7 @@ pub async fn measure_all(
     timeout_ms: u32,
     concurrency: usize,
     control: &BatchControl,
-    tx: async_channel::Sender<(String, Option<Probe>)>,
+    tx: async_channel::Sender<(Target, Option<Probe>)>,
 ) {
     run_batch(targets, concurrency, control, &tx, |target| {
         let test_url = &test_url;
@@ -160,7 +161,7 @@ async fn run_batch<F>(
     targets: Vec<Target>,
     concurrency: usize,
     control: &BatchControl,
-    tx: &async_channel::Sender<(String, Option<Probe>)>,
+    tx: &async_channel::Sender<(Target, Option<Probe>)>,
     attempt: impl Fn(Target) -> F + Sync,
 ) where
     F: Future<Output = (Target, Probe)> + Send,
@@ -171,11 +172,11 @@ async fn run_batch<F>(
         async move {
             if !wait.is_zero() {
                 tokio::time::sleep(wait).await;
-                if control.is_cancelled() {
-                    return None;
-                }
             }
-            if control.skips(&target.name) {
+            if control.is_cancelled() {
+                return None;
+            }
+            if control.skips(&target) {
                 return Some((target, None, retried));
             }
             let (target, probe) = attempt(target).await;
@@ -204,11 +205,11 @@ async fn run_batch<F>(
             return;
         }
         // The node may have been taken over while its check was running.
-        let result = result.filter(|_| !control.skips(&target.name));
+        let result = result.filter(|_| !control.skips(&target));
         if result == Some(Probe::Timeout) && !retried {
             retries += 1;
             running.push(probe(target, Duration::ZERO, true));
-        } else if tx.send((target.name, result)).await.is_err() {
+        } else if tx.send((target, result)).await.is_err() {
             return;
         }
     }
@@ -342,18 +343,20 @@ mod tests {
 
     const CONCURRENCY: usize = 10;
 
-    fn batch(count: usize) -> Vec<Target> {
-        (0..count)
-            .map(|index| Target {
-                name: index.to_string(),
-                provider: None,
-            })
-            .collect()
+    fn node(name: &str, provider: Option<&str>) -> Target {
+        Target {
+            name: name.to_owned(),
+            provider: provider.map(str::to_owned),
+        }
     }
 
-    fn drain(rx: &async_channel::Receiver<(String, Option<Probe>)>) -> Vec<(usize, Option<Probe>)> {
+    fn batch(count: usize) -> Vec<Target> {
+        (0..count).map(|index| node(&index.to_string(), None)).collect()
+    }
+
+    fn drain(rx: &async_channel::Receiver<(Target, Option<Probe>)>) -> Vec<(usize, Option<Probe>)> {
         let mut results: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok())
-            .filter_map(|(name, probe)| Some((name.parse().ok()?, probe)))
+            .filter_map(|(target, probe)| Some((target.name.parse().ok()?, probe)))
             .collect();
         results.sort_unstable_by_key(|(index, _)| *index);
         results
@@ -411,8 +414,10 @@ mod tests {
             let control = &control;
             async move {
                 if target.name == "1" {
-                    control.skip("1");
-                    control.skip("30");
+                    control.skip(node("1", None));
+                    control.skip(node("30", None));
+                    // Another node of that name is not meant.
+                    control.skip(node("5", Some("provider")));
                 }
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 (target, Probe::Delay(5))

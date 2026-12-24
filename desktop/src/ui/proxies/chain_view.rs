@@ -318,7 +318,6 @@ impl ProxiesPage {
         let node_name_add = name.clone();
         let g_delay = group_name.clone();
         let node_name_delay = name.clone();
-        let running_name = name.clone();
         let index = member.index;
 
         h_flex()
@@ -385,8 +384,7 @@ impl ProxiesPage {
                     ),
             )
             .child(div().flex_shrink_0().pr(px(8.)).child(if delay == DelayValue::Testing {
-                self.render_running_check(group_name, index, &running_name, cx)
-                    .into_any_element()
+                self.render_running_check(group_name, member, cx).into_any_element()
             } else {
                 let is_untested = delay == DelayValue::Untested;
                 let text = if is_untested {

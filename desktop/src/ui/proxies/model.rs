@@ -337,6 +337,7 @@ pub(in crate::ui) struct GroupSummary {
     pub(in crate::ui) fixed: Option<String>,
     pub(in crate::ui) member_count: usize,
     pub(in crate::ui) chain_active_path: Option<String>,
+    pub(in crate::ui) now_provider: Option<tristr::alias::String>,
     pub(in crate::ui) now_history_delay: Option<u16>,
 }
 
@@ -463,9 +464,9 @@ fn summarize_group(
                 .collect::<Vec<_>>()
                 .join(" -> ")
         });
-    let now_history_delay = effective_now
-        .as_deref()
-        .and_then(|now| find_member(view, group, now)?.last_delay());
+    let member = effective_now.as_deref().and_then(|now| find_member(view, group, now));
+    let now_provider = member.and_then(Member::provider).cloned();
+    let now_history_delay = member.and_then(Member::last_delay);
     GroupSummary {
         name: group.name.as_str().to_owned(),
         proxy_type: group.proxy_type.as_str().to_owned(),
@@ -473,6 +474,7 @@ fn summarize_group(
         fixed: group.fixed.as_ref().map(|f| f.as_str().to_owned()),
         member_count: group.members.len(),
         chain_active_path,
+        now_provider,
         now_history_delay,
     }
 }
@@ -1020,8 +1022,12 @@ mod filter_tests {
         let view = view();
         let group = find_group(&view, "Pick").ok_or_else(|| anyhow::anyhow!("missing group"))?;
         let mut delays = DelayStore::default();
-        delays.set("Pick", "busy", DelayValue::Testing);
-        delays.set("Other", "tokyo", DelayValue::Measured(1));
+        let node = |name: &str| crate::feat::latency::Target {
+            name: name.to_owned(),
+            provider: None,
+        };
+        delays.set("Pick", &node("busy"), DelayValue::Testing);
+        delays.set("Other", &node("tokyo"), DelayValue::Measured(1));
         let rows = |filter_text: &str, sort: SortKind| {
             let head = GroupHeadState {
                 filter_text: filter_text.into(),

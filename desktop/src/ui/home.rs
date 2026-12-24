@@ -107,7 +107,7 @@ pub(super) struct Home {
     /// Entry group picked on the current-node card, per profile.
     picked: HashMap<String, String>,
     sort: Sort,
-    delays: HashMap<String, HashMap<String, DelayValue>>,
+    delays: HashMap<String, HashMap<latency::Target, DelayValue>>,
     batch: Option<Arc<BatchControl>>,
     auto_delay: Option<Task<()>>,
     sites: Vec<TestSite>,
@@ -384,7 +384,7 @@ impl Home {
         let timeout = self.timeout();
         self.delays
             .get(group)
-            .and_then(|delays| delays.get(&member.name))
+            .and_then(|delays| delays.get(&latency::Target::from_member(member)?))
             .copied()
             .or_else(|| {
                 member
@@ -473,7 +473,7 @@ impl Home {
         self.cancel_batch();
         let delays = self.delays.entry(group.clone()).or_default();
         for target in &targets {
-            delays.insert(target.name.clone(), DelayValue::Testing);
+            delays.insert(target.clone(), DelayValue::Testing);
         }
         let current = Arc::new(BatchControl::default());
         let worker = Arc::clone(&current);
@@ -493,10 +493,10 @@ impl Home {
                     .update(cx, |view, cx| {
                         if view.batch.as_ref().is_some_and(|active| Arc::ptr_eq(active, &current)) {
                             let delays = view.delays.entry(group.clone()).or_default();
-                            for (name, probe) in std::iter::once(first).chain(std::iter::from_fn(|| rx.try_recv().ok()))
+                            for (node, probe) in std::iter::once(first).chain(std::iter::from_fn(|| rx.try_recv().ok()))
                             {
                                 if let Some(probe) = probe {
-                                    delays.insert(name, DelayValue::from_probe(probe));
+                                    delays.insert(node, DelayValue::from_probe(probe));
                                 }
                             }
                             cx.notify();
