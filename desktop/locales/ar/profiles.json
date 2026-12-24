@@ -58,7 +58,9 @@
       "notices": {
         "forceRefreshCompleted": "Force refresh completed",
         "discardedKeys": "كتبت الإضافات الحقول {{keys}} التي تديرها الإعدادات، لذلك تم تجاهل هذه القيم",
-        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}"
+        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}",
+        "savedWhileOff": "تم الحفظ. يسري التغيير عند تشغيله.",
+        "retiredKeys": "{{keys}} في إضافاتك لم يعد له أي تأثير. استخدم «تعديل القواعد» أو «تعديل الوكلاء» أو «تعديل مجموعات الوكلاء» في الملف الشخصي بدلًا منه."
       },
       "tooltips": {
         "forceRefreshStaleData": "بيانات الملف الشخصي غير متاحة؛ انقر للتحديث القسري"
@@ -96,7 +98,8 @@
     "more": {
       "global": {
         "merge": "Global Extend Config",
-        "script": "Global Extend Script"
+        "script": "Global Extend Script",
+        "off": "متوقف"
       },
       "chips": {
         "merge": "Merge",
@@ -227,7 +230,8 @@
       },
       "errors": {
         "savedNotApplied": "تم الحفظ، لكن لم يُطبّق بعد: {{message}}"
-      }
+      },
+      "changedElsewhere": "تم تغيير هذا في مكان آخر بعد أن فتحته. أعد فتح المحرر للمتابعة من النسخة الجديدة."
     },
     "confirmDelete": {
       "title": "تأكيد الحذف",

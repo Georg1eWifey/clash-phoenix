@@ -8,7 +8,13 @@
         "update": "Aktualisieren"
       }
     },
-    "title": "Regeln"
+    "title": "Regeln",
+    "changed": "Das aktive Profil hat sich geändert. Versuche es erneut.",
+    "mismatch": "Core und Profil haben unterschiedlich viele Regeln. Bearbeiten ist nicht möglich.",
+    "note": "Notiz zur Regel",
+    "off": "{{count}} aus",
+    "turnOff": "Regel ausschalten",
+    "turnOn": "Regel einschalten"
   },
   "feedback": {
     "notifications": {
@@ -78,5 +84,18 @@
       },
       "title": "Regeln bearbeiten"
     }
+  },
+  "test": {
+    "bypass": "Der Modus {{mode}} überspringt Regeln",
+    "failed": "Die Website war nicht erreichbar.",
+    "hint": "Verbindet sich kurz als Clash Phoenix mit der Website. Regeln für andere Apps gelten nicht.",
+    "invalid": "Gib eine Domain, URL oder IP mit gültigem Port ein.",
+    "none": "Keine Regel trifft zu",
+    "rejected": "Die Regel hat diese Verbindung abgelehnt.",
+    "route": "Strategie {{policy}}  →  Knoten {{node}}",
+    "run": "Testen",
+    "show": "Regel anzeigen",
+    "site": "Domain, URL oder IP",
+    "timeout": "Der Core hat innerhalb von 10 Sekunden keine Route gemeldet."
   }
 }

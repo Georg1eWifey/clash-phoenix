@@ -53,6 +53,8 @@ async fn resolve_setup() {
     logging_error!(Type::Setup, init::migrate_short_update_intervals().await);
 
     let config_initialized = init_verge_config_before_window().await;
+    logging_error!(Type::Setup, feat::apply_launch_proxy_choice().await);
+    crate::core::traffic_history::init().await;
     init_window().await;
     init_startup_script().await;
     init_service_manager().await;
@@ -87,6 +89,7 @@ async fn resolve_setup() {
     Handle::refresh_clash();
     refresh_tray_menu().await;
     resolve_done();
+    feat::network_rules::start().await;
     Handle::refresh_verge();
     #[cfg(not(target_os = "macos"))]
     let link = std::env::args().nth(1);

@@ -22,7 +22,9 @@
         "clashInfo": "Tarjetas de información de Clash",
         "systemInfo": "Tarjetas de información del sistema"
       },
-      "title": "Configuración de la página de inicio"
+      "title": "Configuración de la página de inicio",
+      "moveUp": "Subir",
+      "moveDown": "Bajar"
     },
     "title": "Hogar"
   },

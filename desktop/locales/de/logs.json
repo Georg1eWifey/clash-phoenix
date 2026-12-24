@@ -4,6 +4,11 @@
   },
   "actions": {
     "showDescending": "Neueste zuerst",
-    "showAscending": "Älteste zuerst"
+    "showAscending": "Älteste zuerst",
+    "copyShown": "Alle angezeigten Logs kopieren",
+    "save": "Angezeigte Logs als Datei speichern"
+  },
+  "feedback": {
+    "saved": "Logs gespeichert"
   }
 }

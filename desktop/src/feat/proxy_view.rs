@@ -46,7 +46,8 @@ fn proxy_snapshot(proxy: Proxy) -> ProxySnapshot {
             proxy_type => proxy_type.as_str().into(),
         },
         all: proxy.all.map(|all| all.into_iter().map(Into::into).collect()),
-        fixed: proxy.fixed.map(Into::into),
+        // The core reports an automatic group that nothing pins as an empty name.
+        fixed: proxy.fixed.filter(|name| !name.is_empty()).map(Into::into),
         hidden: proxy.hidden,
         icon: proxy.icon.map(Into::into),
         now: proxy.now.map(Into::into),
@@ -97,6 +98,31 @@ mod tests {
     use phoenix_mihomo::Error;
     use phoenix_proxy_view::{ProxyMemberRef, ProxyMemberUnresolvedReason, ProxyNodeSource, ProxyViewProviderState};
     use std::future::ready;
+
+    #[tokio::test]
+    async fn only_a_pinned_group_has_a_fixed_member() -> anyhow::Result<()> {
+        let proxies = r#"{"proxies":{
+            "Auto":{"type":"URLTest","all":["A"],"fixed":""},
+            "Pinned":{"type":"URLTest","all":["A"],"fixed":"A"},
+            "A":{"type":"Direct"}
+        }}"#;
+        let view = load_proxy_view(
+            None,
+            ready(Ok(serde_json::from_str(proxies)?)),
+            ready(Err(Error::FailedResponse("providers unavailable".into()))),
+        )
+        .await?;
+        let fixed = |name: &str| {
+            view.groups
+                .iter()
+                .find(|group| group.name.as_str() == name)
+                .and_then(|group| group.fixed.as_deref())
+        };
+        assert_eq!(view.groups.len(), 2);
+        assert_eq!(fixed("Auto"), None);
+        assert_eq!(fixed("Pinned"), Some("A"));
+        Ok(())
+    }
 
     #[tokio::test]
     async fn preserves_scoped_members_and_global_when_providers_are_unavailable() -> anyhow::Result<()> {

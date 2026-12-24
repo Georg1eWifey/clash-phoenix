@@ -14,7 +14,8 @@
       "source": "المصدر",
       "destination": "عنوان IP الوجهة",
       "destinationPort": "ميناء الوجهة",
-      "type": "النوع"
+      "type": "النوع",
+      "sniffHost": "المضيف المكتشف"
     },
     "order": {
       "default": "Default",
@@ -66,5 +67,27 @@
     "invalidDomain": "Enter the current domain or a parent domain with at least two labels.",
     "matchingDomain": "Matching domain",
     "invalidIp": "Enter a valid IP/prefix length: 0–32 for IPv4 or 0–128 for IPv6."
+  },
+  "usage": {
+    "title": "الاستخدام",
+    "all": "الكل",
+    "apps": "التطبيقات",
+    "sites": "المواقع",
+    "clear": "مسح السجل",
+    "confirm": "هل تريد حذف كل سجل حركة البيانات؟",
+    "direct": "المباشر فقط",
+    "proxied": "عبر الوكيل فقط",
+    "lookupOff": "البحث عن العمليات متوقف في الإعدادات.",
+    "today": "اليوم",
+    "week": "7 أيام",
+    "month": "30 يومًا",
+    "off": "التسجيل متوقف",
+    "start": "بدء التسجيل",
+    "stop": "إيقاف التسجيل",
+    "other": "أخرى",
+    "total": "الإجمالي",
+    "unknownApp": "تطبيق غير معروف",
+    "privacy": "يعرض السجل المواقع والتطبيقات المستخدمة ويبقى على هذا الجهاز 30 يومًا.",
+    "sampling": "قد لا تُحتسب الاتصالات القصيرة جدًا."
   }
 }

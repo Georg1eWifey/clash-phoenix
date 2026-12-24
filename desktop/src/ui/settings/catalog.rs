@@ -61,6 +61,10 @@ fn fallback(key: &str) -> Option<String> {
         "settings.modals.misc.fields.autoDelayDetectionInterval" => {
             ("settings.modals.misc.fields.autoDelayDetection", "Auto Delay Detection")
         }
+        "settings.modals.misc.fields.speedTestUrl" => (
+            "settings.modals.misc.fields.enableSpeedTest",
+            "Show Speed Test on Nodes",
+        ),
         "settings.modals.liteMode.fields.delay" => (
             "settings.modals.liteMode.toggles.autoEnter",
             "Auto Enter LightWeight Mode",
@@ -282,6 +286,8 @@ const ENTRIES: &[Entry] = &[
     TUN.entry("settings.modals.tun.fields.routeExcludeAddress", "Route Exclude Address", "route exclude address TUN 虚拟网卡"),
     TUN.entry("shared.actions.resetToDefault", "Reset to Default", "tun viewer reset"),
     SYSTEM.entry("settings.sections.system.toggles.systemProxy", "System Proxy", "system proxy 系统代理"),
+    #[cfg(any(windows, target_os = "linux"))]
+    Group { panel: Some(Panel::Network(Network::Rules)), ..SYSTEM }.entry("settings.modals.networkRules.title", "Network Rules", "wifi ssid network office home"),
     SYSPROXY.entry("settings.modals.sysproxy.fields.proxyHost", "Proxy Host", "proxy host 代理 PAC bypass 绕过"),
     SYSPROXY.entry("settings.modals.sysproxy.fields.usePacMode", "Use PAC Mode", "use pac mode 代理 PAC bypass 绕过"),
     SYSPROXY.entry("settings.modals.sysproxy.fields.proxyGuard", "Proxy Guard", "proxy guard 代理 PAC bypass 绕过"),
@@ -291,8 +297,10 @@ const ENTRIES: &[Entry] = &[
     SYSPROXY.entry("settings.modals.sysproxy.fields.proxyBypass", "Proxy Bypass Settings: ", "proxy bypass 代理 PAC bypass 绕过"),
     SYSPROXY.entry("settings.modals.sysproxy.fields.pacScriptContent", "PAC Script Content", "pac script content 代理 PAC bypass 绕过"),
     SYSPROXY.entry("settings.modals.sysproxy.actions.editPac", "Edit PAC", "edit pac 代理 PAC bypass 绕过"),
+    SYSTEM.entry("settings.sections.system.fields.directApps", "Apps Without Proxy", "game bypass exclude process exe direct split tunnel"),
     SYSTEM.entry("settings.sections.system.fields.autoLaunch", "Auto Launch", "auto launch"),
     SYSTEM.entry("settings.sections.system.fields.silentStart", "Silent Start", "silent start"),
+    SYSTEM.entry("settings.sections.system.fields.startWithoutProxy", "Start With System Proxy Off", "launch startup system proxy disabled 系统代理 启动"),
     CLASH.entry("settings.sections.clash.form.fields.allowLan", "Allow LAN", "allow lan"),
     NETWORK_INTERFACE.entry("settings.modals.networkInterface.title", "Network Interface", "network interface viewer"),
     CLASH.entry("settings.sections.clash.form.fields.dnsOverwrite", "DNS Overwrite", "dns overwrite"),
@@ -409,6 +417,7 @@ const ENTRIES: &[Entry] = &[
     MISC.entry("settings.modals.misc.fields.appLogLevel", "App Log Level", "app log level misc 杂项"),
     MISC.entry("settings.modals.misc.fields.appLogMaxSize", "App Log Max Size", "app log max size misc 杂项"),
     MISC.entry("settings.modals.misc.fields.appLogMaxCount", "App Log Max Count", "app log max count misc 杂项"),
+    MISC.entry("settings.modals.misc.fields.trafficHistory", "Record traffic history", "connections usage sites apps bandwidth privacy"),
     MISC.entry("settings.modals.misc.fields.autoCloseConnections", "Auto Close Connections", "auto close connections misc 杂项"),
     MISC.entry("settings.modals.misc.fields.autoSwitchSelectorGroup", "Auto Switch Select Group", "auto switch select group misc 杂项"),
     MISC.entry("settings.modals.misc.fields.autoCheckUpdate", "Auto Check Update", "auto check update misc 杂项"),
@@ -419,7 +428,11 @@ const ENTRIES: &[Entry] = &[
     MISC.entry("settings.modals.misc.fields.autoDelayDetectionInterval", "Auto Delay Detection Interval", "auto delay detection interval misc 杂项"),
     MISC.entry("settings.modals.misc.fields.defaultLatencyTest", "Default Latency Test", "default latency test misc 杂项"),
     MISC.entry("settings.modals.misc.fields.defaultLatencyTimeout", "Default Latency Timeout", "default latency timeout misc 杂项"),
+    MISC.entry("settings.modals.misc.fields.latencyConcurrency", "Nodes Tested at Once", "latency delay concurrency parallel speed misc 杂项"),
+    MISC.entry("settings.modals.misc.fields.enableSpeedTest", "Show Speed Test on Nodes", "speed test bandwidth download 测速 misc 杂项"),
+    MISC.entry("settings.modals.misc.fields.speedTestUrl", "Speed Test File", "speed test bandwidth url 测速 misc 杂项"),
     BASIC.entry("settings.components.verge.basic.fields.hotkeySetting", "Hotkey Setting", "hotkey setting"),
+    HOTKEY.entry("settings.modals.hotkey.toggles.notification", "Notify When a Hotkey Is Used", "hotkey notification toast silent 通知"),
     HOTKEY.entry("settings.modals.hotkey.functions.openOrCloseDashboard", "Open/Close Dashboard", "hotkey viewer"),
     HOTKEY.entry("settings.modals.hotkey.functions.rule", "Rule Mode", "hotkey viewer"),
     HOTKEY.entry("settings.modals.hotkey.functions.global", "Global Mode", "hotkey viewer"),
@@ -439,6 +452,7 @@ const ENTRIES: &[Entry] = &[
     BACKUP.entry("settings.modals.backup.auto.scheduleLabel", "Enable scheduled backup", "scheduleLabel backup 备份"),
     BACKUP.entry("settings.modals.backup.auto.intervalLabel", "Backup frequency", "intervalLabel backup 备份"),
     BACKUP.entry("settings.modals.backup.auto.changeLabel", "Backup on critical changes", "changeLabel backup 备份"),
+    BACKUP_HISTORY.entry("settings.modals.backup.folder.title", "Backup folder", "backup folder directory path 备份 文件夹 目录"),
     BACKUP_HISTORY.entry("settings.modals.backup.history.title", "Backup history", "备份 历史 恢复 删除 restore delete history"),
     BACKUP_WEBDAV.entry("shared.labels.password", "Password", "webdav password"),
     BACKUP_WEBDAV.entry("settings.modals.backup.webdav.acceptInvalidCerts", "Allow invalid certificates", "webdav certificate self-signed tls https 证书 自签名"),

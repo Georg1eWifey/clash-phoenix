@@ -14,7 +14,8 @@
       "source": "Исходный адрес",
       "destination": "IP-адрес назначения",
       "destinationPort": "Порт назначения",
-      "type": "Тип"
+      "type": "Тип",
+      "sniffHost": "Определённый хост"
     },
     "order": {
       "default": "По умолчанию",
@@ -66,5 +67,27 @@
     "invalidDomain": "Enter the current domain or a parent domain with at least two labels.",
     "matchingDomain": "Matching domain",
     "invalidIp": "Enter a valid IP/prefix length: 0–32 for IPv4 or 0–128 for IPv6."
+  },
+  "usage": {
+    "title": "Расход",
+    "all": "Все",
+    "apps": "Приложения",
+    "sites": "Сайты",
+    "clear": "Очистить историю",
+    "confirm": "Удалить всю историю трафика?",
+    "direct": "Только напрямую",
+    "proxied": "Только через прокси",
+    "lookupOff": "Определение процессов выключено в конфигурации.",
+    "today": "Сегодня",
+    "week": "7 дней",
+    "month": "30 дней",
+    "off": "Запись выключена",
+    "start": "Начать запись",
+    "stop": "Остановить запись",
+    "other": "Прочее",
+    "total": "Всего",
+    "unknownApp": "Неизвестное приложение",
+    "privacy": "История содержит посещённые сайты и приложения и хранится на этом ПК 30 дней.",
+    "sampling": "Очень короткие соединения могут не учитываться."
   }
 }

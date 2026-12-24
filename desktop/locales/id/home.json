@@ -22,7 +22,9 @@
         "clashInfo": "Clash Info Cards",
         "systemInfo": "System Info Cards"
       },
-      "title": "Home Settings"
+      "title": "Home Settings",
+      "moveUp": "Naikkan",
+      "moveDown": "Turunkan"
     },
     "title": "Home"
   },

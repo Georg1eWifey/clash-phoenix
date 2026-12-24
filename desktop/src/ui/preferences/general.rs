@@ -105,6 +105,7 @@ impl Preferences {
             tray: None,
             auto_launch: self.switch(Toggle::AutoLaunch, cx),
             silent_start: self.switch(Toggle::SilentStart, cx),
+            start_without_proxy: self.switch(Toggle::StartWithoutProxy, cx),
             theme: self.scheme_name(),
             copy,
             script,
@@ -117,6 +118,7 @@ impl Preferences {
             .child(self.logging_section(cx))
             .child(self.behavior_section(cx))
             .child(self.latency_section(cx))
+            .child(self.speed_section(cx))
             .child(self.tests_section(cx))
     }
 
@@ -183,6 +185,12 @@ impl Preferences {
 
     fn behavior_section(&self, cx: &Context<Self>) -> Div {
         section(kit::tr("settings.modals.misc.title", "Miscellaneous"), None, cx)
+            .child(row(
+                kit::tr("settings.modals.misc.fields.trafficHistory", "Record traffic history"),
+                Some(kit::tr("connections.usage.privacy", "History lists visited sites and apps and stays on this PC for 30 days.")),
+                self.switch(Toggle::TrafficHistory, cx),
+                cx,
+            ))
             .child(row(
                 kit::tr("settings.modals.misc.fields.autoCloseConnections", "Auto Close Connections"),
                 Some(kit::tr(
@@ -280,6 +288,15 @@ impl Preferences {
             cx,
         ))
         .child(row(
+            kit::tr("settings.modals.misc.fields.latencyConcurrency", "Nodes Tested at Once"),
+            Some(kit::tr(
+                "settings.modals.misc.tooltips.latencyConcurrency",
+                "Higher is faster. Lower it if good nodes time out when you test a whole group.",
+            )),
+            self.text_input(InputKey::LatencyConcurrency, Some(90.), None, cx),
+            cx,
+        ))
+        .child(row(
             kit::tr("settings.modals.misc.fields.autoDelayDetection", "Auto Delay Detection"),
             Some(kit::tr(
                 "settings.modals.misc.tooltips.autoDelayDetection",
@@ -298,6 +315,37 @@ impl Preferences {
                     "{MIN_DELAY_INTERVAL_MINUTES}–{MAX_DELAY_INTERVAL_MINUTES} {minutes}"
                 )),
                 self.text_input(InputKey::DelayInterval, Some(90.), Some(minutes.clone()), cx),
+                cx,
+            ))
+        })
+    }
+
+    fn speed_section(&self, cx: &Context<Self>) -> Div {
+        section(
+            kit::tr("settings.modals.misc.fields.speedTest", "Node Speed Test"),
+            None,
+            cx,
+        )
+        .child(row(
+            kit::tr(
+                "settings.modals.misc.fields.enableSpeedTest",
+                "Show Speed Test on Nodes",
+            ),
+            Some(kit::tr(
+                "settings.modals.misc.tooltips.enableSpeedTest",
+                "Adds a button to each node on the Proxies page. One test downloads up to 50 MB through that node.",
+            )),
+            self.switch(Toggle::SpeedTest, cx),
+            cx,
+        ))
+        .when(self.draft.enable_speed_test, |el| {
+            el.child(stacked(
+                kit::tr("settings.modals.misc.fields.speedTestUrl", "Speed Test File"),
+                Some(kit::tr(
+                    "settings.modals.misc.tooltips.speedTestUrl",
+                    "Address of a large file to download. Leave it empty for the default.",
+                )),
+                self.text_input(InputKey::SpeedTestUrl, None, None, cx),
                 cx,
             ))
         })
@@ -557,6 +605,15 @@ impl Preferences {
                             .on_click(cx.listener(|this, _, _, cx| this.clear_all_hotkeys(cx))),
                     )
                     .child(self.switch(Toggle::GlobalHotkey, cx)),
+                cx,
+            ))
+            .child(row(
+                kit::tr(
+                    "settings.modals.hotkey.toggles.notification",
+                    "Notify When a Hotkey Is Used",
+                ),
+                None,
+                self.switch(Toggle::HotkeyNotification, cx),
                 cx,
             ))
             .children(rows)

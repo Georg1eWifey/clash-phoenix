@@ -1,6 +1,7 @@
 use crate::process::AsyncHandler;
 use crate::{
     config::{Config, IVerge},
+    core::backup::is_backup_file_name,
     feat::create_local_backup_with_namer,
     utils::dirs::local_backup_dir,
 };
@@ -8,7 +9,7 @@ use anyhow::Result;
 use phoenix_logging::{Type, logging};
 use phoenix_task::scheduled_task::{self, Mailbox, Next, ScheduledTask};
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, LazyLock},
     time::{Duration, UNIX_EPOCH},
 };
@@ -217,17 +218,20 @@ fn append_auto_suffix(file_name: &str, slug: &str) -> String {
     }
 }
 
+/// Whether `suffix` is what [`append_auto_suffix`] puts before the extension.
+pub(crate) fn is_auto_suffix(suffix: &str) -> bool {
+    use AutoBackupTrigger::{GlobalMerge, GlobalScript, Scheduled};
+    suffix
+        .strip_prefix(AUTO_MARKER)
+        .is_some_and(|slug| [Scheduled, GlobalMerge, GlobalScript].iter().any(|t| t.slug() == slug))
+}
+
 async fn cleanup_auto_backups() -> Result<()> {
-    if AUTO_BACKUP_KEEP == 0 {
-        return Ok(());
-    }
+    cleanup_auto_backups_in(&local_backup_dir().await?, AUTO_BACKUP_KEEP).await
+}
 
-    let backup_dir = local_backup_dir()?;
-    if !backup_dir.exists() {
-        return Ok(());
-    }
-
-    let mut entries = match fs::read_dir(&backup_dir).await {
+async fn cleanup_auto_backups_in(backup_dir: &Path, keep: usize) -> Result<()> {
+    let mut entries = match fs::read_dir(backup_dir).await {
         Ok(dir) => dir,
         Err(err) => {
             logging!(warn, Type::Backup, "Failed to read backup directory: {err:#?}");
@@ -248,7 +252,8 @@ async fn cleanup_auto_backups() -> Result<()> {
             Err(_) => continue,
         };
 
-        if !file_name.contains(AUTO_MARKER) {
+        // The folder may be the user's own, so a mere "-auto-" in the name is not enough.
+        if !is_backup_file_name(&file_name) || !file_name.contains(AUTO_MARKER) {
             continue;
         }
 
@@ -263,12 +268,12 @@ async fn cleanup_auto_backups() -> Result<()> {
         files.push((path, modified));
     }
 
-    if files.len() <= AUTO_BACKUP_KEEP {
+    if files.len() <= keep {
         return Ok(());
     }
 
     files.sort_by_key(|(_, ts)| *ts);
-    let remove_count = files.len() - AUTO_BACKUP_KEEP;
+    let remove_count = files.len() - keep;
     for (path, _) in files.into_iter().take(remove_count) {
         if let Err(err) = fs::remove_file(&path).await {
             logging!(
@@ -281,4 +286,46 @@ async fn cleanup_auto_backups() -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn cleanup_only_deletes_old_backups_this_app_named() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("phoenix-auto-cleanup-{}", nanoid::nanoid!()));
+        fs::create_dir_all(&dir).await?;
+        let kept = [
+            "windows-backup-2026-01-01_00-00-00.zip",
+            "my-auto-photos.zip",
+            "notes-auto-merge.txt",
+            "windows-backup-2026-01-01_00-00-00-auto-merge.zip.old",
+            "windows-backup-2026-01-01_00-00-00-auto-mine.zip",
+        ];
+        let automatic = [
+            append_auto_suffix(
+                "windows-backup-2026-01-02_00-00-00.zip",
+                AutoBackupTrigger::Scheduled.slug(),
+            ),
+            append_auto_suffix(
+                "windows-backup-2026-01-03_00-00-00.zip",
+                AutoBackupTrigger::GlobalScript.slug(),
+            ),
+        ];
+        for name in kept.iter().copied().chain(automatic.iter().map(String::as_str)) {
+            fs::write(dir.join(name), b"x").await?;
+        }
+
+        cleanup_auto_backups_in(&dir, 0).await?;
+
+        for name in kept {
+            assert!(dir.join(name).exists(), "{name} was deleted");
+        }
+        for name in &automatic {
+            assert!(!dir.join(name).exists(), "{name} was kept");
+        }
+        fs::remove_dir_all(&dir).await?;
+        Ok(())
+    }
 }

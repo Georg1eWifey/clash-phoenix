@@ -4,6 +4,11 @@
   },
   "actions": {
     "showDescending": "Newest first",
-    "showAscending": "Oldest first"
+    "showAscending": "Oldest first",
+    "copyShown": "کپی همه گزارش‌های نمایش‌داده‌شده",
+    "save": "ذخیره گزارش‌های نمایش‌داده‌شده در فایل"
+  },
+  "feedback": {
+    "saved": "گزارش‌ها ذخیره شد"
   }
 }

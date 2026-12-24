@@ -29,6 +29,18 @@ notifications:
   appQuit:
     title: Beenden steht bevor
     body: Clash Phoenix wird gleich beendet.
+  profilesUpdated:
+    title: Abonnements
+    body: 'Aktualisiert: {updated}.'
+    partial: 'Aktualisiert: {updated}. Fehlgeschlagen: {failed}.'
+  latencyTested:
+    title: Latenztest
+    body: '{reachable} von {tested} Knoten haben geantwortet. Die Ergebnisse stehen im Menü.'
+    failed: Der Test konnte nicht laufen. Prüfe, ob der Core läuft.
+  networkRules:
+    paused: Proxy pausiert
+    resumed: Proxy fortgesetzt
+    switched: Zu {profile} gewechselt
 service:
   adminInstallPrompt: Für die Installation des Clash-Phoenix-Dienstes sind Administratorrechte erforderlich.
   adminUninstallPrompt: Für die Deinstallation des Clash-Phoenix-Dienstes sind Administratorrechte erforderlich.
@@ -85,3 +97,5 @@ tray:
     systemProxy: Systemproxy
     tun: TUN
     profile: Profil
+  updateProfiles: Abonnements aktualisieren
+  testLatency: Latenz testen

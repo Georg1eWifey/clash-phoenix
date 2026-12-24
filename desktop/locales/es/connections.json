@@ -14,7 +14,8 @@
       "source": "Dirección de origen",
       "destination": "Dirección de destino",
       "destinationPort": "Puerto de destino",
-      "type": "Tipo"
+      "type": "Tipo",
+      "sniffHost": "Host detectado"
     },
     "order": {
       "default": "Default",
@@ -66,5 +67,27 @@
     "invalidDomain": "Enter the current domain or a parent domain with at least two labels.",
     "matchingDomain": "Matching domain",
     "invalidIp": "Enter a valid IP/prefix length: 0–32 for IPv4 or 0–128 for IPv6."
+  },
+  "usage": {
+    "title": "Consumo",
+    "all": "Todo",
+    "apps": "Aplicaciones",
+    "sites": "Sitios",
+    "clear": "Borrar historial",
+    "confirm": "¿Borrar todo el historial de tráfico?",
+    "direct": "Solo directo",
+    "proxied": "Solo por proxy",
+    "lookupOff": "La búsqueda de procesos está desactivada en la configuración.",
+    "today": "Hoy",
+    "week": "7 días",
+    "month": "30 días",
+    "off": "El registro está desactivado",
+    "start": "Empezar a registrar",
+    "stop": "Dejar de registrar",
+    "other": "Otros",
+    "total": "Total",
+    "unknownApp": "Aplicación desconocida",
+    "privacy": "El historial muestra los sitios y aplicaciones usados y se guarda 30 días en este equipo.",
+    "sampling": "Pueden faltar conexiones muy breves."
   }
 }

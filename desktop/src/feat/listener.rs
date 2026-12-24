@@ -6,6 +6,7 @@ use crate::{
     },
     core::{
         CoreManager,
+        handle::Handle,
         listener::{
             ListenerProbe, ListenerProbeOutcome, ProxyPortSettings, SaveProxyPortsOutcome,
             probe_listener as probe_listener_sync, probe_proxy_port_change,
@@ -21,6 +22,46 @@ use phoenix_draft::DraftTransaction;
 use phoenix_logging::{Type, logging};
 use std::mem::DropGuard;
 use std::sync::Arc;
+
+pub(crate) struct MixedListener {
+    pub address: std::net::SocketAddr,
+    pub credentials: Option<(String, String)>,
+    pub mode: phoenix_mihomo::models::ClashMode,
+}
+
+pub(crate) async fn mixed_listener() -> Result<MixedListener> {
+    let core = Handle::mihomo().get_base_config().await?;
+    anyhow::ensure!(core.mixed_port != 0, "No mixed proxy listener");
+    let bind = core.bind_address.trim();
+    let bind = bind.strip_circumfix('[', ']').unwrap_or(bind);
+    let host = if !core.allow_lan || matches!(bind, "*" | "" | "0.0.0.0") || bind.eq_ignore_ascii_case("localhost") {
+        std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
+    } else if bind == "::" {
+        std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST)
+    } else {
+        bind.parse().context("Invalid proxy bind address")?
+    };
+    let credentials = if let Some(auth) = core.authentication.as_ref().filter(|auth| !auth.is_empty()) {
+        let runtime = Config::runtime().await.data_arc();
+        runtime
+            .config
+            .as_ref()
+            .and_then(|v| v.get("authentication"))
+            .and_then(serde_yaml_ng::Value::as_sequence)
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str()?.split_once(':'))
+            .find(|(username, _)| auth.iter().any(|name| name == username))
+            .map(|(user, password)| (user.to_owned(), password.to_owned()))
+    } else {
+        None
+    };
+    Ok(MixedListener {
+        address: (host, core.mixed_port).into(),
+        credentials,
+        mode: core.mode,
+    })
+}
 
 pub async fn probe_listener(request: ListenerProbe) -> Result<ListenerProbeOutcome> {
     AsyncHandler::spawn_blocking(move || probe_listener_sync(&request))

@@ -7,11 +7,11 @@ mod traffic;
 
 use std::{
     collections::HashMap,
-    sync::{Arc, atomic::AtomicBool},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use gpui::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, Task, Window, div,
@@ -24,18 +24,16 @@ use super::{
     kit::{error, notice, page, run, tr},
     network_settings::{Snapshot as NetworkSnapshot, SystemProxySummary},
     preferences::{TestSite, test_sites},
-    proxies::{
-        delay::{self, DelayTarget},
-        model::{self as pm, DelayValue, MemberEntry},
-    },
+    proxies::model::{self as pm, DelayValue, MemberEntry},
     rules::{RuleBook, RuleSource},
     streams::Meter,
 };
 use crate::{
     cmd,
-    config::{Config, IVerge},
+    config::IVerge,
     core::{handle::Handle, updater::SilentUpdater},
     desktop,
+    feat::latency::{self, BatchControl},
 };
 use traffic::Traffic;
 
@@ -110,7 +108,7 @@ pub(super) struct Home {
     picked: HashMap<String, String>,
     sort: Sort,
     delays: HashMap<String, HashMap<String, DelayValue>>,
-    batch: Option<Arc<AtomicBool>>,
+    batch: Option<Arc<BatchControl>>,
     auto_delay: Option<Task<()>>,
     sites: Vec<TestSite>,
     timings: HashMap<String, Option<u32>>,
@@ -437,7 +435,7 @@ impl Home {
         }
         let (_, _, levels) = self.selection();
         let Some(level) = levels.last() else { return };
-        let Some(target) = level.current.as_ref().and_then(DelayTarget::from_member) else {
+        let Some(target) = level.current.as_ref().and_then(latency::Target::from_member) else {
             return;
         };
         self.measure(level.group.clone(), vec![target], cx);
@@ -453,14 +451,14 @@ impl Home {
             .members(&level.group)
             .iter()
             .filter(|m| !PRESET.contains(&m.name.as_str()))
-            .filter_map(DelayTarget::from_member)
+            .filter_map(latency::Target::from_member)
             .collect();
         self.measure(level.group.clone(), targets, cx);
     }
 
     fn cancel_batch(&mut self) {
-        if let Some(flag) = self.batch.take() {
-            flag.store(true, std::sync::atomic::Ordering::Release);
+        if let Some(batch) = self.batch.take() {
+            batch.cancel();
             self.delays.retain(|_, delays| {
                 delays.retain(|_, value| !matches!(value, DelayValue::Testing));
                 !delays.is_empty()
@@ -468,38 +466,38 @@ impl Home {
         }
     }
 
-    fn measure(&mut self, group: String, targets: Vec<DelayTarget>, cx: &mut Context<Self>) {
+    fn measure(&mut self, group: String, targets: Vec<latency::Target>, cx: &mut Context<Self>) {
         if targets.is_empty() {
             return;
         }
         self.cancel_batch();
         let delays = self.delays.entry(group.clone()).or_default();
         for target in &targets {
-            delays.insert(target.member_name.clone(), DelayValue::Testing);
+            delays.insert(target.name.clone(), DelayValue::Testing);
         }
-        let cancel = Arc::new(AtomicBool::new(false));
-        let current = Arc::clone(&cancel);
-        self.batch = Some(Arc::clone(&cancel));
+        let current = Arc::new(BatchControl::default());
+        let worker = Arc::clone(&current);
+        self.batch = Some(Arc::clone(&current));
         let (tx, rx) = async_channel::unbounded();
-        tokio::spawn(delay::run_batch_delay(
-            targets,
-            self.test_url(&group),
-            self.timeout(),
-            cancel,
-            tx,
-        ));
+        let (test_url, timeout) = (self.test_url(&group), self.timeout());
+        let concurrency = latency::concurrency(&self.snapshot.verge);
+        tokio::spawn(async move {
+            latency::measure_all(targets, test_url, timeout, concurrency, &worker, tx).await;
+        });
         cx.spawn(async move |this, cx| {
-            while let Ok((name, value)) = rx.recv().await {
-                if current.load(std::sync::atomic::Ordering::Acquire) {
+            while let Ok(first) = rx.recv().await {
+                if current.is_cancelled() {
                     return;
                 }
                 if this
                     .update(cx, |view, cx| {
                         if view.batch.as_ref().is_some_and(|active| Arc::ptr_eq(active, &current)) {
                             let delays = view.delays.entry(group.clone()).or_default();
-                            delays.insert(name, value);
-                            while let Ok((name, value)) = rx.try_recv() {
-                                delays.insert(name, value);
+                            for (name, probe) in std::iter::once(first).chain(std::iter::from_fn(|| rx.try_recv().ok()))
+                            {
+                                if let Some(probe) = probe {
+                                    delays.insert(name, DelayValue::from_probe(probe));
+                                }
                             }
                             cx.notify();
                         }
@@ -695,7 +693,14 @@ impl Home {
     }
 
     fn open_cards_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mut draft = serde_json::Map::new();
+        let mut draft = self
+            .snapshot
+            .verge
+            .home_cards
+            .as_ref()
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
         for (key, _, _) in cards::CARD_SETTINGS {
             draft.insert(key.to_owned(), Value::Bool(visible(&self.snapshot.verge, key)));
         }
@@ -713,6 +718,10 @@ impl Home {
             .and_then(|v| v.as_object().cloned())
             .unwrap_or_default();
         cards.extend(draft);
+        // Nothing to remember for the default layout.
+        if cards::is_default_order(&cards::card_order(Some(&Value::Object(cards.clone())))) {
+            cards.remove(cards::ORDER);
+        }
         self.write(
             cx,
             cmd::patch_verge_config(IVerge {
@@ -813,36 +822,10 @@ fn ip_info(value: &Value) -> Option<IpInfo> {
 }
 
 async fn lookup_ip() -> Result<IpInfo> {
-    let core = Handle::mihomo().get_base_config().await?;
-    anyhow::ensure!(core.mixed_port != 0, "No mixed proxy listener");
-    let host = if !core.allow_lan || matches!(core.bind_address.as_str(), "*" | "" | "0.0.0.0" | "::") {
-        "127.0.0.1".into()
-    } else {
-        let ip = core
-            .bind_address
-            .parse::<std::net::IpAddr>()
-            .context("Invalid proxy bind address")?;
-        if ip.is_ipv6() {
-            format!("[{ip}]")
-        } else {
-            ip.to_string()
-        }
-    };
-    let mut proxy = reqwest::Proxy::all(format!("http://{host}:{}", core.mixed_port))?;
-    if let Some(auth) = core.authentication.as_ref().filter(|auth| !auth.is_empty()) {
-        let runtime = Config::runtime().await.data_arc();
-        let credentials = runtime
-            .config
-            .as_ref()
-            .and_then(|v| v.get("authentication"))
-            .and_then(serde_yaml_ng::Value::as_sequence)
-            .into_iter()
-            .flatten()
-            .filter_map(|v| v.as_str()?.split_once(':'))
-            .find(|(username, _)| auth.iter().any(|name| name == username));
-        if let Some((username, password)) = credentials {
-            proxy = proxy.basic_auth(username, password);
-        }
+    let listener = crate::feat::mixed_listener().await?;
+    let mut proxy = reqwest::Proxy::all(format!("http://{}", listener.address))?;
+    if let Some((username, password)) = listener.credentials {
+        proxy = proxy.basic_auth(&username, &password);
     }
     let client = reqwest::Client::builder()
         .proxy(proxy)
@@ -874,6 +857,7 @@ async fn lookup_ip() -> Result<IpInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::Context as _;
 
     #[test]
     fn parses_ip_sb_shape() -> anyhow::Result<()> {

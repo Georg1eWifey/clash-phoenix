@@ -14,7 +14,8 @@
       "source": "소스",
       "destination": "목적지",
       "destinationPort": "목적지 포트",
-      "type": "유형"
+      "type": "유형",
+      "sniffHost": "감지된 호스트"
     },
     "order": {
       "default": "기본",
@@ -66,5 +67,27 @@
     "invalidDomain": "현재 도메인이나, 두 단계 이상으로 된 상위 도메인을 입력하세요.",
     "matchingDomain": "일치할 도메인",
     "invalidIp": "올바른 IP/접두사 길이를 입력하세요. IPv4는 0–32, IPv6는 0–128입니다."
+  },
+  "usage": {
+    "title": "사용량",
+    "all": "전체",
+    "apps": "앱",
+    "sites": "사이트",
+    "clear": "기록 지우기",
+    "confirm": "기록된 트래픽 내역을 모두 삭제할까요?",
+    "direct": "직접 연결만",
+    "proxied": "프록시만",
+    "lookupOff": "설정에서 프로세스 조회가 꺼져 있습니다.",
+    "today": "오늘",
+    "week": "7일",
+    "month": "30일",
+    "off": "기록이 꺼져 있음",
+    "start": "기록 시작",
+    "stop": "기록 중지",
+    "other": "기타",
+    "total": "합계",
+    "unknownApp": "알 수 없는 앱",
+    "privacy": "기록에는 방문한 사이트와 앱이 표시되며 이 PC에 30일 동안 보관됩니다.",
+    "sampling": "아주 짧은 연결은 빠질 수 있습니다."
   }
 }

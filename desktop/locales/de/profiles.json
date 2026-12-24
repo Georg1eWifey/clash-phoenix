@@ -58,7 +58,9 @@
       "notices": {
         "forceRefreshCompleted": "Erzwungene Aktualisierung abgeschlossen",
         "discardedKeys": "Erweiterungen haben {{keys}} gesetzt, die von den Einstellungen verwaltet werden, daher wurden diese Werte verworfen",
-        "emergencyRefreshFailed": "Erzwungene Aktualisierung fehlgeschlagen: {{message}}"
+        "emergencyRefreshFailed": "Erzwungene Aktualisierung fehlgeschlagen: {{message}}",
+        "savedWhileOff": "Gespeichert. Wirkt, sobald du es einschaltest.",
+        "retiredKeys": "{{keys}} in deinen Erweiterungen hat keine Wirkung mehr. Nutze stattdessen im Profil „Regeln bearbeiten“, „Knoten bearbeiten“ oder „Proxy-Gruppen bearbeiten“."
       },
       "tooltips": {
         "forceRefreshStaleData": "Abonnementdaten sind nicht verfügbar; zum erzwungenen Aktualisieren klicken"
@@ -96,7 +98,8 @@
     "more": {
       "global": {
         "merge": "Globale Konfig-Erweiterung",
-        "script": "Globales Erweiterungsskript"
+        "script": "Globales Erweiterungsskript",
+        "off": "Aus"
       },
       "chips": {
         "merge": "Merge",
@@ -227,7 +230,8 @@
       },
       "errors": {
         "savedNotApplied": "Gespeichert, aber noch nicht angewendet: {{message}}"
-      }
+      },
+      "changedElsewhere": "Dies wurde nach dem Öffnen an anderer Stelle geändert. Öffne den Editor erneut, um mit der neuen Version weiterzumachen."
     },
     "confirmDelete": {
       "title": "Löschung bestätigen",

@@ -21,7 +21,7 @@ use gpui_component::{
 use phoenix_mihomo::models::Connection;
 
 use super::kit::{self, button, column, muted, row, run, tr};
-use crate::{cmd, core::validate::ValidationOutcome};
+use crate::{cmd, config::rules::RuleTarget, core::validate::ValidationOutcome};
 use logic::{Condition, ExistingRule, Targets};
 
 /// Emitted when the editor should close, after cancelling or saving.
@@ -71,9 +71,8 @@ enum Scope {
 /// Active profile captured when the editor loaded; saving is refused if it changes.
 #[derive(Clone)]
 struct Destination {
-    profile_uid: String,
+    target: RuleTarget,
     profile_name: String,
-    rules_uid: String,
 }
 
 struct Loaded {
@@ -122,31 +121,16 @@ fn policy_label(policy: &str) -> String {
 // `tr` reads a UI-thread catalog, so translated messages are passed into these futures.
 async fn load(no_profile: String) -> anyhow::Result<Loaded> {
     let profiles = cmd::get_profiles().await?;
-    let current = profiles.current.as_ref().and_then(|uid| {
-        profiles
-            .items
-            .iter()
-            .flatten()
-            .find(|item| item.uid.as_ref() == Some(uid))
-    });
-    let destination = current
-        .and_then(|item| {
-            let rules_uid = item.option.as_ref()?.rules.as_ref()?.to_string();
-            let profile_uid = item.uid.as_ref()?.to_string();
-            let profile_name = item
-                .name
-                .as_deref()
-                .filter(|name| !name.is_empty())
-                .unwrap_or(&profile_uid)
-                .to_owned();
-            Some(Destination {
-                profile_uid,
-                profile_name,
-                rules_uid,
-            })
-        })
-        .ok_or_else(|| anyhow!(no_profile))?;
-    let content = cmd::read_profile_file(destination.rules_uid.clone()).await?;
+    let target = RuleTarget::current(&profiles).ok_or_else(|| anyhow!(no_profile))?;
+    let profile_name = profiles
+        .get_item(&target.profile_uid)?
+        .name
+        .as_deref()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(&target.profile_uid)
+        .to_owned();
+    let destination = Destination { target, profile_name };
+    let content = cmd::read_profile_file(destination.target.rules_uid.clone()).await?;
     let rules = logic::rules(&content)?;
     let mut policies = vec!["DIRECT".to_owned(), "REJECT".to_owned()];
     // Like the web dialog, an unavailable proxy view only limits the choices to built-in policies.
@@ -175,34 +159,16 @@ async fn load(no_profile: String) -> anyhow::Result<Loaded> {
     })
 }
 
-async fn ensure_destination(destination: &Destination, changed: &str) -> anyhow::Result<()> {
-    let profiles = cmd::get_profiles().await?;
-    let current = profiles.current.as_ref().and_then(|uid| {
-        profiles
-            .items
-            .iter()
-            .flatten()
-            .find(|item| item.uid.as_ref() == Some(uid))
-    });
-    let unchanged = profiles.current.as_deref() == Some(destination.profile_uid.as_str())
-        && current.and_then(|item| item.option.as_ref()?.rules.as_deref()) == Some(destination.rules_uid.as_str());
-    if !unchanged {
-        anyhow::bail!(changed.to_owned());
-    }
-    Ok(())
-}
-
 async fn save(
     destination: Destination,
     condition: Condition,
     policy: String,
     changed: String,
 ) -> anyhow::Result<ValidationOutcome> {
-    ensure_destination(&destination, &changed).await?;
-    let content = cmd::read_profile_file(destination.rules_uid.clone()).await?;
-    let updated = logic::save(&content, &condition, &policy).context("failed to update the rule extension")?;
-    ensure_destination(&destination, &changed).await?;
-    Ok(cmd::save_profile_file(destination.rules_uid, Some(updated)).await?)
+    Ok(cmd::update_rules(destination.target, changed, |content| {
+        logic::save(content, &condition, &policy).context("failed to update the rule extension")
+    })
+    .await?)
 }
 
 impl QuickRule {

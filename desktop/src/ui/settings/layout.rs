@@ -68,6 +68,22 @@ impl Settings {
         let system = card("settings.sections.system.title", "System Setting", cx)
             .child(self.system_row(true, cx))
             .child(self.system_row(false, cx))
+            .child(self.link(
+                "settings.sections.system.fields.directApps",
+                "Apps Without Proxy",
+                Panel::Network(Network::DirectApps),
+                None,
+                cx,
+            ))
+            .when(cfg!(any(windows, target_os = "linux")), |card| {
+                card.child(self.link(
+                    "settings.modals.networkRules.title",
+                    "Network Rules",
+                    Panel::Network(Network::Rules),
+                    None,
+                    cx,
+                ))
+            })
             .child(
                 self.item("settings.sections.system.fields.autoLaunch", "Auto Launch", 39., cx)
                     .child(space())
@@ -78,6 +94,16 @@ impl Settings {
                     .child(info("settings.sections.system.tooltips.silentStart", cx))
                     .child(space())
                     .child(controls.silent_start),
+            )
+            .child(
+                self.item(
+                    "settings.sections.system.fields.startWithoutProxy",
+                    "Start With System Proxy Off",
+                    46.,
+                    cx,
+                )
+                .child(space())
+                .child(controls.start_without_proxy),
             );
 
         let lan = icon(

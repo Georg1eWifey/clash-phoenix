@@ -14,7 +14,8 @@
       "source": "Sumber",
       "destination": "IP Tujuan",
       "destinationPort": "Port Tujuan",
-      "type": "Jenis"
+      "type": "Jenis",
+      "sniffHost": "Host terdeteksi"
     },
     "order": {
       "default": "Default",
@@ -66,5 +67,27 @@
     "invalidDomain": "Enter the current domain or a parent domain with at least two labels.",
     "matchingDomain": "Matching domain",
     "invalidIp": "Enter a valid IP/prefix length: 0–32 for IPv4 or 0–128 for IPv6."
+  },
+  "usage": {
+    "title": "Pemakaian",
+    "all": "Semua",
+    "apps": "Aplikasi",
+    "sites": "Situs",
+    "clear": "Hapus riwayat",
+    "confirm": "Hapus semua riwayat lalu lintas?",
+    "direct": "Hanya langsung",
+    "proxied": "Hanya lewat proksi",
+    "lookupOff": "Pencarian proses dimatikan di konfigurasi.",
+    "today": "Hari ini",
+    "week": "7 hari",
+    "month": "30 hari",
+    "off": "Perekaman mati",
+    "start": "Mulai merekam",
+    "stop": "Hentikan perekaman",
+    "other": "Lainnya",
+    "total": "Total",
+    "unknownApp": "Aplikasi tidak dikenal",
+    "privacy": "Riwayat berisi situs dan aplikasi yang dipakai dan disimpan 30 hari di PC ini.",
+    "sampling": "Koneksi yang sangat singkat bisa terlewat."
   }
 }

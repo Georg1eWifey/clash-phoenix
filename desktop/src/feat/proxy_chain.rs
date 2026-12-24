@@ -39,6 +39,7 @@ impl std::fmt::Display for UnavailableChainNode {
 // Saved chains remain selectable in the app and tray without adding idle hops to Mihomo.
 pub(crate) async fn selectable_proxies() -> phoenix_mihomo::Result<Proxies> {
     let mut snapshot = Handle::mihomo().get_proxies().await?;
+    super::speed_test::hide_groups(&mut snapshot);
     let profiles = Config::profiles().await.data_arc();
     if let Some(item) = profiles.current.as_ref().and_then(|uid| profiles.get_item(uid).ok()) {
         for (name, chain) in &item.proxy_chains {

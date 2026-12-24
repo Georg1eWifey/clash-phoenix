@@ -1,6 +1,6 @@
 use super::resolve;
 use crate::{
-    config::{Config, DEFAULT_PAC, MixedPort},
+    config::{Config, DEFAULT_PAC, IVerge, MixedPort},
     core::lightweight,
     process::AsyncHandler,
     utils::{dirs, window_manager::WindowManager},
@@ -204,15 +204,14 @@ fn start_embedded_server(listener: tokio::net::TcpListener, token: String) {
                     .unwrap_or_default(),
             );
         }
-        let verge_config = Config::verge().await;
-        let verge_data = verge_config.data_arc();
-        let pac_content = verge_data.pac_file_content.as_deref().unwrap_or(DEFAULT_PAC);
-        // Port changes disable PAC, so the draft port avoids per-request Core queries.
-        let pac_port = MixedPort::desired().await;
-        let processed_content = pac_content.replace("%mixed-port%", &format!("{pac_port}"));
+        // Browsers fetch the script as soon as the system proxy points here, before the settings that
+        // changed it are committed. The draft port also avoids per-request Core queries.
+        let verge = Config::verge().await.latest_arc();
+        let processed_content = pac_script(&verge, MixedPort::desired().await);
         Ok::<_, warp::Rejection>(
             warp::http::Response::builder()
                 .header("Content-Type", "application/x-ns-proxy-autoconfig")
+                .header("Cache-Control", "no-cache")
                 .body(processed_content)
                 .unwrap_or_default(),
         )
@@ -267,6 +266,27 @@ pub fn embed_server() {
 /// inside the served script and may be a different address, including IPv6.
 pub(crate) fn pac_url(port: u16) -> String {
     format!("http://127.0.0.1:{port}/commands/pac")
+}
+
+fn pac_script(verge: &IVerge, mixed_port: u16) -> String {
+    verge
+        .pac_file_content
+        .as_deref()
+        .unwrap_or(DEFAULT_PAC)
+        .replace("%mixed-port%", &mixed_port.to_string())
+}
+
+/// [`pac_url`] with a mark that follows the script. Windows and browsers keep a script for hours
+/// while its address stays the same.
+pub(crate) fn versioned_pac_url(port: u16, verge: &IVerge, mixed_port: u16) -> String {
+    use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+    let mut hasher = DefaultHasher::new();
+    pac_script(verge, mixed_port).hash(&mut hasher);
+    format!("{}?v={:016x}", pac_url(port), hasher.finish())
+}
+
+pub(crate) fn is_pac_url(url: &str, port: u16) -> bool {
+    url.split_once('?').map_or(url, |(address, _)| address) == pac_url(port)
 }
 
 pub fn embedded_server_port() -> Result<u16> {
@@ -406,4 +426,27 @@ fn write_instance_record(path: &Path, record: &InstanceRecord) -> Result<()> {
     drop(file);
     std::fs::rename(&temporary, path).context("failed to replace singleton record")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pac_address_follows_the_script_and_its_port() {
+        let with = |script: &str| IVerge {
+            pac_file_content: Some(script.into()),
+            ..IVerge::default()
+        };
+        let script = with("return 'PROXY 127.0.0.1:%mixed-port%'");
+        let url = versioned_pac_url(3333, &script, 7897);
+
+        assert_eq!(url, versioned_pac_url(3333, &script, 7897));
+        assert_ne!(url, versioned_pac_url(3333, &script, 7898));
+        assert_ne!(url, versioned_pac_url(3333, &with("return 'DIRECT'"), 7897));
+        assert!(is_pac_url(&url, 3333));
+        assert!(is_pac_url(&pac_url(3333), 3333));
+        assert!(!is_pac_url(&url, 3334));
+        assert!(!is_pac_url("http://127.0.0.1:33333/commands/pac", 3333));
+    }
 }

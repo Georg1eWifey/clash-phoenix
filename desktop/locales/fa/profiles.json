@@ -58,7 +58,9 @@
       "notices": {
         "forceRefreshCompleted": "Force refresh completed",
         "discardedKeys": "افزونه‌ها فیلدهای {{keys}} را نوشتند که توسط تنظیمات مدیریت می‌شوند، بنابراین این مقادیر نادیده گرفته شدند",
-        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}"
+        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}",
+        "savedWhileOff": "ذخیره شد. پس از روشن کردن اعمال می‌شود.",
+        "retiredKeys": "{{keys}} در افزونه‌های شما دیگر اثری ندارد. به‌جای آن از ویرایش قوانین، ویرایش پروکسی‌ها یا ویرایش گروه‌های پروکسی در پروفایل استفاده کنید."
       },
       "tooltips": {
         "forceRefreshStaleData": "داده‌های پروفایل در دسترس نیست؛ برای به‌روزرسانی اجباری کلیک کنید"
@@ -96,7 +98,8 @@
     "more": {
       "global": {
         "merge": "Global Extend Config",
-        "script": "Global Extend Script"
+        "script": "Global Extend Script",
+        "off": "خاموش"
       },
       "chips": {
         "merge": "Merge",
@@ -227,7 +230,8 @@
       },
       "errors": {
         "savedNotApplied": "ذخیره شد، اما هنوز اعمال نشده است: {{message}}"
-      }
+      },
+      "changedElsewhere": "پس از باز کردن، این مورد در جای دیگری تغییر کرد. ویرایشگر را دوباره باز کنید تا با نسخه جدید ادامه دهید."
     },
     "confirmDelete": {
       "title": "تأیید حذف",

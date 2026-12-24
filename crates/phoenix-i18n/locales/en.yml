@@ -29,6 +29,18 @@ notifications:
   appQuit:
     title: About to Exit
     body: Clash Phoenix is about to exit.
+  profilesUpdated:
+    title: Subscriptions
+    body: 'Updated: {updated}.'
+    partial: 'Updated: {updated}. Failed: {failed}.'
+  latencyTested:
+    title: Latency Test
+    body: '{reachable} of {tested} nodes answered. Open the menu to see the results.'
+    failed: The test could not run. Check that the core is running.
+  networkRules:
+    paused: Proxy paused
+    resumed: Proxy resumed
+    switched: Switched to {profile}
 service:
   adminInstallPrompt: Installing the Clash Phoenix service requires administrator privileges.
   adminUninstallPrompt: Uninstalling the Clash Phoenix service requires administrator privileges.
@@ -85,3 +97,5 @@ tray:
     systemProxy: System Proxy
     tun: TUN
     profile: Profile
+  updateProfiles: Update Subscriptions
+  testLatency: Test Latency

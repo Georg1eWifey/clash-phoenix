@@ -372,6 +372,7 @@ fn service_proxy_config(verge: &IVerge, mixed_port: u16, pac_port: u16) -> Resul
     if verge.proxy_auto_config.unwrap_or_default() {
         ensure!(pac_port != 0, "embedded PAC server port must not be zero");
         Ok(MacosProxyConfig::Pac {
+            // The service only accepts the plain address, without a version mark.
             url: server::pac_url(pac_port),
         })
     } else {

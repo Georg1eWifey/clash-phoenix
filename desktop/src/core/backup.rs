@@ -1,5 +1,5 @@
 use crate::constants::files::DNS_CONFIG;
-use crate::{config::Config, process::AsyncHandler, utils::dirs};
+use crate::{config::Config, core::auto_backup, process::AsyncHandler, utils::dirs};
 use anyhow::Error;
 use backon::{ConstantBuilder, Retryable as _};
 use parking_lot::Mutex;
@@ -331,9 +331,37 @@ fn parse_webdav_list(xml: &str) -> Result<Vec<ListEntity>, reqwest_dav::Error> {
     multi_status.responses.into_iter().map(ListEntity::try_from).collect()
 }
 
+const NAME_MARKER: &str = "-backup-";
+const NAME_SYSTEMS: [&str; 3] = ["windows", "linux", "macos"];
+const NAME_TIME_SHAPE: &[u8] = b"0000-00-00_00-00-00";
+
+/// The name of a backup made on this system at `time`.
+pub(crate) fn backup_file_name(time: chrono::DateTime<chrono::Local>) -> String {
+    format!("{OS}{NAME_MARKER}{}.zip", time.format("%Y-%m-%d_%H-%M-%S")).into()
+}
+
+/// Whether `name` is exactly a name this app gives a backup. Only such files are listed, restored
+/// or deleted, because the backup folder may hold files of the user's own.
+pub(crate) fn is_backup_file_name(name: &str) -> bool {
+    let Some((system, rest)) = name.strip_suffix(".zip").and_then(|stem| stem.split_once(NAME_MARKER)) else {
+        return false;
+    };
+    let Some((time, suffix)) = rest.split_at_checked(NAME_TIME_SHAPE.len()) else {
+        return false;
+    };
+    NAME_SYSTEMS.contains(&system)
+        && time.bytes().zip(NAME_TIME_SHAPE).all(|(byte, &shape)| {
+            if shape == b'0' {
+                byte.is_ascii_digit()
+            } else {
+                byte == shape
+            }
+        })
+        && (suffix.is_empty() || auto_backup::is_auto_suffix(suffix))
+}
+
 pub async fn create_backup() -> Result<(String, PathBuf), Error> {
-    let now = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string();
-    let zip_file_name: String = format!("{OS}-backup-{now}.zip").into();
+    let zip_file_name = backup_file_name(chrono::Local::now());
     let zip_path = temp_dir().join(zip_file_name.as_str());
 
     let value = zip_path.clone();
@@ -362,7 +390,7 @@ pub async fn create_backup() -> Result<(String, PathBuf), Error> {
     let verge_text = fs::read_to_string(dirs::verge_path()?).await?;
     let mut verge_config: serde_json::Value = serde_yaml_ng::from_str(&verge_text)?;
     if let Some(obj) = verge_config.as_object_mut() {
-        for key in WEBDAV_KEYS {
+        for key in WEBDAV_KEYS.into_iter().chain(["backup_dir"]) {
             obj.remove(key);
         }
     }
@@ -449,6 +477,39 @@ mod tests {
         webdav.remember(current, Operation::List, trusting);
         assert!(webdav.cached(Operation::List).1.is_some());
         Ok(())
+    }
+
+    #[test]
+    fn only_names_this_app_generates_count_as_backups() {
+        assert!(is_backup_file_name(&backup_file_name(chrono::Local::now())));
+        for name in [
+            "windows-backup-2026-12-24_16-30-12.zip",
+            "linux-backup-2026-01-02_03-04-05-auto-scheduled.zip",
+            "macos-backup-2026-01-02_03-04-05-auto-merge.zip",
+            "windows-backup-2026-01-02_03-04-05-auto-script.zip",
+        ] {
+            assert!(is_backup_file_name(name), "{name}");
+        }
+        for name in [
+            "my-auto-photos.zip",
+            "windows-backup-2026-12-24_16-30-12.zip.bak",
+            "windows-backup-2026-12-24_16-30-12.ZIP",
+            "windows-backup-2026-12-24_16-30-12 (1).zip",
+            "windows-backup-2026-12-24_16-30-12-auto-.zip",
+            "windows-backup-2026-12-24_16-30-12-auto-photos.zip",
+            "windows-backup-2026-12-24_16-30-12-auto-merge-old.zip",
+            "windows-backup-2026-12-24_16-30.zip",
+            "windows-backup-2026-12-24 16-30-12.zip",
+            "android-backup-2026-12-24_16-30-12.zip",
+            "old-windows-backup-2026-12-24_16-30-12.zip",
+            "windows-backup-2026-12-24_16-30-1é.zip",
+            "../windows-backup-2026-12-24_16-30-12.zip",
+            r"..\windows-backup-2026-12-24_16-30-12.zip",
+            "windows-backup-2026-12-24_16-30-12-auto-merge/../x.zip",
+            "",
+        ] {
+            assert!(!is_backup_file_name(name), "{name}");
+        }
     }
 
     #[tokio::test]

@@ -29,6 +29,35 @@ fn merge_rule_providers(existing: &mut Mapping, overlay: Mapping) {
     }
 }
 
+/// Extension keys of old Clash Verge versions. The core ignores them, so keeping them would hide that
+/// they do nothing.
+const RETIRED_KEYS: [&str; 6] = [
+    "prepend-rules",
+    "append-rules",
+    "prepend-proxies",
+    "append-proxies",
+    "prepend-proxy-groups",
+    "append-proxy-groups",
+];
+
+/// Takes the retired keys out of `merge` and returns those that held something.
+pub(crate) fn take_retired_keys(merge: &mut Mapping) -> Vec<String> {
+    let mut found = Vec::new();
+    merge.retain(|key, value| {
+        let Some(name) = key.as_str().map(str::to_ascii_lowercase) else {
+            return true;
+        };
+        if !RETIRED_KEYS.contains(&name.as_str()) {
+            return true;
+        }
+        if value.as_sequence().is_some_and(|items| !items.is_empty()) {
+            found.push(name);
+        }
+        false
+    });
+    found
+}
+
 pub(crate) fn use_merge(merge: Mapping, mut config: Mapping) -> Mapping {
     for (key, value) in use_lowercase(merge) {
         match (config.get_mut(&key), value) {
@@ -57,6 +86,16 @@ fn rule_providers_are_replaced_by_a_full_definition_and_adjusted_by_a_partial_on
         "{ads: {type: http, behavior: classical, url: c}, cn: {type: http, behavior: domain, url: b, interval: 60}}",
     )?;
     assert_eq!(result["rule-providers"], expected);
+    Ok(())
+}
+
+#[test]
+fn retired_keys_are_removed_and_reported_only_when_used() -> Result<(), serde_yaml_ng::Error> {
+    let mut merge: Mapping =
+        serde_yaml_ng::from_str("{Prepend-Rules: ['MATCH,DIRECT'], append-proxies: [], rules: [x], mode: rule}")?;
+    assert_eq!(take_retired_keys(&mut merge), ["prepend-rules"]);
+    assert_eq!(merge, serde_yaml_ng::from_str::<Mapping>("{rules: [x], mode: rule}")?);
+    assert!(take_retired_keys(&mut merge).is_empty());
     Ok(())
 }
 

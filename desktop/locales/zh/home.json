@@ -22,7 +22,9 @@
         "clashInfo": "Clash 信息卡",
         "systemInfo": "系统信息卡"
       },
-      "title": "首页设置"
+      "title": "首页设置",
+      "moveUp": "上移",
+      "moveDown": "下移"
     },
     "title": "首页"
   },

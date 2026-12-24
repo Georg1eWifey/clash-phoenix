@@ -18,17 +18,16 @@ pub async fn patch_clash(patch: &Mapping) -> Result<()> {
 ///
 /// TUN patches do not always produce a Run State transition, so reconciliation is explicit.
 pub async fn patch_verge(patch: &IVerge, not_save_file: bool) -> Result<()> {
-    apply_verge_patch(patch, not_save_file).await?;
+    patch_verge_locked(Config::lock_config_write().await, patch, not_save_file).await
+}
+
+pub(super) async fn patch_verge_locked(write: MutexGuard<'_, ()>, patch: &IVerge, not_save_file: bool) -> Result<()> {
+    apply_verge_patch_locked(&write, patch, not_save_file).await?;
+    drop(write);
     if patch.enable_tun_mode.is_some() {
         super::reconcile_tun_availability().await;
     }
     Ok(())
-}
-
-/// Apply a patch without post-update reconciliation.
-pub(super) async fn apply_verge_patch(patch: &IVerge, not_save_file: bool) -> Result<()> {
-    let config_write = Config::lock_config_write().await;
-    apply_verge_patch_locked(&config_write, patch, not_save_file).await
 }
 
 /// Apply a patch with the shared configuration write lock already held.
@@ -49,8 +48,45 @@ pub(super) async fn apply_verge_patch_locked(
     .await
 }
 
+/// Forgets that the system proxy was on when the app quit, if the user wants every launch without it.
+/// Runs before the core starts, so nothing has to be undone.
+pub(crate) async fn apply_launch_proxy_choice() -> Result<()> {
+    let _config_write = Config::lock_config_write().await;
+    let verge = Config::verge().await;
+    if !turns_proxy_off_at_launch(&verge.data_arc()) {
+        return Ok(());
+    }
+    verge.edit_draft(|draft| draft.enable_system_proxy = Some(false));
+    verge.apply();
+    verge.data_arc().save_file().await
+}
+
+fn turns_proxy_off_at_launch(verge: &IVerge) -> bool {
+    verge.start_without_system_proxy == Some(true) && verge.enable_system_proxy == Some(true)
+}
+
 pub async fn fetch_verge_config() -> Result<SharedDraft<IVerge>> {
     let draft = Config::verge().await;
     let data = draft.data_arc();
     Ok(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_chosen_launch_turns_an_enabled_proxy_off() {
+        let turns_off = |choice, proxy| {
+            turns_proxy_off_at_launch(&IVerge {
+                start_without_system_proxy: choice,
+                enable_system_proxy: proxy,
+                ..IVerge::default()
+            })
+        };
+        assert!(turns_off(Some(true), Some(true)));
+        assert!(!turns_off(Some(true), Some(false)));
+        assert!(!turns_off(None, Some(true)));
+        assert!(!turns_off(Some(false), Some(true)));
+    }
 }

@@ -25,8 +25,9 @@
     },
     "labels": {
       "proxyCount": "Proxy Count",
-      "delayCheckReset": "بررسی تأخیر برای لغو ثابت",
-      "nodeCount": "{{count}} نود"
+      "nodeCount": "{{count}} نود",
+      "pinned": "سنجاق‌شده",
+      "pinnedTo": "سنجاق‌شده: {{name}}"
     },
     "tooltips": {
       "locate": "موقعیت",
@@ -37,7 +38,12 @@
       "delayCheckUrl": "آدرس بررسی تأخیر",
       "showBasic": "پراکسی پایه",
       "showDetail": "جزئیات پراکسی",
-      "filter": "فیلتر"
+      "filter": "فیلتر",
+      "unpin": "این گروه را روی یک گره ثابت کرده‌اید. کلیک کنید تا دوباره خودش انتخاب کند.",
+      "checkNow": "همین حالا این گره را بررسی کن",
+      "delayCheckShown": "بررسی تأخیر (فقط گره‌های نمایش‌داده‌شده)",
+      "speedTest": "آزمایش سرعت دانلود",
+      "stopSpeedTest": "توقف آزمایش سرعت"
     },
     "placeholders": {
       "delayCheckUrl": "آدرس بررسی تأخیر"

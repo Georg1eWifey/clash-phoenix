@@ -132,6 +132,7 @@ pub async fn open_or_close_dashboard() {
 
 pub(crate) async fn run_exit_cleanup_flow(stop_failed_notice: NoticeStatus) -> CleanupResult {
     handle::Handle::global().set_is_exiting();
+    super::network_rules::stop().await;
 
     Config::apply_all_and_save_file().await;
 
@@ -146,6 +147,7 @@ pub(crate) async fn run_exit_cleanup_flow(stop_failed_notice: NoticeStatus) -> C
 
     if should_abort_exit_after_cleanup(cleanup_result.core_stopped) {
         handle::Handle::global().clear_is_exiting();
+        super::network_rules::start().await;
         // A failed stop may still have marked the core stopped, and exit cleanup skipped the DNS restore.
         // A core that kept running keeps its DNS, whatever an unapplied config draft says.
         #[cfg(target_os = "macos")]
@@ -196,7 +198,13 @@ pub async fn clean_async() -> CleanupResult {
                 }
             }
         },
-        restore_dns_after_core_stop,
+        || async {
+            let (dns, history) = tokio::join!(
+                restore_dns_after_core_stop(),
+                crate::core::traffic_history::flush_on_exit()
+            );
+            dns && history
+        },
     )
     .await;
     result.stop_error = stop_error.into_inner();
@@ -262,7 +270,7 @@ async fn clean_session_ending_best_effort() -> CleanupResult {
         "Starting bounded session-ending best-effort cleanup"
     );
 
-    let result = run_session_ending_cleanup_transition(
+    let mut result = run_session_ending_cleanup_transition(
         || async {
                     let _ = handle::Handle::mihomo().clear_all_ws_connections();
                     match CoreManager::global().stop_core().await {
@@ -291,6 +299,7 @@ async fn clean_session_ending_best_effort() -> CleanupResult {
         restore_dns_after_core_stop,
     )
     .await;
+    result.all_success &= crate::core::traffic_history::flush_on_exit().await;
 
     logging!(
         info,

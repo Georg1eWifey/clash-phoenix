@@ -4,6 +4,11 @@
   },
   "actions": {
     "showDescending": "Newest first",
-    "showAscending": "Oldest first"
+    "showAscending": "Oldest first",
+    "copyShown": "نسخ كل السجلات المعروضة",
+    "save": "حفظ السجلات المعروضة في ملف"
+  },
+  "feedback": {
+    "saved": "تم حفظ السجلات"
   }
 }

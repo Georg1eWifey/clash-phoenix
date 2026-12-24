@@ -14,7 +14,8 @@
       "source": "來源位址",
       "destination": "目標位址",
       "destinationPort": "目標連接埠",
-      "type": "類型"
+      "type": "類型",
+      "sniffHost": "嗅探主機"
     },
     "order": {
       "default": "預設",
@@ -66,5 +67,27 @@
     "invalidDomain": "Enter the current domain or a parent domain with at least two labels.",
     "matchingDomain": "Matching domain",
     "invalidIp": "Enter a valid IP/prefix length: 0–32 for IPv4 or 0–128 for IPv6."
+  },
+  "usage": {
+    "title": "用量",
+    "all": "全部",
+    "apps": "應用程式",
+    "sites": "網站",
+    "clear": "清除記錄",
+    "confirm": "刪除全部流量記錄？",
+    "direct": "僅直連",
+    "proxied": "僅代理",
+    "lookupOff": "設定檔已關閉處理程序查詢。",
+    "today": "今天",
+    "week": "7 天",
+    "month": "30 天",
+    "off": "未在記錄",
+    "start": "開始記錄",
+    "stop": "停止記錄",
+    "other": "其他",
+    "total": "合計",
+    "unknownApp": "未知應用程式",
+    "privacy": "記錄包含造訪過的網站和應用程式，僅在本機保留 30 天。",
+    "sampling": "極短的連線可能不會計入。"
   }
 }

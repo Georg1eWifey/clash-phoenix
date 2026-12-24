@@ -25,8 +25,9 @@
     },
     "labels": {
       "proxyCount": "Número de nodos",
-      "delayCheckReset": "Realizar prueba de latencia para cancelar la fijación",
-      "nodeCount": "{{count}} nodos"
+      "nodeCount": "{{count}} nodos",
+      "pinned": "Fijado",
+      "pinnedTo": "Fijado: {{name}}"
     },
     "tooltips": {
       "locate": "Nodo actual",
@@ -37,7 +38,12 @@
       "delayCheckUrl": "URL de prueba de latencia",
       "showBasic": "Ocultar detalles del nodo",
       "showDetail": "Mostrar detalles del nodo",
-      "filter": "Filtrar nodos"
+      "filter": "Filtrar nodos",
+      "unpin": "Fijaste este grupo a un nodo. Haz clic para que vuelva a elegir solo.",
+      "checkNow": "Probar este nodo ahora",
+      "delayCheckShown": "Prueba de latencia (solo los nodos mostrados)",
+      "speedTest": "Probar velocidad de descarga",
+      "stopSpeedTest": "Detener la prueba de velocidad"
     },
     "placeholders": {
       "delayCheckUrl": "URL de prueba de latencia"

@@ -8,6 +8,7 @@ mod port;
 mod prfitem;
 pub(crate) mod profile_import;
 pub mod profiles;
+pub(crate) mod rules;
 pub mod runtime;
 pub(crate) mod snapshot;
 mod verge;

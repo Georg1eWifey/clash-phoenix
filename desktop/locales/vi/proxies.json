@@ -25,8 +25,9 @@
     },
     "labels": {
       "proxyCount": "Số lượng proxy",
-      "delayCheckReset": "Bấm kiểm tra độ trễ để bỏ giá trị cố định",
-      "nodeCount": "{{count}} node"
+      "nodeCount": "{{count}} node",
+      "pinned": "Đã ghim",
+      "pinnedTo": "Đã ghim: {{name}}"
     },
     "tooltips": {
       "locate": "định vị",
@@ -37,7 +38,12 @@
       "delayCheckUrl": "URL kiểm tra độ trễ",
       "showBasic": "Proxy cơ bản",
       "showDetail": "Chi tiết proxy",
-      "filter": "Lọc"
+      "filter": "Lọc",
+      "unpin": "Bạn đã ghim nhóm này vào một nút. Bấm để nhóm tự chọn lại.",
+      "checkNow": "Kiểm tra nút này ngay",
+      "delayCheckShown": "Kiểm tra độ trễ (chỉ các nút đang hiện)",
+      "speedTest": "Kiểm tra tốc độ tải xuống",
+      "stopSpeedTest": "Dừng kiểm tra tốc độ"
     },
     "placeholders": {
       "delayCheckUrl": "URL kiểm tra độ trễ"

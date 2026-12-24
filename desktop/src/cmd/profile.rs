@@ -1,4 +1,4 @@
-use super::{CmdResult, StringifyErr as _, WithErrorCode as _, coded_error};
+use super::{CmdResult, CommandFailure, StringifyErr as _, WithErrorCode as _, coded_error};
 use crate::cmd::validate::{ValidationNoticeTarget, handle_validation_notice};
 use crate::config::profiles;
 use crate::core::notify::NoticeStatus;
@@ -152,6 +152,21 @@ pub async fn update_profile(index: std::string::String, option: Option<PrfOption
             Err(coded_error("PROFILE_UPDATE_FAILED", e))
         }
     }
+}
+
+/// Downloads several subscriptions, a few at a time, and returns those that failed.
+pub async fn update_profiles(uids: Vec<std::string::String>) -> Vec<(std::string::String, CommandFailure)> {
+    use futures::StreamExt as _;
+    const AT_ONCE: usize = 8;
+    futures::stream::iter(uids)
+        .map(|uid| async move {
+            let result = update_profile(uid.clone(), None).await;
+            result.err().map(|error| (uid, error))
+        })
+        .buffer_unordered(AT_ONCE)
+        .filter_map(std::future::ready)
+        .collect()
+        .await
 }
 
 pub async fn delete_profile(index: std::string::String) -> CmdResult {
@@ -390,10 +405,14 @@ pub async fn patch_profiles_config(profiles: ProfileSelection) -> CmdResult<Vali
     let _switching_profile = DropGuard::new((), |()| {
         CURRENT_SWITCHING_PROFILE.store(false, Ordering::Release);
     });
-    let _profile_write_guard = PROFILE_WRITE_LOCK.lock().await;
+    let profile_write = PROFILE_WRITE_LOCK.lock().await;
+    patch_profiles_config_locked(&profile_write, profiles.current.as_ref()).await
+}
 
-    let target_profile = profiles.current.as_ref();
-
+pub(crate) async fn patch_profiles_config_locked(
+    _profile_write: &tokio::sync::MutexGuard<'_, ()>,
+    target_profile: Option<&String>,
+) -> CmdResult<ValidationOutcome> {
     let previous_profile = Config::profiles().await.data_arc().current.clone();
 
     Config::profiles().await.edit_draft(|d| {

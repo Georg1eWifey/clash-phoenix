@@ -22,7 +22,9 @@
         "clashInfo": "Thẻ thông tin Clash",
         "systemInfo": "Thẻ thông tin hệ thống"
       },
-      "title": "Cài đặt trang chủ"
+      "title": "Cài đặt trang chủ",
+      "moveUp": "Chuyển lên",
+      "moveDown": "Chuyển xuống"
     },
     "title": "Trang chủ"
   },

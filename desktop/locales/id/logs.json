@@ -4,6 +4,11 @@
   },
   "actions": {
     "showDescending": "Newest first",
-    "showAscending": "Oldest first"
+    "showAscending": "Oldest first",
+    "copyShown": "Salin semua log yang tampil",
+    "save": "Simpan log yang tampil ke berkas"
+  },
+  "feedback": {
+    "saved": "Log disimpan"
   }
 }

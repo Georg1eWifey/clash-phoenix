@@ -14,7 +14,8 @@
       "source": "Чыганак адресы",
       "destination": "Максат IP-адресы",
       "destinationPort": "Барасы порты",
-      "type": "Төр"
+      "type": "Төр",
+      "sniffHost": "Табылган хост"
     },
     "order": {
       "default": "Default",
@@ -66,5 +67,27 @@
     "invalidDomain": "Enter the current domain or a parent domain with at least two labels.",
     "matchingDomain": "Matching domain",
     "invalidIp": "Enter a valid IP/prefix length: 0–32 for IPv4 or 0–128 for IPv6."
+  },
+  "usage": {
+    "title": "Куллану",
+    "all": "Барысы",
+    "apps": "Кушымталар",
+    "sites": "Сайтлар",
+    "clear": "Тарихны чистарту",
+    "confirm": "Барлык трафик тарихын бетерергәме?",
+    "direct": "Туры гына",
+    "proxied": "Прокси аша гына",
+    "lookupOff": "Конфигурациядә процессларны эзләү сүндерелгән.",
+    "today": "Бүген",
+    "week": "7 көн",
+    "month": "30 көн",
+    "off": "Язу сүндерелгән",
+    "start": "Язуны башлау",
+    "stop": "Язуны туктату",
+    "other": "Башкалар",
+    "total": "Барлыгы",
+    "unknownApp": "Билгесез кушымта",
+    "privacy": "Тарих кулланылган сайтларны һәм кушымталарны күрсәтә, бу компьютерда 30 көн саклана.",
+    "sampling": "Бик кыска тоташулар исәпкә кермәскә мөмкин."
   }
 }

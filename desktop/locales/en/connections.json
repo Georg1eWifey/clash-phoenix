@@ -14,7 +14,8 @@
       "source": "Source",
       "destination": "Destination",
       "destinationPort": "Destination Port",
-      "type": "Type"
+      "type": "Type",
+      "sniffHost": "Sniffed host"
     },
     "order": {
       "default": "Default",
@@ -66,5 +67,27 @@
     "invalidDomain": "Enter the current domain or a parent domain with at least two labels.",
     "matchingDomain": "Matching domain",
     "invalidIp": "Enter a valid IP/prefix length: 0–32 for IPv4 or 0–128 for IPv6."
+  },
+  "usage": {
+    "title": "Usage",
+    "all": "All",
+    "apps": "Apps",
+    "sites": "Sites",
+    "clear": "Clear history",
+    "confirm": "Delete all recorded traffic history?",
+    "direct": "Direct only",
+    "proxied": "Proxied only",
+    "lookupOff": "Process lookup is turned off in the configuration.",
+    "today": "Today",
+    "week": "7 days",
+    "month": "30 days",
+    "off": "Recording is off",
+    "start": "Start recording",
+    "stop": "Stop recording",
+    "other": "Other",
+    "total": "Total",
+    "unknownApp": "Unknown app",
+    "privacy": "History lists visited sites and apps and stays on this PC for 30 days.",
+    "sampling": "Very short connections may be missed."
   }
 }

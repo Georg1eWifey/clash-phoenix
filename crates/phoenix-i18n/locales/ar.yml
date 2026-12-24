@@ -29,6 +29,18 @@ notifications:
   appQuit:
     title: على وشك الخروج
     body: Clash Phoenix على وشك الخروج.
+  profilesUpdated:
+    title: الاشتراكات
+    body: 'تم تحديث: {updated}.'
+    partial: 'تم تحديث: {updated}. فشل: {failed}.'
+  latencyTested:
+    title: اختبار التأخير
+    body: استجابت {reachable} من {tested} عقدة. افتح القائمة لعرض النتائج.
+    failed: تعذّر إجراء الاختبار. تأكد من أن النواة تعمل.
+  networkRules:
+    paused: تم إيقاف الوكيل مؤقتًا
+    resumed: تم استئناف الوكيل
+    switched: تم التبديل إلى {profile}
 service:
   adminInstallPrompt: يتطلب تثبيت خدمة Clash Phoenix صلاحيات المسؤول.
   adminUninstallPrompt: يتطلب إلغاء تثبيت خدمة Clash Phoenix صلاحيات المسؤول.
@@ -85,3 +97,5 @@ tray:
     systemProxy: وكيل النظام
     tun: TUN
     profile: ملف تعريفي
+  updateProfiles: تحديث الاشتراكات
+  testLatency: اختبار التأخير

@@ -29,6 +29,18 @@ notifications:
   appQuit:
     title: 即將退出
     body: Clash Phoenix 即將退出。
+  profilesUpdated:
+    title: 訂閱
+    body: 已更新 {updated} 個。
+    partial: 已更新 {updated} 個，失敗 {failed} 個。
+  latencyTested:
+    title: 延遲測試
+    body: '{tested} 個節點中有 {reachable} 個回應，開啟選單查看結果。'
+    failed: 無法進行測試，請檢查核心是否正在執行。
+  networkRules:
+    paused: 代理已暫停
+    resumed: 代理已恢復
+    switched: 已切換到 {profile}
 service:
   adminInstallPrompt: 安裝 Clash Phoenix 服務需要管理員權限
   adminUninstallPrompt: 解除安裝 Clash Phoenix 服務需要管理員權限
@@ -85,3 +97,5 @@ tray:
     systemProxy: 系統代理
     tun: 虛擬網路介面卡
     profile: 訂閱
+  updateProfiles: 更新訂閱
+  testLatency: 測試延遲

@@ -22,7 +22,9 @@
         "clashInfo": "Clash-Informationen-Karten",
         "systemInfo": "Systeminformationen-Karten"
       },
-      "title": "Startseite-Einstellungen"
+      "title": "Startseite-Einstellungen",
+      "moveUp": "Nach oben",
+      "moveDown": "Nach unten"
     },
     "title": "Startseite"
   },

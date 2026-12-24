@@ -885,11 +885,17 @@ pub(super) fn render_global_enhancements(page: &ProfilesPage, window: &Window, c
         .grid_cols(cols)
         .gap(px(GRID_GAP))
         .flex_shrink_0()
-        .child(render_global_card(EditorTarget::GlobalMerge, 0, cx))
-        .child(render_global_card(EditorTarget::GlobalScript, script_error_count, cx))
+        .child(render_global_card(page, EditorTarget::GlobalMerge, 0, cx))
+        .child(render_global_card(
+            page,
+            EditorTarget::GlobalScript,
+            script_error_count,
+            cx,
+        ))
 }
 
 fn render_global_card(
+    page: &ProfilesPage,
     target: EditorTarget,
     error_count: usize,
     cx: &Context<ProfilesPage>,
@@ -916,6 +922,32 @@ fn render_global_card(
         )
     };
 
+    let pending = page.switching_extension;
+    let on = match pending {
+        Some((switching, on)) if switching == uid => on,
+        _ => page.verge.applies_extension(uid),
+    };
+    // Stopping the click here keeps it from counting towards opening the card.
+    let switch = kit::row()
+        .id(SharedString::from(format!("{id}-switch-area")))
+        .gap(px(6.))
+        .flex_shrink_0()
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .when(pending.is_some_and(|(switching, _)| switching == uid), |d| {
+            d.child(Spinner::new().xsmall())
+        })
+        .child(kit::toggle(
+            SharedString::from(format!("{id}-switch")),
+            on,
+            pending.is_none(),
+            cx,
+            cx.listener(move |this, on: &bool, _, cx| this.toggle_global_extension(uid, *on, cx)),
+        ));
+    let (chip, chip_color) = if on {
+        (chip, accent)
+    } else {
+        (tr("profiles.components.more.global.off", "Off"), theme.muted_foreground)
+    };
     let edit_label = tr("shared.actions.edit", "Edit");
     let open_label = tr("profiles.components.menu.openFile", "Open File");
     let edit_target = target.clone();
@@ -936,14 +968,19 @@ fn render_global_card(
             .h(px(26.))
             .px(px(8.))
             .rounded(px(6.))
+            .min_w_0()
+            .flex_shrink(1.)
             .when(has_error, |btn| btn.bg(theme.danger.opacity(0.10)))
             .tooltip(log_title.clone())
             .child(
                 kit::row()
+                    .min_w_0()
                     .gap(px(5.))
                     .child(kit::material("FeaturedPlayListRounded", 15., log_color))
                     .child(
                         div()
+                            .min_w_0()
+                            .truncate()
                             .text_size(px(12.))
                             .font_weight(if has_error {
                                 FontWeight::SEMIBOLD
@@ -1043,6 +1080,7 @@ fn render_global_card(
                         .gap(px(8.))
                         .flex_1()
                         .min_w_0()
+                        .when(!on, |d| d.opacity(0.55))
                         .child(
                             div()
                                 .size(px(26.))
@@ -1074,20 +1112,22 @@ fn render_global_card(
                         .px(px(7.))
                         .h(px(20.))
                         .rounded(px(5.))
-                        .bg(accent.opacity(0.13))
+                        .bg(chip_color.opacity(0.13))
                         .flex()
                         .items_center()
                         .text_size(px(11.5))
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(accent)
+                        .text_color(chip_color)
                         .child(chip),
-                ),
+                )
+                .child(switch),
         )
         .child(
             kit::row()
                 .justify_between()
                 .gap(px(8.))
                 .h(px(26.))
+                .when(!on, |d| d.opacity(0.55))
                 .child(left_slot)
                 .child(right_actions),
         )

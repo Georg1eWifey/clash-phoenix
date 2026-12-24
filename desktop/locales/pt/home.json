@@ -22,7 +22,9 @@
         "clashInfo": "Cartões de informações do Clash",
         "systemInfo": "Cartões de informações do sistema"
       },
-      "title": "Configurações do início"
+      "title": "Configurações do início",
+      "moveUp": "Mover para cima",
+      "moveDown": "Mover para baixo"
     },
     "title": "Início"
   },

@@ -4,6 +4,11 @@
   },
   "actions": {
     "showDescending": "Newest first",
-    "showAscending": "Oldest first"
+    "showAscending": "Oldest first",
+    "copyShown": "Copy all shown logs",
+    "save": "Save shown logs to a file"
+  },
+  "feedback": {
+    "saved": "Logs saved"
   }
 }

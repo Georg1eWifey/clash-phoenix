@@ -8,7 +8,13 @@
         "update": "Güncelle"
       }
     },
-    "title": "Kurallar"
+    "title": "Kurallar",
+    "changed": "Etkin profil değişti. Yeniden deneyin.",
+    "mismatch": "Çekirdek ile profildeki kural sayısı farklı. Düzenleme kullanılamıyor.",
+    "note": "Kural notu",
+    "off": "{{count}} kapalı",
+    "turnOff": "Kuralı kapat",
+    "turnOn": "Kuralı aç"
   },
   "feedback": {
     "notifications": {
@@ -78,5 +84,18 @@
       },
       "title": "Kuralları Düzenle"
     }
+  },
+  "test": {
+    "bypass": "{{mode}} modu kuralları atlar",
+    "failed": "Siteye ulaşılamadı.",
+    "hint": "Siteye kısa süreliğine Clash Phoenix olarak bağlanır. Diğer uygulamaların kuralları geçerli olmaz.",
+    "invalid": "Geçerli bağlantı noktası olan bir alan adı, URL veya IP girin.",
+    "none": "Eşleşen kural yok",
+    "rejected": "Kural bu bağlantıyı reddetti.",
+    "route": "İlke {{policy}}  →  Düğüm {{node}}",
+    "run": "Test et",
+    "show": "Kuralı göster",
+    "site": "Alan adı, URL veya IP",
+    "timeout": "Çekirdek 10 saniye içinde bir yol bildirmedi."
   }
 }

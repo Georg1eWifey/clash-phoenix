@@ -29,6 +29,18 @@ notifications:
   appQuit:
     title: Sắp thoát
     body: Clash Phoenix sắp thoát.
+  profilesUpdated:
+    title: Đăng ký
+    body: 'Đã cập nhật: {updated}.'
+    partial: 'Đã cập nhật: {updated}. Thất bại: {failed}.'
+  latencyTested:
+    title: Kiểm tra độ trễ
+    body: '{reachable} trong {tested} nút đã phản hồi. Mở menu để xem kết quả.'
+    failed: Không thể chạy kiểm tra. Hãy kiểm tra xem lõi có đang chạy không.
+  networkRules:
+    paused: Đã tạm dừng proxy
+    resumed: Đã tiếp tục proxy
+    switched: Đã chuyển sang {profile}
 service:
   adminInstallPrompt: Cài dịch vụ Clash Phoenix cần quyền quản trị viên.
   adminUninstallPrompt: Gỡ dịch vụ Clash Phoenix cần quyền quản trị viên.
@@ -85,3 +97,5 @@ tray:
     systemProxy: Proxy hệ thống
     tun: TUN
     profile: Cấu hình
+  updateProfiles: Cập nhật đăng ký
+  testLatency: Kiểm tra độ trễ

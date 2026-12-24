@@ -58,7 +58,9 @@
       "notices": {
         "forceRefreshCompleted": "Force refresh completed",
         "discardedKeys": "擴充設定或腳本寫入了由應用程式設定接管的欄位 {{keys}}，這些值已被捨棄",
-        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}"
+        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}",
+        "savedWhileOff": "已儲存，開啟後生效。",
+        "retiredKeys": "擴充設定中的 {{keys}} 已不再生效，請改用訂閱上的「編輯規則」「編輯節點」或「編輯代理組」。"
       },
       "tooltips": {
         "forceRefreshStaleData": "訂閱資料異常，點擊強制重新整理"
@@ -96,7 +98,8 @@
     "more": {
       "global": {
         "merge": "Global Extend Config",
-        "script": "Global Extend Script"
+        "script": "Global Extend Script",
+        "off": "已關閉"
       },
       "chips": {
         "merge": "Merge",
@@ -227,7 +230,8 @@
       },
       "errors": {
         "savedNotApplied": "已儲存，但尚未套用：{{message}}"
-      }
+      },
+      "changedElsewhere": "開啟後此內容已在別處變更，請重新開啟編輯器，從新版本繼續。"
     },
     "confirmDelete": {
       "title": "確認刪除",

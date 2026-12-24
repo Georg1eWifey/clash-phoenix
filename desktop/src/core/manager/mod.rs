@@ -1,5 +1,5 @@
 mod config;
-pub(crate) use config::ConfigUpdateGuard;
+pub(crate) use config::{ConfigUpdateBusy, ConfigUpdateGuard};
 mod lifecycle;
 mod state;
 
@@ -177,6 +177,8 @@ impl CoreManager {
         let mut startup_error = self.startup_error.lock();
         self.run_state.core_started(mode);
         *startup_error = None;
+        drop(startup_error);
+        crate::feat::network_rules::settings_changed();
     }
 
     /// The Core is no longer running, for any reason.

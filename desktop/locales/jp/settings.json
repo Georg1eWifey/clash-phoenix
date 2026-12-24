@@ -27,7 +27,9 @@
       },
       "fields": {
         "autoLaunch": "自動起動",
-        "silentStart": "サイレント起動"
+        "silentStart": "サイレント起動",
+        "directApps": "プロキシを使わないアプリ",
+        "startWithoutProxy": "システムプロキシをオフで起動"
       },
       "notifications": {
         "tunMode": {
@@ -471,6 +473,13 @@
         "actions": "操作",
         "noBackups": "バックアップがありません。",
         "rowsPerPage": "Rows per page"
+      },
+      "folder": {
+        "title": "バックアップ先フォルダー",
+        "hint": "フォルダーを変えても既存のバックアップは移動しません。",
+        "change": "変更…",
+        "open": "開く",
+        "useDefault": "既定に戻す"
       }
     },
     "misc": {
@@ -488,14 +497,22 @@
         "autoDelayDetection": "自動遅延検出",
         "autoDelayDetectionInterval": "自動遅延検出間隔",
         "defaultLatencyTest": "デフォルトの遅延テストURL",
-        "defaultLatencyTimeout": "テストタイムアウト時間"
+        "defaultLatencyTimeout": "テストタイムアウト時間",
+        "latencyConcurrency": "同時にテストするノード数",
+        "speedTest": "ノードの速度テスト",
+        "enableSpeedTest": "ノードに速度テストを表示",
+        "speedTestUrl": "速度テスト用ファイル",
+        "trafficHistory": "通信履歴を記録"
       },
       "tooltips": {
         "autoCloseConnections": "プロキシグループで選択されたノードまたはプロキシモードが変更されたときに、既存の接続を閉じます。",
         "autoSwitchSelectorGroup": "ルールモードで、ルールの通信が通らないグループのノードを選択すると、そのグループを含む最初の select グループも当該グループに切り替えます。",
         "enableBuiltinEnhanced": "設定ファイルの互換性処理",
         "autoDelayDetection": "バックグラウンドで現在のノードのレイテンシーを定期的にテストします",
-        "defaultLatencyTest": "HTTPクライアントリクエストテストにのみ使用され、設定ファイルには影響しません。"
+        "defaultLatencyTest": "HTTPクライアントリクエストテストにのみ使用され、設定ファイルには影響しません。",
+        "latencyConcurrency": "大きいほど速くなります。グループ全体のテストで正常なノードがタイムアウトする場合は下げてください。",
+        "enableSpeedTest": "プロキシページの各ノードにボタンを追加します。1回のテストでそのノードから最大50 MBをダウンロードします。",
+        "speedTestUrl": "ダウンロードする大きなファイルのアドレス。空欄なら既定値を使います。"
       },
       "options": {
         "proxyLayoutColumns": {
@@ -704,7 +721,8 @@
     },
     "hotkey": {
       "toggles": {
-        "enableGlobal": "グローバルホットキーを有効にする"
+        "enableGlobal": "グローバルホットキーを有効にする",
+        "notification": "ホットキー使用時に通知"
       },
       "title": "ホットキー設定",
       "functions": {
@@ -735,6 +753,43 @@
     },
     "sniffer": {
       "title": "スニファー"
+    },
+    "directApps": {
+      "listTitle": "常に直接接続",
+      "description": "TUN がオンのとき、これらのアプリの通信は仮想アダプターを通りますが、プロキシには送られません。",
+      "applying": "適用中...",
+      "globalMode": "グローバルモードではルールが使われないため、解除するまでこの一覧は効きません。",
+      "empty": "アプリは追加されていません。",
+      "anyCopy": "すべての同名ファイル",
+      "thisFile": "このファイルのみ",
+      "addTitle": "アプリを追加",
+      "fromRunning": "実行中のアプリから追加",
+      "hideRunning": "実行中のアプリを隠す",
+      "browse": "参照...",
+      "add": "追加",
+      "added": "追加済み",
+      "runningHint": "この一覧を開いている間に通信したアプリが表示されます。対象のアプリを少し使ってから更新してください。",
+      "search": "検索",
+      "messages": {
+        "invalid": "ファイル名またはフルパスをカンマなしで入力してください"
+      }
+    },
+    "networkRules": {
+      "title": "ネットワークルール",
+      "name": "ネットワーク名",
+      "other": "その他のネットワーク",
+      "pause": "プロキシを一時停止",
+      "current": "現在のネットワーク",
+      "unavailable": "ネットワークを検出できません",
+      "offline": "ネットワーク未接続",
+      "addCurrent": "このネットワークのルールを追加",
+      "add": "ルールを追加",
+      "paused": "ネットワークルールによりプロキシを一時停止しています。",
+      "resume": "今すぐ再開",
+      "order": "最初に一致したルールが使われます。「その他のネットワーク」は最後に確認します。",
+      "deleted": "プロファイルは削除済み",
+      "up": "上へ移動",
+      "down": "下へ移動"
     }
   },
   "feedback": {

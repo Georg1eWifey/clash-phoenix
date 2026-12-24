@@ -1,5 +1,5 @@
 //! Read source snapshots and prepare edits without changing the profile index or any files.
-use super::{IProfiles, PrfItem, mihomo_yaml};
+use super::{IProfiles, PrfItem, mihomo_yaml, rules::RuleMetadata};
 use anyhow::{Context as _, Result, ensure};
 use phoenix_config_render::{SeqMap, add_local_nodes, copy_routing, new_nodes};
 use phoenix_subscription::share_links;
@@ -26,6 +26,7 @@ struct Files<'a> {
 struct RoutingSource {
     profile: Mapping,
     rules: SeqMap,
+    metadata: RuleMetadata,
     groups: SeqMap,
     merge: Mapping,
 }
@@ -95,7 +96,12 @@ impl Files<'_> {
     fn routing_source(&self, uid: &str) -> Result<RoutingSource> {
         let item = self.profiles.get_item(uid)?;
         let profile = mapping(&self.read(uid, &["local", "remote"])?)?;
-        let rules = self.sequence(item.current_rules(), "rules")?;
+        let mut rule_doc = match item.current_rules().filter(|uid| !uid.is_empty()) {
+            Some(uid) => mapping(&self.read(uid, &["rules"])?)?,
+            None => Mapping::new(),
+        };
+        let metadata = RuleMetadata::take(&mut rule_doc)?;
+        let rules = sequence_doc(rule_doc)?;
         let groups = self.sequence(item.current_groups(), "groups")?;
         let merge = match item
             .current_merge()
@@ -107,6 +113,7 @@ impl Files<'_> {
         Ok(RoutingSource {
             profile,
             rules,
+            metadata,
             groups,
             merge,
         })
@@ -126,7 +133,10 @@ fn mapping(yaml: &str) -> Result<Mapping> {
 }
 
 fn sequence(yaml: &str) -> Result<SeqMap> {
-    let mut doc = mapping(yaml)?;
+    sequence_doc(mapping(yaml)?)
+}
+
+fn sequence_doc(mut doc: Mapping) -> Result<SeqMap> {
     for key in ["prepend", "append", "delete"] {
         if doc.get(key).is_none_or(Value::is_null) {
             doc.insert(key.into(), Value::Sequence(Vec::new()));
@@ -177,9 +187,15 @@ pub(super) fn prepare_new(
         let RoutingSource {
             profile,
             rules,
+            metadata,
             groups,
             merge,
         } = source;
+        if metadata != RuleMetadata::default() {
+            let mut companion = mapping(crate::utils::tmpl::ITEM_RULES)?;
+            metadata.write(&mut companion)?;
+            set_companion(companions, item.current_rules(), mihomo_yaml::serialize(&companion)?)?;
+        }
         let routing = copy_routing(profile, rules, groups, merge, &destination, remote)?;
         if remote {
             set_companion(companions, item.current_merge(), mihomo_yaml::serialize(&routing)?)?;
@@ -244,6 +260,20 @@ mod tests {
     use crate::config::{PrfOption, prfitem::missing_companions};
     use std::{fs, mem::DropGuard};
 
+    fn check_rule_metadata(item: &PrfItem, companions: &[PrfItem], profile: &Mapping) -> Result<()> {
+        let rule_file = companions
+            .iter()
+            .find(|c| c.uid.as_ref() == item.current_rules())
+            .and_then(|file| file.file_data.as_deref())
+            .context("missing rule companion")?;
+        let copied = mapping(rule_file)?;
+        assert_eq!(copied["disabled"][0], "MATCH,Choose");
+        assert_eq!(copied["notes"]["MATCH,Choose"], "fallback");
+        assert!(!profile.contains_key("notes"));
+        assert!(!profile.contains_key("disabled"));
+        Ok(())
+    }
+
     #[test]
     fn local_and_remote_imports_keep_profile_files_independent() -> Result<()> {
         let root = std::env::temp_dir().join(crate::utils::help::get_uid("phoenix-import-"));
@@ -273,7 +303,7 @@ rules: ['MATCH,Choose']
         fs::write(root.join("added.yaml"), "prepend: []\nappend: []\ndelete: []\n")?;
         fs::write(
             root.join("rules.yaml"),
-            "prepend: ['RULE-SET,sites,Choose']\nappend: []\ndelete: []",
+            "prepend: ['RULE-SET,sites,Choose']\nappend: []\ndelete: []\ndisabled: ['MATCH,Choose']\nnotes: {'MATCH,Choose': fallback}",
         )?;
         fs::write(
             root.join("merge.yaml"),
@@ -329,6 +359,7 @@ rules: ['MATCH,Choose']
                     .iter()
                     .all(|file| !file.file_data.as_deref().unwrap_or_default().contains("private"))
             );
+            check_rule_metadata(&item, &companions, &profile)?;
             if kind == "remote" {
                 assert_eq!(item.file_data.as_deref(), Some("proxies: []"));
                 let body = |uid: Option<&String>| {

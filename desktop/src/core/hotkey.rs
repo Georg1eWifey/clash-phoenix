@@ -1,7 +1,7 @@
 use crate::core::notify::NoticeStatus;
 use crate::process::AsyncHandler;
 use crate::singleton;
-use crate::utils::notification::{NotificationEvent, notify_event};
+use crate::utils::notification::{NotificationEvent, notify_event as notify_always};
 use crate::utils::window_manager::{WindowManager, WindowState};
 use crate::{
     config::Config,
@@ -27,6 +27,18 @@ use std::{
     },
 };
 use tristr::alias::String;
+
+/// Tells the user what a hotkey just did, unless they turned that off.
+async fn notify_event(event: NotificationEvent<'_>) {
+    if Config::verge()
+        .await
+        .data_arc()
+        .enable_hotkey_notification
+        .unwrap_or(true)
+    {
+        notify_always(event).await;
+    }
+}
 
 thread_local! {
     static HOTKEY_MANAGER: RefCell<Option<GlobalHotKeyManager>> = const { RefCell::new(None) };

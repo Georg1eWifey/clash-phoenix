@@ -4,6 +4,11 @@
   },
   "actions": {
     "showDescending": "최신순",
-    "showAscending": "오래된 순"
+    "showAscending": "오래된 순",
+    "copyShown": "표시된 로그 모두 복사",
+    "save": "표시된 로그를 파일로 저장"
+  },
+  "feedback": {
+    "saved": "로그를 저장했습니다"
   }
 }

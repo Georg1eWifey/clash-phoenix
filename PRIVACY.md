@@ -1,6 +1,6 @@
 # How Clash Phoenix handles data
 
-This document describes the desktop client in this repository as of December 22, 2026.
+This document describes the desktop client in this repository as of December 24, 2026.
 You can run it without a Phoenix account. The client has no built-in analytics or
 crash-reporting service. It uses the network for proxying, name resolution, profile
 management and the features described below.
@@ -26,6 +26,12 @@ adjacent directory. Local files can include working subscription links, authenti
 details, controller secrets, hostnames, traffic metadata and connection history.
 Protect the whole directory, backups and exports as sensitive information.
 
+Traffic history is off by default. If you start recording on the **Usage** tab of
+Connections, Phoenix saves how much data each visited site and app used in
+`traffic-history.json` in the same folder. It keeps 30 days and sends none of it
+anywhere. Stopping keeps the saved history until it expires. **Clear history** deletes
+it at once.
+
 The operating system may keep notifications, clipboard history, launch entries,
 protocol associations, service settings and network preferences outside that directory.
 Close the client normally to let it restore managed settings. Check proxy and DNS
@@ -47,6 +53,8 @@ settings before removing the app if it previously stopped unexpectedly.
 - **Tests.** Delay checks contact the selected test URL. The default is Cloudflare's
   connectivity endpoint. Automatic delay detection and profile health checks can run
   without another click. Website and availability tests contact their listed services.
+  The optional node speed test downloads up to 50 MB through the chosen node, from
+  Cloudflare unless you set another address. It runs only when you click it.
 - **Updates.** Release builds ask GitHub for a newer version shortly after launch and
   then daily. They download it in the background, verify its signature and wait for
   you to install it. Turn off **Auto Check Update** in Settings to stop this. If the

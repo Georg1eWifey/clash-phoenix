@@ -1,6 +1,6 @@
 mod model;
 
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
 use chrono::Utc;
 use gpui::{
@@ -82,6 +82,9 @@ pub(crate) struct Backups {
     local_error: Option<String>,
     local_rows: Vec<BackupRow>,
     local_list_gen: u64,
+    /// The local backup folder and whether the user picked it.
+    local_folder: Option<(PathBuf, bool)>,
+    local_moving: bool,
 
     config_gen: u64,
     history_source: BackupSource,
@@ -153,6 +156,8 @@ impl Backups {
             local_error: None,
             local_rows: Vec::new(),
             local_list_gen: 0,
+            local_folder: None,
+            local_moving: false,
 
             config_gen: 0,
             history_source: BackupSource::Local,
@@ -262,7 +267,11 @@ impl Backups {
     }
 
     const fn is_local_busy(&self) -> bool {
-        self.is_global_busy() || self.local_creating || self.local_importing || self.local_exporting.is_some()
+        self.is_global_busy()
+            || self.local_creating
+            || self.local_importing
+            || self.local_moving
+            || self.local_exporting.is_some()
     }
 
     const fn is_webdav_busy(&self) -> bool {
@@ -382,14 +391,22 @@ impl Backups {
         kit::run(
             cx,
             Box::pin(async move {
-                let items = cmd::list_local_backup().await.map_err(anyhow::Error::from)?;
-                Ok(parse_local_rows(items, &unknown_platform, &unknown_time))
+                let folder = cmd::local_backup_folder().await.ok();
+                let rows = cmd::list_local_backup()
+                    .await
+                    .map(|items| parse_local_rows(items, &unknown_platform, &unknown_time))
+                    .map_err(anyhow::Error::from);
+                Ok((folder, rows))
             }),
             move |this, result, _cx| {
                 if generation != this.local_list_gen {
                     return;
                 }
                 this.local_loading = false;
+                let result = result.and_then(|(folder, rows)| {
+                    this.local_folder = folder;
+                    rows
+                });
                 match result {
                     Ok(rows) => {
                         this.local_rows = rows;
@@ -397,6 +414,9 @@ impl Backups {
                         this.clamp_history_page();
                     }
                     Err(err) => {
+                        // Rows from another folder must not stay actionable.
+                        this.local_rows.clear();
+                        this.history_page = 0;
                         this.local_error = Some(err.to_string());
                         kit::error(err);
                     }
@@ -833,6 +853,55 @@ impl Backups {
                         );
                         kit::error(format!("{base}: {err}"));
                     }
+                }
+            },
+        );
+    }
+
+    /// `pick` asks for a folder first; otherwise backups return to the default one.
+    fn change_backup_folder(&mut self, pick: bool, cx: &mut Context<Self>) {
+        if self.is_local_busy() {
+            return;
+        }
+        self.local_moving = true;
+        cx.notify();
+
+        kit::run(
+            cx,
+            Box::pin(async move {
+                let dir = if pick {
+                    let Some(folder) = rfd::AsyncFileDialog::new().pick_folder().await else {
+                        return Ok(false);
+                    };
+                    let path = folder.path().to_str().map(str::to_owned);
+                    Some(path.ok_or_else(|| anyhow::anyhow!("The folder path is not valid Unicode"))?)
+                } else {
+                    None
+                };
+                cmd::set_local_backup_dir(dir).await.map_err(anyhow::Error::from)?;
+                Ok(true)
+            }),
+            |this, result, cx| {
+                this.local_moving = false;
+                match result {
+                    Ok(true) => {
+                        this.history_page = 0;
+                        this.load_local_backups(cx);
+                    }
+                    Ok(false) => {}
+                    Err(err) => kit::error(err),
+                }
+            },
+        );
+    }
+
+    fn open_backup_folder(cx: &Context<Self>) {
+        kit::run(
+            cx,
+            Box::pin(async move { cmd::open_local_backup_folder().await.map_err(anyhow::Error::from) }),
+            |_, result, _| {
+                if let Err(err) = result {
+                    kit::error(err);
                 }
             },
         );
@@ -1645,12 +1714,76 @@ impl Backups {
 
         kit::card(cx)
             .child(header)
+            .when(is_local, |el| el.child(self.render_backup_folder(cx)))
             .child(kit::muted(self.history_summary(), cx))
             .when_some(local_error_banner, |el, banner| el.child(banner))
             .child(list_body)
             .when(page_count > 1, |el| {
                 el.child(self.render_pagination(current_page, page_count, busy, cx))
             })
+    }
+
+    fn render_backup_folder(&self, cx: &Context<Self>) -> Div {
+        let busy = self.is_local_busy() || self.local_loading;
+        let picked = self.local_folder.as_ref().is_some_and(|(_, picked)| *picked);
+        let path = self
+            .local_folder
+            .as_ref()
+            .map_or_default(|(path, _)| path.display().to_string());
+
+        kit::column()
+            .gap_1()
+            .pb_3()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(kit::tr("settings.modals.backup.folder.title", "Backup folder")),
+            )
+            // A long path wraps instead of widening the card.
+            .child(div().w_full().min_w_0().child(path))
+            .child(kit::muted(
+                kit::tr(
+                    "settings.modals.backup.folder.hint",
+                    "Changing the folder does not move existing backups.",
+                ),
+                cx,
+            ))
+            .child(
+                kit::row()
+                    .flex_wrap()
+                    .child(
+                        kit::button(
+                            "backups-folder-change",
+                            kit::tr("settings.modals.backup.folder.change", "Change…"),
+                        )
+                        .outline()
+                        .loading(self.local_moving)
+                        .disabled(busy)
+                        .on_click(cx.listener(|this, _, _, cx| this.change_backup_folder(true, cx))),
+                    )
+                    .child(
+                        kit::button(
+                            "backups-folder-open",
+                            kit::tr("settings.modals.backup.folder.open", "Open"),
+                        )
+                        .ghost()
+                        .disabled(busy)
+                        .on_click(cx.listener(|_, _, _, cx| Self::open_backup_folder(cx))),
+                    )
+                    .when(picked, |el| {
+                        el.child(
+                            kit::button(
+                                "backups-folder-default",
+                                kit::tr("settings.modals.backup.folder.useDefault", "Use default"),
+                            )
+                            .ghost()
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| this.change_backup_folder(false, cx))),
+                        )
+                    }),
+            )
     }
 
     fn render_history_empty(&self, is_local: bool, cx: &Context<Self>) -> Div {

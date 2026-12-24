@@ -44,10 +44,19 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
         ref verge_socks_enabled,
         ref verge_http_enabled,
         ref enable_external_controller,
+        ref enable_speed_test,
+        ref direct_apps,
         ..
     } = **verge_arc;
     let enable_external_controller = enable_external_controller.unwrap_or(false);
+    let speed_test = if enable_speed_test.unwrap_or(false) {
+        crate::feat::speed_test::listener()
+    } else {
+        None
+    };
+    let enable_traffic_history = verge_arc.enable_traffic_history.unwrap_or(false);
     let dns_settings = verge_arc.dns_settings_for(profile_uid);
+    let direct_apps = direct_apps.iter().flatten().map(ToString::to_string).collect();
 
     let (enable_tun, enable_builtin, socks_enabled, http_enabled) = (
         enable_tun_mode.unwrap_or(false),
@@ -70,9 +79,12 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
             clash_config,
             enable_tun,
             enable_builtin,
+            enable_traffic_history,
             socks_enabled,
             http_enabled,
             enable_external_controller,
+            speed_test,
+            direct_apps,
             #[cfg(not(target_os = "windows"))]
             redir_enabled,
             #[cfg(target_os = "linux")]
@@ -82,7 +94,13 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
     }
 }
 
-async fn collect_profile_items(profiles: &IProfiles) -> Result<RenderProfile> {
+/// A switched-off global extension is left out wherever the chain names it: a profile without
+/// its own extension refers to the global one.
+fn chain_item<'a>(profiles: &'a IProfiles, verge: &IVerge, uid: &str) -> Option<&'a PrfItem> {
+    profiles.get_item(uid).ok().filter(|_| verge.applies_extension(uid))
+}
+
+async fn collect_profile_items(profiles: &IProfiles, verge: &IVerge) -> Result<RenderProfile> {
     let current_profile_uid = match profiles.current.clone() {
         Some(uid) => uid,
         None => return Ok(RenderProfile::default()),
@@ -104,13 +122,13 @@ async fn collect_profile_items(profiles: &IProfiles) -> Result<RenderProfile> {
     let name = current_item.name.clone().unwrap_or_default();
 
     let (merge_item, script_item, rules_item, proxies_item, groups_item, global_merge, global_script) = tokio::join!(
-        load_optional_item(profiles.get_item(merge_uid).ok()),
-        load_optional_item(profiles.get_item(script_uid).ok()),
-        load_optional_item(profiles.get_item(rules_uid).ok()),
-        load_optional_item(profiles.get_item(proxies_uid).ok()),
-        load_optional_item(profiles.get_item(groups_uid).ok()),
-        load_optional_item(profiles.get_item("Merge").ok()),
-        load_optional_item(profiles.get_item("Script").ok()),
+        load_optional_item(chain_item(profiles, verge, merge_uid)),
+        load_optional_item(chain_item(profiles, verge, script_uid)),
+        load_optional_item(chain_item(profiles, verge, rules_uid)),
+        load_optional_item(chain_item(profiles, verge, proxies_uid)),
+        load_optional_item(chain_item(profiles, verge, groups_uid)),
+        load_optional_item(chain_item(profiles, verge, "Merge")),
+        load_optional_item(chain_item(profiles, verge, "Script")),
     );
 
     Ok(RenderProfile::new(
@@ -128,36 +146,60 @@ async fn collect_profile_items(profiles: &IProfiles) -> Result<RenderProfile> {
     ))
 }
 
-struct DiscardedKeysNotice {
+/// Tells the user once about a set of extension keys that had no effect.
+struct KeysNotice {
+    status: NoticeStatus,
+    state: Mutex<KeysNoticeState>,
+}
+
+struct KeysNoticeState {
     pending: Option<String>,
     last: Vec<String>,
 }
 
-static DISCARDED_KEYS_NOTICE: Mutex<DiscardedKeysNotice> = Mutex::new(DiscardedKeysNotice {
-    pending: None,
-    last: Vec::new(),
-});
+static DISCARDED_KEYS_NOTICE: KeysNotice = KeysNotice::new(NoticeStatus::EnhanceDiscardedKeys);
+static RETIRED_KEYS_NOTICE: KeysNotice = KeysNotice::new(NoticeStatus::EnhanceRetiredKeys);
 
-pub(crate) fn take_discarded_keys_notice() -> Option<String> {
-    DISCARDED_KEYS_NOTICE.lock().pending.take()
+impl KeysNotice {
+    const fn new(status: NoticeStatus) -> Self {
+        Self {
+            status,
+            state: Mutex::new(KeysNoticeState {
+                pending: None,
+                last: Vec::new(),
+            }),
+        }
+    }
+
+    fn take(&self) -> Option<String> {
+        self.state.lock().pending.take()
+    }
+
+    /// One notice per distinct set, so regenerations with unchanged extensions stay quiet.
+    fn report(&self, keys: Vec<String>) {
+        let mut notice = self.state.lock();
+        if notice.last == keys {
+            return;
+        }
+        let should_notify = !keys.is_empty();
+        if should_notify {
+            notice.pending = Some(keys.join(", ").into());
+        }
+        notice.last = keys;
+        drop(notice);
+
+        if should_notify {
+            Handle::notice(self.status, "");
+        }
+    }
 }
 
-/// One notice per distinct set, so regenerations with unchanged extensions stay quiet.
-fn notify_discarded_keys(keys: Vec<String>) {
-    let mut notice = DISCARDED_KEYS_NOTICE.lock();
-    if notice.last == keys {
-        return;
-    }
-    let should_notify = !keys.is_empty();
-    if should_notify {
-        notice.pending = Some(keys.join(", ").into());
-    }
-    notice.last = keys;
-    drop(notice);
+pub(crate) fn take_discarded_keys_notice() -> Option<String> {
+    DISCARDED_KEYS_NOTICE.take()
+}
 
-    if should_notify {
-        Handle::notice(NoticeStatus::EnhanceDiscardedKeys, "");
-    }
+pub(crate) fn take_retired_keys_notice() -> Option<String> {
+    RETIRED_KEYS_NOTICE.take()
 }
 
 async fn read_dns_settings(enabled: bool) -> Option<Mapping> {
@@ -179,7 +221,8 @@ pub async fn render_runtime_config(
 ) -> Result<(Mapping, HashSet<String>, HashMap<String, ResultLog>, DnsOverrideState)> {
     let profile_uid = profiles.current.as_deref().unwrap_or_default();
     let settings = get_config_values(profile_uid).await;
-    let profile = collect_profile_items(profiles).await?;
+    let verge = Config::verge().await.latest_arc();
+    let profile = collect_profile_items(profiles, &verge).await?;
     let dns_override = DnsOverrideState::new(
         profile_uid,
         dns_override_source(profile_uid, &profile.config)?,
@@ -191,11 +234,44 @@ pub async fn render_runtime_config(
         exists_keys,
         logs,
         discarded_keys,
+        retired_keys,
     } = render(profile, settings.render, dns_config, phoenix_profile_script::execute).await;
     if let Ok(item) = profiles.get_item(profile_uid) {
         proxy_chain::apply(&mut config, item);
     }
-    notify_discarded_keys(discarded_keys);
+    DISCARDED_KEYS_NOTICE.report(discarded_keys);
+    RETIRED_KEYS_NOTICE.report(retired_keys);
 
     Ok((config, exists_keys, logs, dns_override))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_switched_off_global_extension_reaches_no_part_of_the_render_input() -> Result<()> {
+        let profiles: IProfiles = serde_yaml_ng::from_str(
+            "items: [{uid: Merge, type: merge, file: Merge.yaml}, {uid: Script, type: script, file: Script.js}, \
+             {uid: own, type: merge, file: own.yaml}]",
+        )?;
+        let off = IVerge {
+            enable_global_merge: Some(false),
+            enable_global_script: Some(false),
+            ..IVerge::default()
+        };
+        for uid in ["Merge", "Script"] {
+            assert!(chain_item(&profiles, &IVerge::default(), uid).is_some());
+            assert!(load_optional_item(chain_item(&profiles, &off, uid)).await.is_none());
+        }
+        assert!(chain_item(&profiles, &off, "own").is_some());
+
+        let merge_only = IVerge {
+            enable_global_merge: Some(false),
+            ..IVerge::default()
+        };
+        assert!(chain_item(&profiles, &merge_only, "Merge").is_none());
+        assert!(chain_item(&profiles, &merge_only, "Script").is_some());
+        Ok(())
+    }
 }

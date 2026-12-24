@@ -27,7 +27,9 @@
       },
       "fields": {
         "autoLaunch": "자동 실행",
-        "silentStart": "백그라운드 시작"
+        "silentStart": "백그라운드 시작",
+        "directApps": "프록시 제외 앱",
+        "startWithoutProxy": "시스템 프록시를 끈 채로 시작"
       },
       "notifications": {
         "tunMode": {
@@ -471,6 +473,13 @@
         "actions": "작업",
         "noBackups": "사용 가능한 백업이 없습니다",
         "rowsPerPage": "페이지당 행 수"
+      },
+      "folder": {
+        "title": "백업 폴더",
+        "hint": "폴더를 바꿔도 기존 백업은 옮겨지지 않습니다.",
+        "change": "변경…",
+        "open": "열기",
+        "useDefault": "기본값 사용"
       }
     },
     "misc": {
@@ -488,14 +497,22 @@
         "autoDelayDetection": "자동 지연 감지",
         "autoDelayDetectionInterval": "자동 지연 감지 간격",
         "defaultLatencyTest": "기본 지연 테스트",
-        "defaultLatencyTimeout": "기본 지연 제한시간"
+        "defaultLatencyTimeout": "기본 지연 제한시간",
+        "latencyConcurrency": "동시에 테스트할 노드 수",
+        "speedTest": "노드 속도 테스트",
+        "enableSpeedTest": "노드에 속도 테스트 표시",
+        "speedTestUrl": "속도 테스트 파일",
+        "trafficHistory": "트래픽 기록"
       },
       "tooltips": {
         "autoCloseConnections": "프록시 그룹 선택 또는 프록시 모드 변경 시 기존 연결을 종료합니다",
         "autoSwitchSelectorGroup": "규칙 모드에서 규칙 트래픽이 지나지 않는 그룹의 노드를 선택하면 해당 그룹을 포함하는 첫 번째 select 그룹도 그 그룹으로 전환합니다",
         "enableBuiltinEnhanced": "구성 파일에 대한 호환성 처리를 수행합니다",
         "autoDelayDetection": "백그라운드에서 현재 노드의 지연을 주기적으로 검사합니다",
-        "defaultLatencyTest": "HTTP 클라이언트 요청 테스트에만 사용되며 구성 파일에는 영향을 주지 않습니다"
+        "defaultLatencyTest": "HTTP 클라이언트 요청 테스트에만 사용되며 구성 파일에는 영향을 주지 않습니다",
+        "latencyConcurrency": "높을수록 빠릅니다. 그룹 전체를 테스트할 때 정상 노드가 시간 초과되면 낮추세요.",
+        "enableSpeedTest": "프록시 페이지의 각 노드에 버튼을 추가합니다. 한 번 테스트할 때 해당 노드로 최대 50MB를 내려받습니다.",
+        "speedTestUrl": "내려받을 큰 파일의 주소입니다. 비워 두면 기본값을 사용합니다."
       },
       "options": {
         "proxyLayoutColumns": {
@@ -704,7 +721,8 @@
     },
     "hotkey": {
       "toggles": {
-        "enableGlobal": "전역 단축키 사용"
+        "enableGlobal": "전역 단축키 사용",
+        "notification": "단축키 사용 시 알림"
       },
       "title": "단축키 설정",
       "functions": {
@@ -735,6 +753,43 @@
     },
     "sniffer": {
       "title": "스니퍼"
+    },
+    "directApps": {
+      "listTitle": "항상 직접 연결",
+      "description": "TUN을 켜면 이 앱의 트래픽도 가상 어댑터를 지나지만 프록시로는 전송되지 않습니다.",
+      "applying": "적용 중...",
+      "globalMode": "전역 모드에서는 규칙을 쓰지 않으므로 전역 모드를 벗어나기 전까지 이 목록은 적용되지 않습니다.",
+      "empty": "추가한 앱이 없습니다.",
+      "anyCopy": "모든 복사본",
+      "thisFile": "이 파일만",
+      "addTitle": "앱 추가",
+      "fromRunning": "실행 중인 앱에서 추가",
+      "hideRunning": "실행 중인 앱 숨기기",
+      "browse": "찾아보기...",
+      "add": "추가",
+      "added": "추가됨",
+      "runningHint": "이 목록이 열려 있는 동안 연결한 앱이 표시됩니다. 앱을 잠시 사용한 뒤 새로 고치세요.",
+      "search": "검색",
+      "messages": {
+        "invalid": "쉼표 없이 파일 이름이나 전체 경로를 입력하세요"
+      }
+    },
+    "networkRules": {
+      "title": "네트워크 규칙",
+      "name": "네트워크 이름",
+      "other": "그 밖의 네트워크",
+      "pause": "프록시 일시 중지",
+      "current": "현재 네트워크",
+      "unavailable": "네트워크를 감지할 수 없음",
+      "offline": "연결된 네트워크 없음",
+      "addCurrent": "이 네트워크 규칙 추가",
+      "add": "규칙 추가",
+      "paused": "네트워크 규칙이 프록시를 일시 중지했습니다.",
+      "resume": "지금 다시 시작",
+      "order": "처음 일치하는 규칙이 적용됩니다. 그 밖의 네트워크는 마지막에 확인합니다.",
+      "deleted": "삭제된 프로필",
+      "up": "위로 이동",
+      "down": "아래로 이동"
     }
   },
   "feedback": {

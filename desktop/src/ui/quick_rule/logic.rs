@@ -97,9 +97,10 @@ fn is_fqdn(value: &str) -> bool {
 }
 
 pub(super) fn targets(metadata: &ConnectionMetaData) -> Targets {
-    let host = metadata.host.trim();
-    let domain =
-        (!host.is_empty() && parse_ip(host).is_none() && is_fqdn(host)).then(|| Condition::new("DOMAIN", host));
+    let domain = [metadata.host.trim(), metadata.sniff_host.trim()]
+        .into_iter()
+        .find(|host| !host.is_empty() && parse_ip(host).is_none() && is_fqdn(host))
+        .map(|host| Condition::new("DOMAIN", host));
     let process = if !metadata.process_path.trim().is_empty() {
         Some(Condition::new("PROCESS-PATH", metadata.process_path.as_str()))
     } else if !metadata.process.trim().is_empty() {
@@ -200,7 +201,7 @@ pub(super) fn find(rules: &[String], target: &Condition) -> Option<ExistingRule>
 pub(super) fn save(content: &str, target: &Condition, policy: &str) -> Result<String> {
     let mut config = parse_extension(content)?;
     let rule = format!("{},{},{policy}", target.kind, target.value);
-    let mut replaced = false;
+    let mut replaced = None;
     for key in ["prepend", "append"] {
         let Some(Value::Sequence(items)) = config.get_mut(key) else {
             continue;
@@ -210,19 +211,23 @@ pub(super) fn save(content: &str, target: &Condition, policy: &str) -> Result<St
             let raw = item.as_str().unwrap_or_default();
             if !matches(raw, target) {
                 next.push(item);
-            } else if !replaced {
-                replaced = true;
+            } else if replaced.is_none() {
                 let updated = if raw.split(',').count() == 4 {
                     format!("{rule},no-resolve")
                 } else {
                     rule.clone()
                 };
+                replaced = Some((raw.trim().to_owned(), updated.clone()));
                 next.push(Value::String(updated));
             }
         }
         *items = next;
     }
-    if !replaced {
+    if let Some((old, new)) = replaced {
+        let mut metadata = crate::config::rules::RuleMetadata::take(&mut config)?;
+        metadata.rename(&old, &new);
+        metadata.write(&mut config)?;
+    } else {
         let mut prepend = vec![Value::String(rule)];
         if let Some(Value::Sequence(items)) = config.get("prepend") {
             prepend.extend(items.iter().cloned());
@@ -238,6 +243,17 @@ mod tests {
 
     fn domain(value: &str) -> Condition {
         Condition::new("DOMAIN", value)
+    }
+
+    #[test]
+    fn targets_prefer_the_explicit_domain_then_the_sniffed_host() {
+        let mut metadata = ConnectionMetaData {
+            sniff_host: "s.example.org".into(),
+            ..Default::default()
+        };
+        assert_eq!(targets(&metadata).domain, Some(domain("s.example.org")));
+        metadata.host = "h.example.org".into();
+        assert_eq!(targets(&metadata).domain, Some(domain("h.example.org")));
     }
 
     #[test]
@@ -279,6 +295,16 @@ mod tests {
         let ip = Condition::new("IP-CIDR", "1.1.1.1/32");
         assert_eq!(find(&rules, &ip).unwrap().policy, "Proxy");
         assert!(find(&rules, &Condition::new("DOMAIN-SUFFIX", "example.com")).is_none());
+    }
+
+    #[test]
+    fn policy_change_moves_note_and_switch() {
+        let content = "append: ['DOMAIN,Example.com,DIRECT']\nnotes: {'DOMAIN,Example.com,DIRECT': work}\ndisabled: ['DOMAIN,Example.com,DIRECT']";
+        let saved = save(content, &domain("example.com"), "Proxy").unwrap();
+        let config = parse_extension(&saved).unwrap();
+        assert_eq!(string_list(&config, "disabled"), ["DOMAIN,example.com,Proxy"]);
+        assert_eq!(config["notes"]["DOMAIN,example.com,Proxy"], "work");
+        assert_eq!(config["notes"].as_mapping().unwrap().len(), 1);
     }
 
     #[test]

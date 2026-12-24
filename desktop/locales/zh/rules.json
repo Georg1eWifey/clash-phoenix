@@ -8,7 +8,13 @@
         "update": "更新"
       }
     },
-    "title": "规则"
+    "title": "规则",
+    "changed": "当前订阅已更改，请重试。",
+    "mismatch": "内核与订阅的规则数量不一致，无法编辑。",
+    "note": "规则备注",
+    "off": "已关闭 {{count}} 条",
+    "turnOff": "关闭规则",
+    "turnOn": "开启规则"
   },
   "feedback": {
     "notifications": {
@@ -78,5 +84,18 @@
       },
       "title": "编辑规则"
     }
+  },
+  "test": {
+    "bypass": "{{mode}} 模式不使用规则",
+    "failed": "无法连接该网站。",
+    "hint": "以 Clash Phoenix 的身份短暂连接该网站，针对其他应用的规则不会生效。",
+    "invalid": "请输入端口有效的域名、网址或 IP。",
+    "none": "没有匹配的规则",
+    "rejected": "规则拒绝了此连接。",
+    "route": "策略 {{policy}}  →  节点 {{node}}",
+    "run": "测试",
+    "show": "显示规则",
+    "site": "域名、网址或 IP",
+    "timeout": "内核未在 10 秒内返回路由结果。"
   }
 }

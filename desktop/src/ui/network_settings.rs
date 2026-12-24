@@ -2,11 +2,13 @@
 //! tunnels and interfaces. Each section keeps edited drafts across async refreshes.
 
 mod controller;
+mod direct_apps;
 mod dns;
 mod fields;
 mod interfaces;
 mod mihomo;
 mod model;
+mod network_rules;
 mod ports;
 mod sysproxy;
 mod tun;
@@ -48,6 +50,8 @@ pub(super) enum Section {
     Cors,
     Tunnels,
     Interfaces,
+    DirectApps,
+    Rules,
 }
 
 impl Section {
@@ -62,6 +66,8 @@ impl Section {
             Self::Cors => tr("settings.sections.externalCors.title", "External Cors Configuration"),
             Self::Tunnels => tr("settings.sections.clash.form.fields.tunnels.title", "Tunnels"),
             Self::Interfaces => tr("settings.modals.networkInterface.title", "Network Interface"),
+            Self::DirectApps => tr("settings.sections.system.fields.directApps", "Apps Without Proxy"),
+            Self::Rules => tr("settings.modals.networkRules.title", "Network Rules"),
         }
     }
 
@@ -71,8 +77,9 @@ impl Section {
             Self::Controller => (570., 310.),
             Self::Cors => (570., 440.),
             Self::Interfaces => (630., 450.),
-            Self::Tun | Self::Sysproxy | Self::Sniffer => (640., 600.),
+            Self::Tun | Self::Sysproxy | Self::Sniffer | Self::Rules => (640., 600.),
             Self::Dns | Self::Tunnels => (740., 620.),
+            Self::DirectApps => (600., 600.),
         }
     }
 }
@@ -122,6 +129,8 @@ pub(super) struct Snapshot {
     proxy_view: Option<ProxyViewV1>,
     interfaces: Vec<NetworkInterface>,
     interfaces_error: Option<String>,
+    networks: Option<Vec<String>>,
+    rule_profiles: Vec<(String, String)>,
 }
 
 fn running_mapping(runtime: &IRuntime) -> &Mapping {
@@ -177,7 +186,18 @@ impl Snapshot {
         } else {
             (Vec::new(), None)
         };
+        let (networks, rule_profiles) = if section == Some(Section::Rules) {
+            let names = crate::feat::network_rules::connected().await.ok();
+            let choices = crate::feat::network_rules::profiles(&profiles)
+                .map(|(uid, name)| (uid.to_owned(), name.to_owned()))
+                .collect();
+            (names, choices)
+        } else {
+            (None, Vec::new())
+        };
         Ok(Self {
+            networks,
+            rule_profiles,
             info: clash.get_client_info(),
             clash,
             runtime,
@@ -298,6 +318,8 @@ pub(crate) struct NetworkSettings {
     controller: controller::State,
     tunnels: tunnels::State,
     interfaces: interfaces::State,
+    direct_apps: direct_apps::State,
+    rules: network_rules::State,
 }
 
 impl NetworkSettings {
@@ -321,6 +343,8 @@ impl NetworkSettings {
             controller: controller::State::new(&queue, window, cx),
             tunnels: tunnels::State::new(&queue, window, cx),
             interfaces: interfaces::State::default(),
+            direct_apps: direct_apps::State::new(&queue, window, cx),
+            rules: network_rules::State::new(&queue, window, cx),
             queue,
         }
     }
@@ -347,6 +371,8 @@ impl NetworkSettings {
                         Some(Section::Dns) => this.dns.apply(&snap, cx),
                         Some(Section::Controller | Section::Cors) => this.controller.apply(&snap, cx),
                         Some(Section::Tunnels) => this.tunnels.apply(&snap),
+                        Some(Section::DirectApps) => this.direct_apps.apply(&snap),
+                        Some(Section::Rules) => this.rules.apply(&snap),
                         Some(Section::Interfaces) | None => {}
                     }
                     this.snap = snap;
@@ -378,11 +404,19 @@ impl NetworkSettings {
         cx.notify();
     }
 
+    /// The window is hidden, so nothing may keep the core looking up programs.
+    pub(super) fn suspend(&mut self) {
+        self.direct_apps.close();
+    }
+
     pub(super) fn close_editor(&mut self) {
         self.section = None;
+        self.direct_apps.close();
         self.snap.proxy_view = None;
         self.snap.dns_file = None;
         self.snap.interfaces = Vec::new();
+        self.snap.networks = None;
+        self.snap.rule_profiles = Vec::new();
         self.snap.interfaces_error = None;
         self.snap.hostname = String::new();
     }
@@ -425,7 +459,8 @@ impl NetworkSettings {
             Section::Controller => Some(self.controller.save_state(cx)),
             Section::Cors => Some(self.controller.cors_save_state()),
             Section::Tunnels => Some(self.tunnels.save_state()),
-            Section::Interfaces => None,
+            Section::Interfaces | Section::DirectApps => None,
+            Section::Rules => Some(self.rules.save_state()),
         }
     }
 
@@ -435,6 +470,8 @@ impl NetworkSettings {
             // The only inputs here describe an entry to add.
             Some(Section::Cors) => self.add_cors_origin(cx),
             Some(Section::Tunnels) => self.add_tunnel(cx),
+            Some(Section::DirectApps) => self.add_typed_app(cx),
+            Some(Section::Rules) => self.add_named_rule(cx),
             _ => {
                 if let Some(state) = self.save_state(cx).filter(|state| state.dirty && !state.busy) {
                     (state.save)(self, cx);
@@ -514,6 +551,8 @@ impl Render for NetworkSettings {
                 Section::Cors => self.cors_card(cx),
                 Section::Tunnels => self.render_tunnels(cx),
                 Section::Interfaces => self.render_interfaces(cx),
+                Section::DirectApps => self.render_direct_apps(cx),
+                Section::Rules => self.render_network_rules(cx),
             }
         } else {
             kit::muted(tr("shared.statuses.loading", "Loading..."), cx)

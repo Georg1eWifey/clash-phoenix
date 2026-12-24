@@ -74,7 +74,7 @@ warp = { version = "0.4.4", features = ["server"] }
 open = "5.4.5"
 dirs = "7.0.0"
 nanoid = "0.5"
-chrono = { workspace = true }
+chrono = { workspace = true, features = ["serde"] }
 reqwest = { workspace = true }
 sysproxy = { git = "https://github.com/clash-verge-rev/sysproxy-rs.git", rev = "995ad8130bc6b9c5afb6ee46196dc60111baae76", version = "0.7.3", features = [
   "guard",
@@ -146,6 +146,10 @@ runas = "=1.2.0"
 winreg = "0.56.0"
 windows-service = "0.8.1"
 windows = { version = "0.101.0", features = [
+  "Win32_Networking_NetworkListManager",
+  "Win32_Networking_WinSock",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
   "Win32_System_Com",
   "Win32_System_Ole",
   "Win32_System_TaskScheduler",

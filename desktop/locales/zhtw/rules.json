@@ -8,7 +8,13 @@
         "update": "更新"
       }
     },
-    "title": "規則"
+    "title": "規則",
+    "changed": "目前訂閱已變更，請重試。",
+    "mismatch": "核心與訂閱的規則數量不一致，無法編輯。",
+    "note": "規則備註",
+    "off": "已關閉 {{count}} 條",
+    "turnOff": "關閉規則",
+    "turnOn": "開啟規則"
   },
   "feedback": {
     "notifications": {
@@ -78,5 +84,18 @@
       },
       "title": "編輯規則"
     }
+  },
+  "test": {
+    "bypass": "{{mode}} 模式不使用規則",
+    "failed": "無法連線至該網站。",
+    "hint": "以 Clash Phoenix 的身分短暫連線至該網站，針對其他應用程式的規則不會生效。",
+    "invalid": "請輸入連接埠有效的網域、網址或 IP。",
+    "none": "沒有符合的規則",
+    "rejected": "規則拒絕了此連線。",
+    "route": "策略 {{policy}}  →  節點 {{node}}",
+    "run": "測試",
+    "show": "顯示規則",
+    "site": "網域、網址或 IP",
+    "timeout": "核心未在 10 秒內回傳路由結果。"
   }
 }

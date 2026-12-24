@@ -27,7 +27,9 @@
       },
       "fields": {
         "autoLaunch": "Mulai otomatis",
-        "silentStart": "Mulai senyap"
+        "silentStart": "Mulai senyap",
+        "directApps": "Aplikasi Tanpa Proksi",
+        "startWithoutProxy": "Mulai dengan Proksi Sistem mati"
       },
       "notifications": {
         "tunMode": {
@@ -471,6 +473,13 @@
         "actions": "Tindakan",
         "noBackups": "Tidak ada cadangan yang tersedia",
         "rowsPerPage": "Rows per page"
+      },
+      "folder": {
+        "title": "Folder cadangan",
+        "hint": "Mengganti folder tidak memindahkan cadangan yang ada.",
+        "change": "Ubah…",
+        "open": "Buka",
+        "useDefault": "Gunakan default"
       }
     },
     "misc": {
@@ -488,14 +497,22 @@
         "autoDelayDetection": "Deteksi Latensi Otomatis",
         "autoDelayDetectionInterval": "Interval Deteksi Latensi Otomatis",
         "defaultLatencyTest": "Tes Latensi Default",
-        "defaultLatencyTimeout": "Waktu Habis Latensi Default"
+        "defaultLatencyTimeout": "Waktu Habis Latensi Default",
+        "latencyConcurrency": "Node yang diuji sekaligus",
+        "speedTest": "Uji Kecepatan Node",
+        "enableSpeedTest": "Tampilkan uji kecepatan di node",
+        "speedTestUrl": "Berkas Uji Kecepatan",
+        "trafficHistory": "Rekam riwayat lalu lintas"
       },
       "tooltips": {
         "autoCloseConnections": "Hentikan koneksi yang sudah ada saat pemilihan grup proksi atau mode proksi berubah",
         "autoSwitchSelectorGroup": "Dalam mode aturan, memilih node di grup yang tidak dilalui lalu lintas aturan juga mengalihkan grup select pertama yang memuatnya ke grup tersebut",
         "enableBuiltinEnhanced": "Penanganan kompatibilitas untuk file konfigurasi",
         "autoDelayDetection": "Secara berkala menguji latensi node saat ini di latar belakang",
-        "defaultLatencyTest": "Digunakan hanya untuk pengujian permintaan klien HTTP dan tidak akan mempengaruhi file konfigurasi"
+        "defaultLatencyTest": "Digunakan hanya untuk pengujian permintaan klien HTTP dan tidak akan mempengaruhi file konfigurasi",
+        "latencyConcurrency": "Makin tinggi makin cepat. Turunkan jika node yang baik kehabisan waktu saat menguji seluruh grup.",
+        "enableSpeedTest": "Menambah tombol di setiap node pada halaman Proksi. Satu uji mengunduh hingga 50 MB lewat node itu.",
+        "speedTestUrl": "Alamat berkas besar untuk diunduh. Kosongkan untuk memakai default."
       },
       "options": {
         "proxyLayoutColumns": {
@@ -704,7 +721,8 @@
     },
     "hotkey": {
       "toggles": {
-        "enableGlobal": "Aktifkan Hotkey Global"
+        "enableGlobal": "Aktifkan Hotkey Global",
+        "notification": "Beri tahu saat pintasan dipakai"
       },
       "title": "Pengaturan Pintasan",
       "functions": {
@@ -735,6 +753,43 @@
     },
     "sniffer": {
       "title": "Sniffer"
+    },
+    "directApps": {
+      "listTitle": "Selalu terhubung langsung",
+      "description": "Saat TUN aktif, lalu lintas aplikasi ini tetap melewati adaptor virtual, tetapi tidak pernah dikirim ke proksi.",
+      "applying": "Menerapkan...",
+      "globalMode": "Aturan tidak dipakai di mode Global, jadi daftar ini tidak berpengaruh sampai Anda keluar dari mode itu.",
+      "empty": "Belum ada aplikasi.",
+      "anyCopy": "Salinan mana pun",
+      "thisFile": "Hanya berkas ini",
+      "addTitle": "Tambah aplikasi",
+      "fromRunning": "Tambah dari aplikasi yang berjalan",
+      "hideRunning": "Sembunyikan aplikasi yang berjalan",
+      "browse": "Jelajahi...",
+      "add": "Tambah",
+      "added": "Ditambahkan",
+      "runningHint": "Aplikasi muncul saat terhubung selama daftar ini terbuka. Pakai aplikasi Anda sebentar, lalu segarkan.",
+      "search": "Cari",
+      "messages": {
+        "invalid": "Masukkan nama berkas atau jalur lengkap, tanpa koma"
+      }
+    },
+    "networkRules": {
+      "title": "Aturan Jaringan",
+      "name": "Nama jaringan",
+      "other": "Jaringan lain mana pun",
+      "pause": "Jeda proksi",
+      "current": "Jaringan saat ini",
+      "unavailable": "Deteksi jaringan tidak tersedia",
+      "offline": "Tidak ada jaringan terhubung",
+      "addCurrent": "Tambah aturan untuk jaringan ini",
+      "add": "Tambah aturan",
+      "paused": "Aturan jaringan menjeda proksi.",
+      "resume": "Lanjutkan sekarang",
+      "order": "Kecocokan pertama yang berlaku. Jaringan lain diperiksa terakhir.",
+      "deleted": "Profil dihapus",
+      "up": "Naikkan",
+      "down": "Turunkan"
     }
   },
   "feedback": {

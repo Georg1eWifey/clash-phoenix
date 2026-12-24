@@ -5,6 +5,7 @@ use phoenix_subscription::share_links;
 
 use self::groups::{GroupForm, render_groups_builder};
 use self::rows::render_sequence_list_panel;
+use crate::config::rules::{RuleEdit, RuleMetadata};
 use crate::ui::search::{Filter, Search};
 use std::collections::HashSet;
 
@@ -28,6 +29,7 @@ use super::dialogs;
 use super::format::{describe_failure, validate_ip_cidr, validate_network, validate_port, validate_positive_integer};
 use super::{ActiveView, ProfilesPage};
 use crate::cmd;
+use crate::config::Config;
 use crate::core::validate::ValidationOutcome;
 use crate::ui::kit::{self, tr};
 use gpui::prelude::FluentBuilder as _;
@@ -311,6 +313,8 @@ struct RawSequenceYaml {
     prepend: Option<Vec<Value>>,
     append: Option<Vec<Value>>,
     delete: Option<Vec<Value>>,
+    #[serde(flatten)]
+    extra: serde_yaml_ng::Mapping,
 }
 
 #[derive(Debug, Clone)]
@@ -362,6 +366,11 @@ pub(super) struct SequenceEditorState {
     pub(super) append: Vec<Value>,
     pub(super) delete: Vec<String>,
     pub(super) delete_set: HashSet<String>,
+    metadata: RuleMetadata,
+    extra: serde_yaml_ng::Mapping,
+    disabled_set: HashSet<String>,
+    note_rule: Option<String>,
+    note_input: Entity<InputState>,
     pub(super) original_items: Vec<Value>,
     visible_rows: Vec<rows::Row>,
     list_focus: FocusHandle,
@@ -396,24 +405,17 @@ impl SequenceEditorState {
     }
 
     fn serialize_visual_yaml(&self) -> anyhow::Result<String> {
-        #[derive(Serialize)]
-        struct Output<'a> {
-            prepend: &'a [Value],
-            append: &'a [Value],
-            delete: &'a [String],
-        }
-        let out = Output {
-            prepend: &self.prepend,
-            append: &self.append,
-            delete: &self.delete,
-        };
-        Ok(serde_yaml_ng::to_string(&out)?)
+        serialize_sequence(&self.prepend, &self.append, &self.delete, &self.metadata, &self.extra)
     }
 
     fn recompute_visual_dirty(&mut self) {
         self.dirty = match &self.saved_parts {
-            Some((saved_pre, saved_app, saved_del)) => {
-                &self.prepend != saved_pre || &self.append != saved_app || &self.delete != saved_del
+            Some(saved) => {
+                self.prepend != saved.prepend
+                    || self.append != saved.append
+                    || self.delete != saved.delete
+                    || self.metadata != saved.metadata
+                    || self.extra != saved.extra
             }
             None => true,
         };
@@ -437,11 +439,20 @@ impl SequenceEditorState {
         self.policy_options = policies;
     }
 
-    fn apply_parts(&mut self, (prepend, append, delete): SequenceParts) {
-        self.delete_set = delete.iter().cloned().collect();
-        self.prepend = prepend;
-        self.append = append;
-        self.delete = delete;
+    fn apply_parts(&mut self, parts: SequenceParts) {
+        self.delete_set = parts.delete.iter().cloned().collect();
+        self.disabled_set = parts
+            .metadata
+            .disabled
+            .iter()
+            .map(|rule| rule.trim().to_owned())
+            .collect();
+        self.prepend = parts.prepend;
+        self.append = parts.append;
+        self.delete = parts.delete;
+        self.metadata = parts.metadata;
+        self.extra = parts.extra;
+        self.note_rule = None;
         self.rebuild_visible_rows();
         self.rebuild_policies();
     }
@@ -455,6 +466,52 @@ impl SequenceEditorState {
         self.confirm_discard = false;
         self.error_banner = None;
     }
+
+    fn edit_rule(&mut self, rule: &str, edit: RuleEdit) {
+        if self.saving {
+            return;
+        }
+        if let RuleEdit::Enabled(enabled) = &edit {
+            if *enabled {
+                self.disabled_set.remove(rule.trim());
+            } else {
+                self.disabled_set.insert(rule.trim().to_owned());
+            }
+        }
+        self.metadata.edit(rule, edit);
+        if !matches!(self.filter, Filter::All) {
+            self.rebuild_visible_rows();
+        }
+        self.recompute_visual_dirty();
+        self.confirm_discard = false;
+        self.error_banner = None;
+    }
+}
+
+fn serialize_sequence(
+    prepend: &[Value],
+    append: &[Value],
+    delete: &[String],
+    metadata: &RuleMetadata,
+    extra: &serde_yaml_ng::Mapping,
+) -> anyhow::Result<String> {
+    #[derive(Serialize)]
+    struct Output<'a> {
+        prepend: &'a [Value],
+        append: &'a [Value],
+        delete: &'a [String],
+        #[serde(flatten)]
+        metadata: &'a RuleMetadata,
+        #[serde(flatten)]
+        extra: &'a serde_yaml_ng::Mapping,
+    }
+    Ok(serde_yaml_ng::to_string(&Output {
+        prepend,
+        append,
+        delete,
+        metadata,
+        extra,
+    })?)
 }
 
 fn normalize_delete_values(values: Vec<Value>) -> Vec<String> {
@@ -479,7 +536,14 @@ fn normalize_delete_values(values: Vec<Value>) -> Vec<String> {
     out
 }
 
-type SequenceParts = (Vec<Value>, Vec<Value>, Vec<String>);
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct SequenceParts {
+    prepend: Vec<Value>,
+    append: Vec<Value>,
+    delete: Vec<String>,
+    metadata: RuleMetadata,
+    extra: serde_yaml_ng::Mapping,
+}
 
 fn parse_sequence_yaml(raw: &str) -> Result<SequenceParts, String> {
     let describe = |err: serde_yaml_ng::Error| {
@@ -492,16 +556,18 @@ fn parse_sequence_yaml(raw: &str) -> Result<SequenceParts, String> {
     if raw.trim().is_empty() {
         return Ok(SequenceParts::default());
     }
-    let parsed = match serde_yaml_ng::from_str::<Value>(raw).map_err(describe)? {
+    let mut parsed = match serde_yaml_ng::from_str::<Value>(raw).map_err(describe)? {
         Value::Null => RawSequenceYaml::default(),
         document => serde_yaml_ng::from_value(document).map_err(describe)?,
     };
     let items = |list: Option<Vec<Value>>| list.into_iter().flatten().filter(|item| !item.is_null()).collect();
-    Ok((
-        items(parsed.prepend),
-        items(parsed.append),
-        normalize_delete_values(parsed.delete.unwrap_or_default()),
-    ))
+    Ok(SequenceParts {
+        prepend: items(parsed.prepend),
+        append: items(parsed.append),
+        delete: normalize_delete_values(parsed.delete.unwrap_or_default()),
+        metadata: RuleMetadata::take(&mut parsed.extra).map_err(|err| err.to_string())?,
+        extra: parsed.extra,
+    })
 }
 
 fn item_name(value: &Value) -> Option<&str> {
@@ -577,13 +643,14 @@ async fn read_optional_yaml(uid: Option<&str>) -> Value {
 async fn load_sequence_bundle(target: SequenceTarget) -> anyhow::Result<SequenceLoadBundle> {
     let raw_yaml = cmd::read_profile_file(target.companion_uid.clone()).await?;
     let parsed = parse_sequence_yaml(&raw_yaml);
+    let verge = Config::verge().await.latest_arc();
 
     let (profile_doc, groups_doc, proxies_doc, merge_doc, global_merge_doc) = tokio::join!(
         read_optional_yaml(Some(target.profile_uid.as_str())),
         read_optional_yaml(target.groups_uid.as_deref()),
         read_optional_yaml(target.proxies_uid.as_deref()),
-        read_optional_yaml(target.merge_uid.as_deref()),
-        read_optional_yaml(Some("Merge")),
+        read_optional_yaml(target.merge_uid.as_deref().filter(|uid| verge.applies_extension(uid))),
+        read_optional_yaml(Some("Merge").filter(|uid| verge.applies_extension(uid))),
     );
 
     let original_items = match target.kind {
@@ -679,7 +746,20 @@ impl ProfilesPage {
                 }
             },
         );
-        subscriptions.extend([sub_yaml, sub_filter, sub_rule_enter]);
+        let note_input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("rules.page.note", "Rule note")));
+        let sub_note = cx.subscribe(&note_input, |this, input, event: &InputEvent, cx| {
+            if let ActiveView::SequenceEditor(seq) = &mut this.active_view
+                && let Some(rule) = seq.note_rule.clone()
+            {
+                match event {
+                    InputEvent::Change => seq.edit_rule(&rule, RuleEdit::Note(input.read(cx).value().to_string())),
+                    InputEvent::PressEnter { .. } => seq.note_rule = None,
+                    _ => return,
+                }
+                cx.notify();
+            }
+        });
+        subscriptions.extend([sub_yaml, sub_filter, sub_rule_enter, sub_note]);
 
         self.active_view = ActiveView::SequenceEditor(Box::new(SequenceEditorState {
             session_id,
@@ -702,6 +782,11 @@ impl ProfilesPage {
             append: Vec::new(),
             delete: Vec::new(),
             delete_set: HashSet::new(),
+            metadata: RuleMetadata::default(),
+            extra: serde_yaml_ng::Mapping::new(),
+            disabled_set: HashSet::new(),
+            note_rule: None,
+            note_input,
             original_items: Vec::new(),
             visible_rows: Vec::new(),
             // A tracked handle carries its own tab stop; the element setting does not reach it.
@@ -791,6 +876,7 @@ impl ProfilesPage {
             return;
         }
         if seq.visual_mode {
+            seq.note_rule = None;
             match seq.serialize_visual_yaml() {
                 Ok(yaml) => {
                     seq.yaml_editor.update(cx, |ed, cx| ed.set_value(yaml, window, cx));
@@ -819,7 +905,7 @@ impl ProfilesPage {
     }
 
     pub(super) fn save_sequence_editor(&mut self, cx: &mut Context<Self>) {
-        let (session_id, companion_uid, yaml_content) = match &mut self.active_view {
+        let (session_id, companion_uid, original, yaml_content) = match &mut self.active_view {
             ActiveView::SequenceEditor(seq) if seq.loaded && !seq.loading && !seq.saving && seq.dirty => {
                 let yaml = if seq.visual_mode {
                     match seq.serialize_visual_yaml() {
@@ -836,17 +922,26 @@ impl ProfilesPage {
                 seq.saving = true;
                 seq.error_banner = None;
                 seq.confirm_discard = false;
-                (seq.session_id, seq.target.companion_uid.clone(), yaml)
+                (
+                    seq.session_id,
+                    seq.target.companion_uid.clone(),
+                    seq.saved_yaml.clone(),
+                    yaml,
+                )
             }
             _ => return,
         };
         cx.notify();
 
         let saved_copy = yaml_content.clone();
+        let changed = tr(
+            "profiles.modals.editor.changedElsewhere",
+            "This was changed somewhere else after you opened it. Reopen the editor to continue from the new version.",
+        );
         kit::run(
             cx,
             async move {
-                let outcome = cmd::save_profile_file(companion_uid, Some(yaml_content)).await?;
+                let outcome = cmd::save_edited_profile_file(companion_uid, yaml_content, &original, changed).await?;
                 let discarded = if outcome.is_valid() {
                     cmd::take_discarded_keys_notice()
                 } else {
@@ -1463,15 +1558,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn visual_round_trip_preserves_rule_metadata() -> Result<(), String> {
+        let parts = parse_sequence_yaml(
+            "prepend: ['MATCH,DIRECT']\nappend: ['MATCH,REJECT']\nnotes: {'MATCH,DIRECT': hi}\ndisabled: ['MATCH,REJECT']\nfuture: [1, 2]",
+        )?;
+        assert_eq!(parts.metadata.notes["MATCH,DIRECT"], "hi");
+        assert_eq!(parts.metadata.disabled, ["MATCH,REJECT"]);
+        let text = serialize_sequence(
+            &parts.prepend,
+            &parts.append,
+            &parts.delete,
+            &parts.metadata,
+            &parts.extra,
+        )
+        .map_err(|err| err.to_string())?;
+        assert_eq!(parts, parse_sequence_yaml(&text)?);
+        Ok(())
+    }
+
+    #[test]
     fn empty_lists_and_comment_only_files_stay_editable() -> Result<(), String> {
         for raw in ["", "# nothing yet\n", "prepend:\nappend:\ndelete:\n", "prepend: []\n"] {
             assert_eq!(parse_sequence_yaml(raw)?, SequenceParts::default(), "{raw:?}");
         }
-        let (prepend, append, delete) =
-            parse_sequence_yaml("prepend: ['MATCH,DIRECT', null]\ndelete: [{name: A}, A, B]\n")?;
-        assert_eq!(prepend, [Value::from("MATCH,DIRECT")]);
-        assert!(append.is_empty());
-        assert_eq!(delete, ["A", "B"]);
+        let parts = parse_sequence_yaml("prepend: ['MATCH,DIRECT', null]\ndelete: [{name: A}, A, B]\n")?;
+        assert_eq!(parts.prepend, [Value::from("MATCH,DIRECT")]);
+        assert!(parts.append.is_empty());
+        assert_eq!(parts.delete, ["A", "B"]);
         assert!(parse_sequence_yaml("prepend: {").is_err());
         assert!(parse_sequence_yaml("- a list").is_err());
         Ok(())

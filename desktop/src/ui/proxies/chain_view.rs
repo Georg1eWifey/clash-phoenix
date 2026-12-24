@@ -3,9 +3,7 @@ use super::delay::GroupDelays;
 use super::model::{
     ChainOverviewEntry, ClashModeKind, DelayValue, Member, SortKind, effective_latency_timeout, member_at, tr_count,
 };
-use super::views::{
-    PING, batch_progress_button, delay_color, micro_tag, only_measures, sort_icon, spinner, tool_button,
-};
+use super::views::{PING, batch_progress_button, delay_color, micro_tag, only_measures, sort_icon, tool_button};
 use crate::feat::ChainAction;
 use crate::ui::kit::tr;
 use gpui::{
@@ -197,7 +195,7 @@ impl ProxiesPage {
                                         },
                                     ))
                                 };
-                                btn.tooltip(tr("proxies.page.tooltips.delayCheck", "Delay check"))
+                                btn.tooltip(self.check_tooltip(group_name))
                             })
                             .child({
                                 tool_button("chain-sort", sort_icon(head.sort), false, cx)
@@ -265,7 +263,7 @@ impl ProxiesPage {
                                         let members = row.iter().filter_map(|index| member_at(view, group, *index));
                                         let cards: Vec<_> = members
                                             .map(|member| {
-                                                Self::render_chain_candidate_card(
+                                                this.render_chain_candidate_card(
                                                     &g_name,
                                                     member,
                                                     &delays,
@@ -296,6 +294,7 @@ impl ProxiesPage {
     }
 
     fn render_chain_candidate_card(
+        &self,
         group_name: &SharedString,
         member: Member<'_>,
         delays: &GroupDelays<'_>,
@@ -319,6 +318,7 @@ impl ProxiesPage {
         let node_name_add = name.clone();
         let g_delay = group_name.clone();
         let node_name_delay = name.clone();
+        let running_name = name.clone();
         let index = member.index;
 
         h_flex()
@@ -385,7 +385,8 @@ impl ProxiesPage {
                     ),
             )
             .child(div().flex_shrink_0().pr(px(8.)).child(if delay == DelayValue::Testing {
-                spinner(12., theme.foreground).mx(px(4.)).into_any_element()
+                self.render_running_check(group_name, index, &running_name, cx)
+                    .into_any_element()
             } else {
                 let is_untested = delay == DelayValue::Untested;
                 let text = if is_untested {

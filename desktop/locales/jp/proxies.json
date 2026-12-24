@@ -25,8 +25,9 @@
     },
     "labels": {
       "proxyCount": "ノード数",
-      "delayCheckReset": "遅延テストを実行して固定を解除する",
-      "nodeCount": "{{count}} ノード"
+      "nodeCount": "{{count}} ノード",
+      "pinned": "固定",
+      "pinnedTo": "固定: {{name}}"
     },
     "tooltips": {
       "locate": "現在のノード",
@@ -37,7 +38,12 @@
       "delayCheckUrl": "遅延テストURL",
       "showBasic": "ノードの詳細を隠す",
       "showDetail": "ノードの詳細を表示する",
-      "filter": "ノードをフィルタリング"
+      "filter": "ノードをフィルタリング",
+      "unpin": "このグループは1つのノードに固定されています。クリックすると自動選択に戻ります。",
+      "checkNow": "このノードを今すぐテスト",
+      "delayCheckShown": "遅延テスト（表示中のノードのみ）",
+      "speedTest": "ダウンロード速度をテスト",
+      "stopSpeedTest": "速度テストを停止"
     },
     "placeholders": {
       "delayCheckUrl": "遅延テストURL"

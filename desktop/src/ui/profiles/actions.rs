@@ -1,20 +1,17 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use gpui::{Context, ExternalPaths, Window};
 use phoenix_subscription::share_links;
-use tokio::sync::Semaphore;
 
 use super::format::{
-    PROFILE_UPDATE_WORKER_LIMIT, describe_command_failure, describe_failure, extract_host, format_datetime,
-    format_expire, format_interval_short, format_traffic, is_legacy_tls_error, is_yaml_path, usage_percent,
-    validate_subscription_url,
+    describe_command_failure, describe_failure, extract_host, format_datetime, format_expire, format_interval_short,
+    format_traffic, is_legacy_tls_error, is_yaml_path, usage_percent, validate_subscription_url,
 };
 use super::logs::{DeleteConfirmation, LogViewerState};
 use super::{NextUpdateState, ProfileCardMeta, ProfilesModal, ProfilesPage};
 use crate::cmd::{self, ProfileCreate, ProfileSelection};
-use crate::config::{Config, IProfiles, PrfItem, PrfOption};
+use crate::config::{Config, IProfiles, IVerge, PrfItem, PrfOption};
 use crate::core::handle::Handle;
 use crate::core::validate::ValidationOutcome;
 use crate::ui::kit::{self, tr};
@@ -29,6 +26,7 @@ pub(super) enum UpdateMode {
 struct SnapshotPayload {
     profiles: phoenix_draft::SharedDraft<IProfiles>,
     chain_logs: HashMap<String, Vec<(String, String)>>,
+    verge: phoenix_draft::SharedDraft<IVerge>,
 }
 
 struct BatchDeleteResult {
@@ -60,9 +58,11 @@ fn convert_chain_logs(
 async fn read_snapshot() -> SnapshotPayload {
     let profiles = Config::profiles().await.data_arc();
     let runtime = Config::runtime().await.latest_arc();
+    let verge = Config::verge().await.data_arc();
     SnapshotPayload {
         profiles,
         chain_logs: convert_chain_logs(&runtime.chain_logs),
+        verge,
     }
 }
 
@@ -111,6 +111,7 @@ impl ProfilesPage {
     fn apply_snapshot(&mut self, payload: SnapshotPayload, cx: &Context<Self>) {
         self.profiles = payload.profiles;
         self.chain_logs = payload.chain_logs;
+        self.verge = payload.verge;
         self.load_error = None;
         self.rebuild_profile_cache();
         self.prune_stale_uid_state();
@@ -118,6 +119,33 @@ impl ProfilesPage {
         for uid in shown_uids {
             self.fetch_next_update_time(uid, cx);
         }
+    }
+
+    pub(super) fn toggle_global_extension(&mut self, uid: &'static str, on: bool, cx: &mut Context<Self>) {
+        if self.switching_extension.is_some() {
+            return;
+        }
+        self.switching_extension = Some((uid, on));
+        let mut patch = IVerge::default();
+        if uid == "Merge" {
+            patch.enable_global_merge = Some(on);
+        } else {
+            patch.enable_global_script = Some(on);
+        }
+        let payload = patch.clone();
+        kit::run(
+            cx,
+            async move { Ok(cmd::patch_verge_config(payload).await?) },
+            move |this, result, cx| {
+                this.switching_extension = None;
+                match result {
+                    Ok(()) => std::sync::Arc::make_mut(&mut this.verge).patch_config(&patch),
+                    Err(err) => kit::error(err),
+                }
+                this.load_snapshot(cx);
+            },
+        );
+        cx.notify();
     }
 
     pub(super) fn rebuild_profile_cache(&mut self) {
@@ -634,17 +662,11 @@ impl ProfilesPage {
         kit::run(
             cx,
             async move {
-                let semaphore = Arc::new(Semaphore::new(PROFILE_UPDATE_WORKER_LIMIT));
-                let tasks = targets.into_iter().map(|uid| {
-                    let semaphore = Arc::clone(&semaphore);
-                    async move {
-                        let _permit = semaphore.acquire_owned().await;
-                        let result = cmd::update_profile(uid.clone(), None).await;
-                        result.err().map(|err| (uid, describe_command_failure(&err)))
-                    }
-                });
-                let failed: Vec<_> = futures::future::join_all(tasks).await.into_iter().flatten().collect();
-                Ok(failed)
+                let failed = cmd::update_profiles(targets).await;
+                Ok(failed
+                    .into_iter()
+                    .map(|(uid, err)| (uid, describe_command_failure(&err)))
+                    .collect::<Vec<_>>())
             },
             move |this, result, cx| {
                 this.updating_all = false;

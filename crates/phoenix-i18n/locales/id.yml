@@ -29,6 +29,18 @@ notifications:
   appQuit:
     title: Akan Keluar
     body: Clash Phoenix akan keluar.
+  profilesUpdated:
+    title: Langganan
+    body: 'Diperbarui: {updated}.'
+    partial: 'Diperbarui: {updated}. Gagal: {failed}.'
+  latencyTested:
+    title: Uji Latensi
+    body: '{reachable} dari {tested} node merespons. Buka menu untuk melihat hasilnya.'
+    failed: Uji tidak dapat dijalankan. Pastikan inti sedang berjalan.
+  networkRules:
+    paused: Proksi dijeda
+    resumed: Proksi dilanjutkan
+    switched: Beralih ke {profile}
 service:
   adminInstallPrompt: Menginstal layanan Clash Phoenix memerlukan hak administrator.
   adminUninstallPrompt: Menghapus instalasi layanan Clash Phoenix memerlukan hak administrator.
@@ -85,3 +97,5 @@ tray:
     systemProxy: Proksi Sistem
     tun: TUN
     profile: Profil
+  updateProfiles: Perbarui Langganan
+  testLatency: Uji Latensi

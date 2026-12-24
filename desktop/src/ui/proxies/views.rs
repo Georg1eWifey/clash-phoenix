@@ -791,14 +791,18 @@ impl ProxiesPage {
                     .flex_shrink_0()
                     .gap(px(6.))
                     .when_some(fixed_name, |this, fixed| {
-                        let tip = tr("proxies.page.labels.delayCheckReset", "Delay check to cancel fixed");
+                        let label = tr("proxies.page.labels.pinnedTo", "Pinned: {{name}}").replace("{{name}}", &fixed);
+                        let tip = tr(
+                            "proxies.page.tooltips.unpin",
+                            "You pinned this group to one node. Click to let it choose by itself again.",
+                        );
                         let unfix_group = group_name_for_unfix.clone();
                         this.child(
                             Button::new("unfix-active-group")
                                 .xsmall()
                                 .warning()
                                 .outline()
-                                .child(label_text(format!("Fixed: {fixed}")))
+                                .child(div().max_w(px(180.)).truncate().child(label_text(label)))
                                 .tooltip(tip)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.switch_node(unfix_group.clone(), fixed.clone(), true, cx);
@@ -875,7 +879,7 @@ impl ProxiesPage {
                                         },
                                     ))
                                 };
-                                btn.tooltip(tr("proxies.page.tooltips.delayCheck", "Delay check"))
+                                btn.tooltip(self.check_tooltip(&group_name))
                             })
                             .child({
                                 let g = group_name.clone();
@@ -1117,7 +1121,7 @@ impl ProxiesPage {
                     .child(motion::wash(theme.primary.opacity(0.12), 7.).enabled(!selected))
             })
             .child(main_area)
-            .map(|card| Self::render_node_card_status(card, list, member, name, selected, cx))
+            .map(|card| self.render_node_card_status(card, list, member, name, selected, cx))
     }
 
     /// The clickable part of a card, holding the name and, in detail view, the node's tags.
@@ -1144,9 +1148,9 @@ impl ProxiesPage {
             })
             .text_color(if selected { theme.primary } else { theme.foreground });
         let chain_icon = || Icon::new(IconName::Network).xsmall().text_color(theme.primary);
-        let fixed_tag = |text: &'static str| {
+        let fixed_tag = || {
             micro_tag(
-                text,
+                tr("proxies.page.labels.pinned", "Pinned"),
                 theme.warning,
                 theme.warning.opacity(0.12),
                 theme.warning.opacity(0.35),
@@ -1161,7 +1165,7 @@ impl ProxiesPage {
                     Some(now) => format!("{name} - {now}").into(),
                     None => name,
                 })))
-                .when(fixed, |this| this.child(fixed_tag("Fixed")))
+                .when(fixed, |this| this.child(fixed_tag()))
                 .when(list.show_detail, |this| {
                     this.child(Self::render_member_tags(member, cx))
                 });
@@ -1176,7 +1180,7 @@ impl ProxiesPage {
                     .gap(px(4.))
                     .when(chain_node, |this| this.child(chain_icon()))
                     .child(label.flex_1().child(label_text(name)))
-                    .when(fixed, |this| this.child(fixed_tag("Pin")))
+                    .when(fixed, |this| this.child(fixed_tag()))
             } else {
                 label.w_full().child(label_text(name))
             })
@@ -1236,6 +1240,7 @@ impl ProxiesPage {
 
     /// Adds the delay at the end of a card, or the selection mark for members without one.
     fn render_node_card_status(
+        &self,
         card: Stateful<Div>,
         list: &NodeList<'_>,
         member: Member<'_>,
@@ -1252,10 +1257,14 @@ impl ProxiesPage {
                 div().flex_shrink_0().w(px(8.))
             });
         }
+        let card = card.children(self.render_speed(member, list.columns, cx));
         let timeout_ms = list.delays.timeout_ms;
         let delay = list.delays.of(member);
         let (text, color, pill_bg) = match delay {
-            DelayValue::Testing => return card.child(spinner(12., theme.foreground).ml(px(6.)).mr(px(14.))),
+            DelayValue::Testing => {
+                let running = self.render_running_check(&list.group_name, member.index, &name, cx);
+                return card.child(running.mr(px(8.)));
+            }
             DelayValue::Untested => (
                 tr("shared.actions.check", "Check"),
                 theme.muted_foreground,
@@ -1295,6 +1304,52 @@ impl ProxiesPage {
                 }))
                 .child(text),
         )
+    }
+
+    /// A node that only waits for its turn in a check of the whole group can be clicked to go first.
+    pub(super) fn render_running_check(
+        &self,
+        group_name: &SharedString,
+        index: usize,
+        name: &SharedString,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let theme = cx.theme();
+        let alone = self.is_checked_alone(group_name, name);
+        let waits = !alone && self.active_batches.contains_key(group_name.as_ref());
+        let color = if alone { theme.primary } else { theme.muted_foreground };
+        let (group_name, name) = (group_name.clone(), name.clone());
+        div()
+            .id("delay")
+            .flex_shrink_0()
+            .px(px(7.))
+            .py(px(5.))
+            .rounded(px(5.))
+            .child(spinner(12., color))
+            .when(waits, |this| {
+                this.cursor_pointer()
+                    .hover(|style| style.bg(theme.primary.opacity(0.16)))
+                    .tooltip(|window, cx| {
+                        let tip = tr("proxies.page.tooltips.checkNow", "Check this node now");
+                        Tooltip::new(tip).build(window, cx)
+                    })
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.check_member_delay(&group_name, index, &name, cx);
+                    }))
+            })
+    }
+
+    pub(super) fn check_tooltip(&self, group_name: &str) -> String {
+        if self.checks_only_shown(group_name) {
+            tr(
+                "proxies.page.tooltips.delayCheckShown",
+                "Delay check (only the nodes shown)",
+            )
+        } else {
+            tr("proxies.page.tooltips.delayCheck", "Delay check")
+        }
     }
 
     fn render_empty_members(&self, cx: &Context<Self>) -> Div {

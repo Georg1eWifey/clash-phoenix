@@ -25,8 +25,9 @@
     },
     "labels": {
       "proxyCount": "节点数量",
-      "delayCheckReset": "进行延迟测试，以取消固定",
-      "nodeCount": "{{count}} 个节点"
+      "nodeCount": "{{count}} 个节点",
+      "pinned": "已固定",
+      "pinnedTo": "已固定：{{name}}"
     },
     "tooltips": {
       "locate": "当前节点",
@@ -37,7 +38,12 @@
       "delayCheckUrl": "延迟测试链接",
       "showBasic": "隐藏节点细节",
       "showDetail": "展示节点细节",
-      "filter": "过滤节点"
+      "filter": "过滤节点",
+      "unpin": "你已将该组固定到一个节点，点击后恢复自动选择。",
+      "checkNow": "立即测试此节点",
+      "delayCheckShown": "延迟测试（仅显示的节点）",
+      "speedTest": "测试下载速度",
+      "stopSpeedTest": "停止测速"
     },
     "placeholders": {
       "delayCheckUrl": "延迟测试链接"

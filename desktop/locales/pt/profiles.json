@@ -58,7 +58,9 @@
       "notices": {
         "forceRefreshCompleted": "Atualização forçada concluída",
         "discardedKeys": "As extensões gravaram {{keys}}, que são gerenciados pelas Configurações, então esses valores foram descartados",
-        "emergencyRefreshFailed": "Falha na atualização de emergência: {{message}}"
+        "emergencyRefreshFailed": "Falha na atualização de emergência: {{message}}",
+        "savedWhileOff": "Salvo. Terá efeito quando você ativar.",
+        "retiredKeys": "{{keys}} nas suas extensões não faz mais nada. Use Editar regras, Editar proxies ou Editar grupos de proxy no perfil."
       },
       "tooltips": {
         "forceRefreshStaleData": "Os dados do perfil estão indisponíveis; clique para forçar a atualização"
@@ -96,7 +98,8 @@
     "more": {
       "global": {
         "merge": "Extensão global",
-        "script": "Script de extensão global"
+        "script": "Script de extensão global",
+        "off": "Desativado"
       },
       "chips": {
         "merge": "Mesclar",
@@ -227,7 +230,8 @@
       },
       "errors": {
         "savedNotApplied": "Salvo, mas ainda não aplicado: {{message}}"
-      }
+      },
+      "changedElsewhere": "Isto foi alterado em outro lugar depois que você abriu. Reabra o editor para continuar a partir da nova versão."
     },
     "confirmDelete": {
       "title": "Confirmar exclusão",

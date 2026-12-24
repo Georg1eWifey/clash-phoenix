@@ -9,8 +9,6 @@ use phoenix_subscription::parse_subscription_url;
 use crate::cmd::CommandFailure;
 use crate::ui::kit::tr;
 
-pub(super) const PROFILE_UPDATE_WORKER_LIMIT: usize = 8;
-
 pub(super) fn invalid_links() -> String {
     tr(
         "profiles.modals.nodes.invalid",

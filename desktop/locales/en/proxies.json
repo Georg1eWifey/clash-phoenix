@@ -25,8 +25,9 @@
     },
     "labels": {
       "proxyCount": "Proxy Count",
-      "delayCheckReset": "Delay check to cancel fixed",
-      "nodeCount": "{{count}} nodes"
+      "nodeCount": "{{count}} nodes",
+      "pinned": "Pinned",
+      "pinnedTo": "Pinned: {{name}}"
     },
     "tooltips": {
       "locate": "locate",
@@ -37,7 +38,12 @@
       "delayCheckUrl": "Delay check URL",
       "showBasic": "Proxy basic",
       "showDetail": "Proxy detail",
-      "filter": "Filter"
+      "filter": "Filter",
+      "unpin": "You pinned this group to one node. Click to let it choose by itself again.",
+      "checkNow": "Check this node now",
+      "delayCheckShown": "Delay check (only the nodes shown)",
+      "speedTest": "Test download speed",
+      "stopSpeedTest": "Stop the speed test"
     },
     "placeholders": {
       "delayCheckUrl": "Delay check URL"

@@ -58,7 +58,9 @@
       "notices": {
         "forceRefreshCompleted": "数据已强制刷新",
         "discardedKeys": "扩展配置或脚本写入了由应用设置接管的字段 {{keys}}，这些值已被丢弃",
-        "emergencyRefreshFailed": "紧急刷新失败: {{message}}"
+        "emergencyRefreshFailed": "紧急刷新失败: {{message}}",
+        "savedWhileOff": "已保存，开启后生效。",
+        "retiredKeys": "扩展配置中的 {{keys}} 已不再生效，请改用订阅上的「编辑规则」「编辑节点」或「编辑代理组」。"
       },
       "tooltips": {
         "forceRefreshStaleData": "订阅数据异常，点击强制刷新"
@@ -96,7 +98,8 @@
     "more": {
       "global": {
         "merge": "全局扩展覆写配置",
-        "script": "全局扩展脚本"
+        "script": "全局扩展脚本",
+        "off": "已关闭"
       },
       "chips": {
         "merge": "Merge",
@@ -227,7 +230,8 @@
       },
       "errors": {
         "savedNotApplied": "已保存，但尚未生效：{{message}}"
-      }
+      },
+      "changedElsewhere": "打开后此内容已在别处更改，请重新打开编辑器，从新版本继续。"
     },
     "confirmDelete": {
       "title": "确认删除",

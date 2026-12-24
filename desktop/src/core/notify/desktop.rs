@@ -5,6 +5,12 @@ use crate::utils::window_manager::WindowState;
 use phoenix_i18n;
 
 pub enum NotificationEvent<'a> {
+    NetworkPaused(&'a str),
+    NetworkResumed(&'a str),
+    NetworkProfile {
+        network: &'a str,
+        profile: &'a str,
+    },
     DashboardToggled,
     ClashModeChanged {
         mode: &'a str,
@@ -17,6 +23,15 @@ pub enum NotificationEvent<'a> {
     TunModeToggled(bool),
     LightweightModeEntered,
     ProfilesReactivated,
+    ProfilesUpdated {
+        updated: usize,
+        failed: usize,
+    },
+    LatencyTested {
+        reachable: usize,
+        tested: usize,
+    },
+    LatencyTestFailed,
     AppQuit,
 }
 
@@ -36,6 +51,27 @@ fn notify(tag: &'static str, title: Cow<'_, str>, body: Cow<'_, str>) {
 
 pub async fn notify_event<'a>(event: NotificationEvent<'a>) {
     match event {
+        NotificationEvent::NetworkPaused(network) => {
+            notify(
+                "network-pause",
+                network.into(),
+                phoenix_i18n::t!("notifications.networkRules.paused"),
+            );
+        }
+        NotificationEvent::NetworkResumed(network) => {
+            notify(
+                "network-resume",
+                network.into(),
+                phoenix_i18n::t!("notifications.networkRules.resumed"),
+            );
+        }
+        NotificationEvent::NetworkProfile { network, profile } => {
+            notify(
+                "network-profile",
+                network.into(),
+                phoenix_i18n::t!("notifications.networkRules.switched", profile = profile),
+            );
+        }
         NotificationEvent::DashboardToggled => {
             let title = phoenix_i18n::t!("notifications.dashboardToggled.title");
             let body = phoenix_i18n::t!("notifications.dashboardToggled.body");
@@ -91,6 +127,30 @@ pub async fn notify_event<'a>(event: NotificationEvent<'a>) {
             let title = phoenix_i18n::t!("notifications.profilesReactivated.title");
             let body = phoenix_i18n::t!("notifications.profilesReactivated.body");
             notify("profiles", title, body);
+        }
+        NotificationEvent::ProfilesUpdated { updated, failed } => {
+            let title = phoenix_i18n::t!("notifications.profilesUpdated.title");
+            let key = if failed == 0 {
+                "notifications.profilesUpdated.body"
+            } else {
+                "notifications.profilesUpdated.partial"
+            };
+            let body = phoenix_i18n::t!(key)
+                .replace("{updated}", &updated.to_string())
+                .replace("{failed}", &failed.to_string());
+            notify("profiles", title, body.into());
+        }
+        NotificationEvent::LatencyTested { reachable, tested } => {
+            let title = phoenix_i18n::t!("notifications.latencyTested.title");
+            let body = phoenix_i18n::t!("notifications.latencyTested.body")
+                .replace("{reachable}", &reachable.to_string())
+                .replace("{tested}", &tested.to_string());
+            notify("latency", title, body.into());
+        }
+        NotificationEvent::LatencyTestFailed => {
+            let title = phoenix_i18n::t!("notifications.latencyTested.title");
+            let body = phoenix_i18n::t!("notifications.latencyTested.failed");
+            notify("latency", title, body);
         }
         NotificationEvent::AppQuit => {
             let title = phoenix_i18n::t!("notifications.appQuit.title");

@@ -351,7 +351,7 @@ async fn fetch_proxies_with_timeout() -> Result<Proxies> {
     let interval = Duration::from_millis(500);
     let attempts =
         NonZeroUsize::MIN.saturating_add((MIHOMO_OPERATION_TIMEOUT.as_millis() / interval.as_millis()) as usize + 1);
-    tokio::time::timeout(
+    let mut proxies = tokio::time::timeout(
         MIHOMO_OPERATION_TIMEOUT,
         retry(RetryPolicy::fixed(attempts, interval), |_| async {
             handle::Handle::mihomo().get_proxies().await.map_err(|error| {
@@ -361,8 +361,9 @@ async fn fetch_proxies_with_timeout() -> Result<Proxies> {
         }),
     )
     .await
-    .context("timed out while waiting for mihomo proxies")?
-    .map_err(Into::into)
+    .context("timed out while waiting for mihomo proxies")??;
+    crate::feat::speed_test::hide_groups(&mut proxies);
+    Ok(proxies)
 }
 
 async fn select_node_with_timeout(group_name: &str, node: &str) -> Result<()> {

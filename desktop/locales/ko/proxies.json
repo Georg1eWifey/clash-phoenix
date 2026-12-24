@@ -25,8 +25,9 @@
     },
     "labels": {
       "proxyCount": "프록시 개수",
-      "delayCheckReset": "고정 취소를 위한 지연 확인",
-      "nodeCount": "노드 {{count}}개"
+      "nodeCount": "노드 {{count}}개",
+      "pinned": "고정됨",
+      "pinnedTo": "고정: {{name}}"
     },
     "tooltips": {
       "locate": "위치 찾기",
@@ -37,7 +38,12 @@
       "delayCheckUrl": "지연 확인 URL",
       "showBasic": "프록시 기본",
       "showDetail": "프록시 상세",
-      "filter": "필터"
+      "filter": "필터",
+      "unpin": "이 그룹을 한 노드에 고정했습니다. 클릭하면 다시 자동으로 선택합니다.",
+      "checkNow": "이 노드를 지금 확인",
+      "delayCheckShown": "지연 확인 (표시된 노드만)",
+      "speedTest": "다운로드 속도 테스트",
+      "stopSpeedTest": "속도 테스트 중지"
     },
     "placeholders": {
       "delayCheckUrl": "지연 확인 URL"

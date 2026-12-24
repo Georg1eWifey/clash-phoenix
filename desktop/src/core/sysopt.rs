@@ -400,7 +400,7 @@ impl Sysopt {
             sys.host = proxy_host.into();
             sys.port = port;
             sys.bypass = bypass.into();
-            auto.url = server::pac_url(pac_port);
+            auto.url = server::versioned_pac_url(pac_port, &verge, port);
 
             // `enable_system_proxy` is the master switch.
             // When disabled, force clear both global proxy and PAC at OS level.

@@ -29,6 +29,18 @@ notifications:
   appQuit:
     title: Çıkış Yapılmak Üzere
     body: Clash Phoenix kapanmak üzere.
+  profilesUpdated:
+    title: Abonelikler
+    body: 'Güncellenen: {updated}.'
+    partial: 'Güncellenen: {updated}. Başarısız: {failed}.'
+  latencyTested:
+    title: Gecikme Testi
+    body: '{tested} düğümden {reachable} tanesi yanıt verdi. Sonuçlar için menüyü açın.'
+    failed: Test çalıştırılamadı. Çekirdeğin çalıştığını denetleyin.
+  networkRules:
+    paused: Vekil duraklatıldı
+    resumed: Vekil sürdürüldü
+    switched: '{profile} profiline geçildi'
 service:
   adminInstallPrompt: Clash Phoenix hizmetini kurmak için yönetici ayrıcalıkları gerekir.
   adminUninstallPrompt: Clash Phoenix hizmetini kaldırmak için yönetici ayrıcalıkları gerekir.
@@ -85,3 +97,5 @@ tray:
     systemProxy: Sistem Vekili
     tun: TUN
     profile: Profil
+  updateProfiles: Abonelikleri Güncelle
+  testLatency: Gecikmeyi Test Et

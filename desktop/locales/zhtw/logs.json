@@ -4,6 +4,11 @@
   },
   "actions": {
     "showDescending": "按時間倒序",
-    "showAscending": "按時間正序"
+    "showAscending": "按時間正序",
+    "copyShown": "複製所有顯示的日誌",
+    "save": "將顯示的日誌儲存為檔案"
+  },
+  "feedback": {
+    "saved": "日誌已儲存"
   }
 }

@@ -5,14 +5,14 @@ use gpui::{
     MouseButton, ParentElement as _, ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _, div,
     prelude::FluentBuilder as _, px, uniform_list,
 };
-use gpui_component::{ActiveTheme as _, tooltip::Tooltip};
+use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, input::Input, tooltip::Tooltip};
 use serde_yaml_ng::Value;
 
 use super::super::{
     cards::DragPreview,
     dialogs::{compact_icon_button, focus_ring},
 };
-use super::{ActiveView, ProfilesPage, SequenceEditorState, SequenceKind, item_key};
+use super::{ActiveView, ProfilesPage, RuleEdit, SequenceEditorState, SequenceKind, item_key};
 use crate::ui::kit::{self, tr};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -54,7 +54,14 @@ impl SequenceEditorState {
             (Section::Append, &self.append),
         ] {
             for (index, item) in items.iter().enumerate() {
-                if all || self.filter.matches(&item_key(self.target.kind, item)) {
+                if all
+                    || self.filter.matches(&item_key(self.target.kind, item))
+                    || (self.target.kind == SequenceKind::Rules
+                        && item
+                            .as_str()
+                            .and_then(|rule| self.metadata.notes.get(rule.trim()))
+                            .is_some_and(|note| self.filter.matches(note)))
+                {
                     visible.push(Row { section, index });
                 }
             }
@@ -215,6 +222,32 @@ pub(super) fn render_sequence_list_panel(seq: &SequenceEditorState, cx: &Context
                         .child(count_text),
                 ),
         )
+        .when_some(seq.note_rule.as_ref(), |panel, rule| {
+            panel.child(
+                kit::column()
+                    .gap_1()
+                    .child(kit::muted(rule.clone(), cx).truncate())
+                    .child(
+                        kit::row()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(Input::new(&seq.note_input).small().disabled(seq.saving)),
+                            )
+                            .child(
+                                kit::button("finish-note", tr("shared.actions.close", "Close")).on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        if let ActiveView::SequenceEditor(seq) = &mut this.active_view {
+                                            seq.note_rule = None;
+                                            cx.notify();
+                                        }
+                                    },
+                                )),
+                            ),
+                    ),
+            )
+        })
         .child(if shown == 0 {
             div()
                 .flex_1()
@@ -251,6 +284,10 @@ fn render_row(seq: &SequenceEditorState, row: Row, item: &Value, focused: bool, 
     let key = item_key(seq.target.kind, item);
     let added = row.section != Section::Original;
     let deleted = !added && seq.delete_set.contains(&key);
+    let disabled = seq.target.kind == SequenceKind::Rules && seq.disabled_set.contains(key.trim());
+    let note = (seq.target.kind == SequenceKind::Rules)
+        .then(|| seq.metadata.notes.get(key.trim()))
+        .flatten();
     let (title, kind, policy) = if seq.target.kind == SequenceKind::Rules {
         let rule = key.strip_suffix(",no-resolve").unwrap_or(&key);
         let (kind, rest) = rule.split_once(',').unwrap_or((rule, ""));
@@ -292,8 +329,14 @@ fn render_row(seq: &SequenceEditorState, row: Row, item: &Value, focused: bool, 
     let id = format!("seq-{}-{}", row.section as usize, row.index);
     let hue = theme.primary;
     let title = title.to_owned();
+    let height = if seq.target.kind == SequenceKind::Rules && !seq.metadata.notes.is_empty() {
+        68.
+    } else {
+        56.
+    };
     let mut label = kit::column()
         .id(SharedString::from(format!("{id}-label")))
+        .overflow_hidden()
         .gap(px(3.))
         .flex_1()
         .min_w_0()
@@ -302,7 +345,7 @@ fn render_row(seq: &SequenceEditorState, row: Row, item: &Value, focused: bool, 
                 .text_size(px(13.5))
                 .font_weight(FontWeight::SEMIBOLD)
                 .line_height(px(20.))
-                .text_color(if deleted {
+                .text_color(if deleted || disabled {
                     theme.muted_foreground
                 } else {
                     theme.foreground
@@ -353,12 +396,23 @@ fn render_row(seq: &SequenceEditorState, row: Row, item: &Value, focused: bool, 
                     )
                 }),
         )
+        .when_some(note, |content, note| {
+            content.child(
+                div()
+                    .text_size(px(11.5))
+                    .line_height(px(16.))
+                    .text_color(theme.muted_foreground)
+                    .truncate()
+                    .child(note.clone()),
+            )
+        })
         .tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx));
 
     if added {
+        let drag_key = key.clone();
         label = label
             .cursor(CursorStyle::OpenHand)
-            .on_drag(row, move |_, _, _, cx| cx.new(|_| DragPreview(key.clone())));
+            .on_drag(row, move |_, _, _, cx| cx.new(|_| DragPreview(drag_key.clone())));
     }
 
     let icon_color = theme.muted_foreground;
@@ -366,12 +420,48 @@ fn render_row(seq: &SequenceEditorState, row: Row, item: &Value, focused: bool, 
         .id(SharedString::from(id.clone()))
         .gap(px(4.))
         .px(px(12.))
-        .h(px(56.))
+        .h(px(height))
         .rounded(px(8.))
         .border_1()
         .border_color(if focused { theme.ring } else { border_color })
         .bg(surface_bg)
-        .child(label);
+        .child(label.when(disabled, |d| d.opacity(0.55)));
+
+    if seq.target.kind == SequenceKind::Rules {
+        let note_rule = key.clone();
+        card = card
+            .child(
+                compact_icon_button(
+                    SharedString::from(format!("{id}-note")),
+                    "EditRounded",
+                    tr("rules.page.note", "Rule note"),
+                    if note.is_some() { theme.primary } else { icon_color },
+                )
+                .disabled(seq.saving)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if let ActiveView::SequenceEditor(seq) = &mut this.active_view {
+                        let initial = seq.metadata.notes.get(note_rule.trim()).cloned().unwrap_or_default();
+                        seq.note_rule = Some(note_rule.clone());
+                        seq.note_input
+                            .update(cx, |state, cx| state.set_value(initial, window, cx));
+                        cx.focus_view(&seq.note_input, window);
+                        cx.notify();
+                    }
+                })),
+            )
+            .child(crate::ui::rules::rule_switch(
+                SharedString::from(format!("{id}-enabled")),
+                !disabled,
+                !seq.saving && !deleted,
+                cx,
+                cx.listener(move |this, enabled: &bool, _, cx| {
+                    if let ActiveView::SequenceEditor(seq) = &mut this.active_view {
+                        seq.edit_rule(&key, RuleEdit::Enabled(*enabled));
+                        cx.notify();
+                    }
+                }),
+            ));
+    }
 
     if added {
         card = card
@@ -416,7 +506,7 @@ fn render_row(seq: &SequenceEditorState, row: Row, item: &Value, focused: bool, 
             theme.danger,
         )
     };
-    div().w_full().h(px(62.)).pb(px(6.)).child(
+    div().w_full().h(px(height + 6.)).pb(px(6.)).child(
         card.child(
             compact_icon_button(SharedString::from(format!("{id}-delete")), icon, hint, del_color)
                 .size(px(30.))

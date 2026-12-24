@@ -12,7 +12,7 @@ use gpui::{
     prelude::FluentBuilder as _, px, uniform_list,
 };
 use gpui_component::{
-    ActiveTheme as _,
+    ActiveTheme as _, Disableable as _,
     button::ButtonVariants as _,
     input::{Editor, EditorState},
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem},
@@ -334,6 +334,8 @@ fn compensated_offset(offset_y: f32, newest: bool, added_visible: usize, evicted
 
 struct LogBuffer {
     entries: VecDeque<Entry>,
+    /// Leading entries from before the stream was last opened, which the next history read covers again.
+    retained: usize,
     entries_bytes: usize,
     pending: VecDeque<Entry>,
     pending_bytes: usize,
@@ -347,6 +349,7 @@ impl LogBuffer {
     const fn new() -> Self {
         Self {
             entries: VecDeque::new(),
+            retained: 0,
             entries_bytes: 0,
             pending: VecDeque::new(),
             pending_bytes: 0,
@@ -393,6 +396,7 @@ impl LogBuffer {
             };
             self.entries_bytes = self.entries_bytes.saturating_sub(evicted.byte_len());
             self.sub_counts(evicted.level);
+            self.retained = self.retained.saturating_sub(1);
             if self.visible.front() == Some(&self.first) {
                 self.visible.pop_front();
                 evicted_visible += 1;
@@ -440,7 +444,25 @@ impl LogBuffer {
 
     /// Merge history lines (ordered newest-first) in front of current entries,
     /// matching overlap by `(level, text)` so clock skew never duplicates lines.
+    /// Retained entries give way to them, except those from before the history begins.
     fn merge_history(&mut self, lines: Vec<Entry>, threshold: LogThreshold, filter: &Filter) -> usize {
+        if lines.is_empty() {
+            return 0;
+        }
+        let retained: Vec<Entry> = self.entries.drain(..self.retained.min(self.entries.len())).collect();
+        self.retained = 0;
+        self.entries_bytes -= retained.iter().map(Entry::byte_len).sum::<usize>();
+        let replaces = !retained.is_empty();
+        let begins = lines
+            .iter()
+            .rev()
+            .map(|line| line.full_time.clone())
+            .find(|time| !time.is_empty());
+        let older = retained.into_iter().rev().filter(|entry| {
+            begins
+                .as_ref()
+                .is_some_and(|begins| !entry.full_time.is_empty() && entry.full_time.as_ref() < begins.as_ref())
+        });
         let max_overlap = lines.len().min(self.entries.len());
         let overlap = (0..=max_overlap)
             .rev()
@@ -453,7 +475,7 @@ impl LogBuffer {
             })
             .unwrap_or_default();
         let mut inserted = 0usize;
-        for mut entry in lines.into_iter().skip(overlap) {
+        for mut entry in lines.into_iter().skip(overlap).chain(older) {
             if self.entries.len() >= MAX_LOGS {
                 break;
             }
@@ -461,13 +483,14 @@ impl LogBuffer {
             if !self.entries.is_empty() && self.entries_bytes.saturating_add(size) > MAX_BUFFER_BYTES {
                 break;
             }
-            entry.id = self.alloc_id();
+            if entry.id == 0 {
+                entry.id = self.alloc_id();
+            }
             self.entries_bytes = self.entries_bytes.saturating_add(size);
-            self.add_counts(entry.level);
             self.entries.push_front(entry);
             inserted += 1;
         }
-        if inserted > 0 {
+        if inserted > 0 || replaces {
             self.refilter(threshold, filter);
         }
         inserted
@@ -512,6 +535,7 @@ impl LogBuffer {
 
     fn clear(&mut self) {
         self.entries.clear();
+        self.retained = 0;
         self.entries_bytes = 0;
         self.pending.clear();
         self.pending_bytes = 0;
@@ -551,6 +575,20 @@ impl LogBuffer {
         }
     }
 
+    /// Every shown line in the order shown.
+    fn visible_text(&self, newest: bool) -> String {
+        let mut text = String::new();
+        for entry in (0..self.visible.len()).filter_map(|index| self.visible_entry(index, newest)) {
+            if entry.full_time.is_empty() {
+                text.push_str(&entry.full_line());
+            } else {
+                text.push_str(&format!("{} [{}] {}", entry.full_time, entry.level.badge(), entry.text));
+            }
+            text.push('\n');
+        }
+        text
+    }
+
     fn find_by_id(&self, id: u64) -> Option<&Entry> {
         self.entries.iter().find(|entry| entry.id == id)
     }
@@ -558,6 +596,7 @@ impl LogBuffer {
 
 pub(super) struct Logs {
     buffer: LogBuffer,
+    saving: bool,
     search: Entity<Search>,
     detail_editor: Entity<EditorState>,
     pending_detail_text: Option<String>,
@@ -571,6 +610,8 @@ pub(super) struct Logs {
     unseen: usize,
     running: bool,
     history_loaded: bool,
+    /// When the log was last cleared. The core still has the lines from before.
+    cleared: Option<String>,
     generation: u64,
     stream: Option<Task<()>>,
     scroll: UniformListScrollHandle,
@@ -596,6 +637,7 @@ impl Logs {
         let threshold = LogThreshold::from_saved(LOG_LEVEL.get(cx).as_deref());
         Self {
             buffer: LogBuffer::new(),
+            saving: false,
             search,
             detail_editor,
             pending_detail_text: None,
@@ -609,6 +651,7 @@ impl Logs {
             unseen: 0,
             running: false,
             history_loaded: false,
+            cleared: None,
             generation: 0,
             stream: None,
             scroll: UniformListScrollHandle::new(),
@@ -624,6 +667,7 @@ impl Logs {
         self.generation = self.generation.wrapping_add(1);
         self.buffer.clear_pending();
         self.buffer.trim_to(INACTIVE_RETAIN_LOGS, self.threshold, &self.filter);
+        self.buffer.retained = self.buffer.entries.len();
         self.history_loaded = false;
         self.unseen = 0;
     }
@@ -680,8 +724,13 @@ impl Logs {
                 if generation != view.generation {
                     return;
                 }
-                if let Ok(lines) = result {
+                if let Ok(mut lines) = result {
                     view.history_loaded = true;
+                    if let Some(cleared) = &view.cleared {
+                        let shown =
+                            |line: &Entry| line.full_time.is_empty() || line.full_time.as_ref() > cleared.as_str();
+                        lines.truncate(lines.iter().take_while(|line| shown(line)).count());
+                    }
                     let inserted = view.buffer.merge_history(lines, view.threshold, &view.filter);
                     if inserted > 0 && view.following {
                         view.follow_tail();
@@ -803,10 +852,45 @@ impl Logs {
         if self.running {
             if widening {
                 self.history_loaded = false;
+                self.buffer.retained = self.buffer.entries.len();
                 self.load_history(cx);
             }
             self.start_stream(cx);
         }
+        cx.notify();
+    }
+
+    fn save_shown(&mut self, cx: &mut Context<Self>) {
+        if self.saving {
+            return;
+        }
+        self.saving = true;
+        let text = self.buffer.visible_text(self.newest);
+        let name = format!(
+            "clash-phoenix-core-{}.log",
+            chrono::Local::now().format("%Y-%m-%d-%H%M%S")
+        );
+        run(
+            cx,
+            async move {
+                let file = rfd::AsyncFileDialog::new()
+                    .set_file_name(name)
+                    .add_filter("Log", &["log", "txt"])
+                    .save_file()
+                    .await;
+                let Some(file) = file else { return Ok(false) };
+                tokio::fs::write(file.path(), text).await?;
+                Ok(true)
+            },
+            |view, result, _| {
+                view.saving = false;
+                match result {
+                    Ok(true) => notice(tr("logs.feedback.saved", "Logs saved")),
+                    Ok(false) => {}
+                    Err(err) => error(err),
+                }
+            },
+        );
         cx.notify();
     }
 
@@ -945,6 +1029,7 @@ impl Logs {
             entry.text.clone().into_any_element()
         };
 
+        let owner = cx.weak_entity();
         Some(
             row()
                 .id(("line", entry_id))
@@ -975,10 +1060,22 @@ impl Logs {
                 }))
                 .context_menu(move |menu, _, _| {
                     let text = copy_line.clone();
+                    let owner = owner.clone();
                     menu.item(PopupMenuItem::new(copy_label.clone()).on_click(move |_, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                         notice(tr("shared.feedback.notifications.copied", "Copied to clipboard"));
                     }))
+                    .item(
+                        PopupMenuItem::new(tr("logs.actions.copyShown", "Copy all shown logs")).on_click(
+                            move |_, _, cx| {
+                                let shown = owner.read_with(cx, |view, _| view.buffer.visible_text(view.newest));
+                                if let Ok(text) = shown {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                                    notice(tr("shared.feedback.notifications.copied", "Copied to clipboard"));
+                                }
+                            },
+                        ),
+                    )
                 })
                 .into_any_element(),
         )
@@ -1205,9 +1302,19 @@ impl Render for Logs {
             )
             .child(
                 icon_button(
+                    "save-logs",
+                    "SaveOutlined",
+                    tr("logs.actions.save", "Save shown logs to a file"),
+                    cx,
+                )
+                .disabled(self.saving || self.buffer.visible.is_empty())
+                .on_click(cx.listener(|view, _, _, cx| view.save_shown(cx))),
+            )
+            .child(
+                icon_button(
                     "open-logs-dir",
                     "OpenInNewRounded",
-                    tr("proxies.openLogs", "Open Logs Folder"),
+                    tr("proxies.page.empty.actions.openLogs", "Open Logs Folder"),
                     cx,
                 )
                 .on_click(cx.listener(|_, _, _, cx| {
@@ -1222,6 +1329,7 @@ impl Render for Logs {
                 icon_button("clear", "DeleteOutlineRounded", tr("shared.actions.clear", "Clear"), cx).on_click(
                     cx.listener(|view, _, _, cx| {
                         view.buffer.clear();
+                        view.cleared = Some(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
                         view.selected_id = None;
                         view.pending_detail_text = Some(String::new());
                         view.unseen = 0;
@@ -1376,6 +1484,19 @@ mod tests {
     }
 
     #[test]
+    fn exported_text_holds_the_shown_lines_in_the_shown_order() {
+        let mut buffer = LogBuffer::new();
+        for (id, level, text) in [(1, "debug", "hidden"), (2, "info", "first"), (3, "error", "second")] {
+            let raw = format!("level={level} msg={text}");
+            buffer.push_entry(Entry::from_snapshot(id, raw), LogThreshold::Info, &Filter::All);
+        }
+        assert_eq!(buffer.visible_text(false), "[INFO] first\n[ERROR] second\n");
+        assert_eq!(buffer.visible_text(true), "[ERROR] second\n[INFO] first\n");
+        buffer.refilter(LogThreshold::Error, &Filter::All);
+        assert_eq!(buffer.visible_text(false), "[ERROR] second\n");
+    }
+
+    #[test]
     fn buffer_enforces_caps_truncates_utf8_and_deduplicates_history() {
         let long_utf8 = "中".repeat(MAX_ENTRY_TEXT_BYTES);
         let truncated = truncate_utf8(&long_utf8, MAX_ENTRY_TEXT_BYTES);
@@ -1431,6 +1552,37 @@ mod tests {
         assert_eq!(dedup.entries.len(), 2);
         assert_eq!(dedup.entries[0].text.as_ref(), "older");
         assert_eq!(dedup.entries[1].text.as_ref(), "dup");
+    }
+
+    #[test]
+    fn retained_lines_are_not_repeated_by_the_history_read_on_return() {
+        let line = |second: u32, text: &str| Entry {
+            id: 0,
+            time: format!("12:00:{second:02}").into(),
+            full_time: format!("2026-12-24 12:00:{second:02}").into(),
+            level: LogLevel::Info,
+            text: text.to_owned().into(),
+        };
+        let mut buffer = LogBuffer::new();
+        for (second, text) in [(1, "before"), (2, "a"), (3, "b")] {
+            buffer.push_entry(line(second, text), LogThreshold::All, &Filter::All);
+        }
+        buffer.retained = buffer.entries.len();
+        // Arrived after the return, while the history was being read.
+        buffer.push_entry(line(5, "live"), LogThreshold::All, &Filter::All);
+
+        let history = [(5, "live"), (4, "missed"), (3, "b"), (2, "a")];
+        let lines = history.map(|(second, text)| line(second, text)).into();
+        buffer.merge_history(lines, LogThreshold::All, &Filter::All);
+
+        let texts: Vec<&str> = buffer.entries.iter().map(|entry| entry.text.as_ref()).collect();
+        assert_eq!(texts, ["before", "a", "b", "missed", "live"]);
+        assert_eq!(buffer.visible.len(), 5);
+        assert_eq!(
+            buffer.entries_bytes,
+            buffer.entries.iter().map(Entry::byte_len).sum::<usize>()
+        );
+        assert_eq!(buffer.counts[LogThreshold::All.index()], 5);
     }
 
     #[test]
