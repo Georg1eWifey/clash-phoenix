@@ -46,6 +46,17 @@ enum ConfigApplication {
 
 pub(crate) struct ConfigUpdateGuard<'a>(&'a CoreManager);
 
+#[derive(Debug)]
+pub(crate) struct ConfigUpdateBusy;
+
+impl std::fmt::Display for ConfigUpdateBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("configuration update is already running")
+    }
+}
+
+impl std::error::Error for ConfigUpdateBusy {}
+
 impl Drop for ConfigUpdateGuard<'_> {
     fn drop(&mut self) {
         self.0.finish_config_update();
@@ -136,7 +147,7 @@ impl CoreManager {
         _config_write: &tokio::sync::MutexGuard<'_, ()>,
     ) -> Result<ConfigUpdateGuard<'_>> {
         if !self.try_start_config_update() {
-            anyhow::bail!("configuration update is already running");
+            anyhow::bail!(ConfigUpdateBusy);
         }
         Ok(ConfigUpdateGuard(self))
     }

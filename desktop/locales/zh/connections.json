@@ -14,7 +14,8 @@
       "source": "源地址",
       "destination": "目标地址",
       "destinationPort": "目标端口",
-      "type": "类型"
+      "type": "类型",
+      "sniffHost": "嗅探主机"
     },
     "order": {
       "default": "默认",
@@ -66,5 +67,27 @@
     "invalidDomain": "请输入当前连接域名或其父域名，父域名至少包含两级。",
     "matchingDomain": "匹配域名",
     "invalidIp": "请输入有效的 IP／前缀长度，IPv4 为 0–32，IPv6 为 0–128。"
+  },
+  "usage": {
+    "title": "用量",
+    "all": "全部",
+    "apps": "应用",
+    "sites": "网站",
+    "clear": "清除记录",
+    "confirm": "删除全部流量记录？",
+    "direct": "仅直连",
+    "proxied": "仅代理",
+    "lookupOff": "配置中已关闭进程查找。",
+    "today": "今天",
+    "week": "7 天",
+    "month": "30 天",
+    "off": "未在记录",
+    "start": "开始记录",
+    "stop": "停止记录",
+    "other": "其他",
+    "total": "合计",
+    "unknownApp": "未知应用",
+    "privacy": "记录包含访问过的网站和应用，仅在本机保留 30 天。",
+    "sampling": "极短的连接可能不会计入。"
   }
 }

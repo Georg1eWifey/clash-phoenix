@@ -134,9 +134,34 @@ pub fn app_latest_log() -> Result<PathBuf> {
     Ok(app_logs_dir()?.join("latest.log"))
 }
 
-pub fn local_backup_dir() -> Result<PathBuf> {
-    let dir = app_home_dir()?.join(BACKUP_DIR);
-    fs::create_dir_all(&dir)?;
+/// The folder local backups are set to live in, whether or not it is there, and whether the
+/// user picked it.
+pub async fn configured_backup_dir() -> Result<(PathBuf, bool)> {
+    let setting = crate::config::Config::verge().await.data_arc().backup_dir.clone();
+    Ok(match setting.filter(|dir| !dir.is_empty()) {
+        Some(dir) => (PathBuf::from(dir.as_str()), true),
+        None => (app_home_dir()?.join(BACKUP_DIR), false),
+    })
+}
+
+/// The folder to read and write local backups in.
+pub async fn local_backup_dir() -> Result<PathBuf> {
+    let (dir, picked) = configured_backup_dir().await?;
+    open_backup_folder(dir, picked)
+}
+
+/// A picked folder is never created or replaced: it may be on a drive that is not plugged in,
+/// and backups must not quietly go somewhere else.
+fn open_backup_folder(dir: PathBuf, picked: bool) -> Result<PathBuf> {
+    if picked {
+        anyhow::ensure!(
+            dir.is_absolute() && dir.is_dir(),
+            "The backup folder is not available: {}",
+            dir.display()
+        );
+    } else {
+        fs::create_dir_all(&dir)?;
+    }
     Ok(dir)
 }
 
@@ -423,5 +448,27 @@ mod windows_pipe_name_tests {
             sidecar_pipe_name(&identity, true),
             format!(r"\\.\pipe\phoenix-mihomo-sidecar-dev-{owner_key}")
         );
+    }
+}
+
+#[cfg(test)]
+mod backup_folder_tests {
+    use super::open_backup_folder;
+
+    #[test]
+    fn only_the_default_backup_folder_is_ever_created() -> anyhow::Result<()> {
+        let root = std::env::temp_dir().join(format!("phoenix-backup-folder-{}", nanoid::nanoid!()));
+        let default = root.join("default");
+        assert_eq!(open_backup_folder(default.clone(), false)?, default);
+        assert!(default.is_dir());
+
+        let missing = root.join("unplugged");
+        assert!(open_backup_folder(missing.clone(), true).is_err());
+        assert!(!missing.exists());
+        assert!(open_backup_folder("relative".into(), true).is_err());
+        assert_eq!(open_backup_folder(default.clone(), true)?, default);
+
+        std::fs::remove_dir_all(&root)?;
+        Ok(())
     }
 }

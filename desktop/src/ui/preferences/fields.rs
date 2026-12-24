@@ -1,6 +1,10 @@
 //! Field descriptors binding snapshot values to Verge patches.
 
-use crate::{config::IVerge, ui::kit};
+use crate::{
+    config::IVerge,
+    feat::{latency, speed_test},
+    ui::kit,
+};
 
 use super::theme::scheme;
 
@@ -42,14 +46,18 @@ macro_rules! toggles {
 toggles! {
     AutoLaunch => enable_auto_launch,
     SilentStart => enable_silent_start,
+    StartWithoutProxy => start_without_system_proxy,
     AutoCheckUpdate => auto_check_update,
     AutoLightweight => enable_auto_light_weight_mode,
+    TrafficHistory => enable_traffic_history,
     AutoCloseConnection => auto_close_connection,
     AutoSwitchSelector => auto_switch_selector_group,
     BuiltinEnhanced => enable_builtin_enhanced,
     HoverJump => enable_hover_jump_navigator,
     AutoDelay => enable_auto_delay_detection,
     GlobalHotkey => enable_global_hotkey,
+    HotkeyNotification => enable_hotkey_notification,
+    SpeedTest => enable_speed_test,
     TrafficGraph => traffic_graph,
     MemoryUsage => enable_memory_usage,
     GroupIcon => enable_group_icon,
@@ -259,6 +267,8 @@ pub(super) enum InputKey {
     DelayInterval,
     LatencyUrl,
     LatencyTimeout,
+    LatencyConcurrency,
+    SpeedTestUrl,
     LogMaxSize,
     LogMaxCount,
     ThemeColor(u8),
@@ -280,6 +290,8 @@ impl InputKey {
             Self::DelayInterval,
             Self::LatencyUrl,
             Self::LatencyTimeout,
+            Self::LatencyConcurrency,
+            Self::SpeedTestUrl,
             Self::LogMaxSize,
             Self::LogMaxCount,
             Self::FontFamily,
@@ -308,6 +320,8 @@ impl InputKey {
                 | Self::DelayInterval
                 | Self::LatencyUrl
                 | Self::LatencyTimeout
+                | Self::LatencyConcurrency
+                | Self::SpeedTestUrl
                 | Self::LogMaxSize
                 | Self::LogMaxCount
         )
@@ -317,6 +331,7 @@ impl InputKey {
     pub(super) fn placeholder(self, mode: &str, dark: bool) -> String {
         match self {
             Self::LatencyUrl => model::DEFAULT_LATENCY_URL_PLACEHOLDER.to_owned(),
+            Self::SpeedTestUrl => speed_test::DEFAULT_URL.to_owned(),
             Self::ThemeColor(ix) => scheme::override_default(mode, dark, usize::from(ix)),
             Self::SchemeFilter => kit::tr("settings.components.verge.theme.messages.search", "Search themes"),
             Self::FontFamily => crate::ui::style::DEFAULT_FONT.to_owned(),
@@ -336,6 +351,8 @@ impl InputKey {
             Self::DelayInterval => s.auto_delay_detection_interval_minutes.to_string(),
             Self::LatencyUrl => s.default_latency_test.clone(),
             Self::LatencyTimeout => s.default_latency_timeout.to_string(),
+            Self::LatencyConcurrency => s.latency_concurrency.to_string(),
+            Self::SpeedTestUrl => s.speed_test_url.clone(),
             Self::LogMaxSize => s.app_log_max_size.to_string(),
             Self::LogMaxCount => s.app_log_max_count.to_string(),
             Self::ThemeColor(ix) => {
@@ -360,6 +377,8 @@ impl InputKey {
             Self::DelayInterval => "auto_delay_detection_interval_minutes",
             Self::LatencyUrl => "default_latency_test",
             Self::LatencyTimeout => "default_latency_timeout",
+            Self::LatencyConcurrency => "latency_concurrency",
+            Self::SpeedTestUrl => "speed_test_url",
             Self::LogMaxSize => "app_log_max_size",
             Self::LogMaxCount => "app_log_max_count",
             Self::ThemeColor(_) | Self::FontFamily | Self::SchemeFilter | Self::SchemeName | Self::SchemeHex => {
@@ -379,6 +398,8 @@ impl InputKey {
             }
             Self::LatencyUrl => dst.default_latency_test.clone_from(&src.default_latency_test),
             Self::LatencyTimeout => dst.default_latency_timeout = src.default_latency_timeout,
+            Self::LatencyConcurrency => dst.latency_concurrency = src.latency_concurrency,
+            Self::SpeedTestUrl => dst.speed_test_url.clone_from(&src.speed_test_url),
             Self::LogMaxSize => dst.app_log_max_size = src.app_log_max_size,
             Self::LogMaxCount => dst.app_log_max_count = src.app_log_max_count,
             Self::ThemeColor(_) | Self::FontFamily => dst.theme_palette.clone_from(&src.theme_palette),
@@ -456,6 +477,34 @@ impl InputKey {
                 s.default_latency_timeout = value;
                 IVerge {
                     default_latency_timeout: Some(value),
+                    ..IVerge::default()
+                }
+            }
+            Self::LatencyConcurrency => {
+                let (min, max) = (latency::MIN_CONCURRENCY, latency::MAX_CONCURRENCY);
+                let value = model::parse_u64_clamped(raw, min.into(), max.into())
+                    .and_then(|value| u16::try_from(value).ok())
+                    .ok_or_else(|| invalid(&min, &max))?;
+                if value == s.latency_concurrency {
+                    return Ok(None);
+                }
+                s.latency_concurrency = value;
+                IVerge {
+                    latency_concurrency: Some(value),
+                    ..IVerge::default()
+                }
+            }
+            Self::SpeedTestUrl => {
+                let value = raw.trim();
+                if !value.is_empty() && !model::is_valid_http_url(value) {
+                    return Err(kit::tr("shared.validation.invalidUrl", "Enter a valid http(s) URL"));
+                }
+                if value == s.speed_test_url {
+                    return Ok(None);
+                }
+                s.speed_test_url = value.to_owned();
+                IVerge {
+                    speed_test_url: Some(value.into()),
                     ..IVerge::default()
                 }
             }

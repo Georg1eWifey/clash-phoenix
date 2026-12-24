@@ -58,7 +58,9 @@
       "notices": {
         "forceRefreshCompleted": "Force refresh completed",
         "discardedKeys": "Las extensiones escribieron {{keys}}, campos gestionados por los ajustes, por lo que esos valores se descartaron",
-        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}"
+        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}",
+        "savedWhileOff": "Guardado. Se aplicará cuando lo actives.",
+        "retiredKeys": "{{keys}} en tus extensiones ya no hace nada. Usa Editar reglas, Editar nodos o Editar grupos de proxy en el perfil."
       },
       "tooltips": {
         "forceRefreshStaleData": "Los datos de la suscripción no están disponibles; haz clic para forzar una actualización"
@@ -96,7 +98,8 @@
     "more": {
       "global": {
         "merge": "Global Extend Config",
-        "script": "Global Extend Script"
+        "script": "Global Extend Script",
+        "off": "Desactivado"
       },
       "chips": {
         "merge": "Merge",
@@ -227,7 +230,8 @@
       },
       "errors": {
         "savedNotApplied": "Guardado, pero aún no aplicado: {{message}}"
-      }
+      },
+      "changedElsewhere": "Esto se cambió en otro lugar después de abrirlo. Vuelve a abrir el editor para continuar con la nueva versión."
     },
     "confirmDelete": {
       "title": "Confirmar eliminación",

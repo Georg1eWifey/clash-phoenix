@@ -318,7 +318,7 @@ impl ProfilesPage {
     }
 
     pub(super) fn save_code_editor(&mut self, cx: &mut Context<Self>) {
-        let (session_id, uid, content, previous) = match &mut self.active_view {
+        let (session_id, uid, content, previous, off) = match &mut self.active_view {
             ActiveView::CodeEditor(ed)
                 if ed.loaded && !ed.loading && !ed.saving && ed.dirty && !ed.target.is_read_only() =>
             {
@@ -326,11 +326,13 @@ impl ProfilesPage {
                     return;
                 };
                 let content = ed.editor.read(cx).value().to_string();
-                let previous = ed.target.is_global().then(|| ed.saved_text.clone());
+                // A switched-off extension is only saved: there is nothing to apply.
+                let off = !self.verge.applies_extension(&uid);
+                let previous = (ed.target.is_global() && !off).then(|| ed.saved_text.clone());
                 ed.saving = true;
                 ed.error_banner = None;
                 ed.confirm_discard = false;
-                (ed.session_id, uid, content, previous)
+                (ed.session_id, uid, content, previous, off)
             }
             _ => return,
         };
@@ -361,7 +363,14 @@ impl ProfilesPage {
                     this.force_close_editor(cx);
                 }
                 if saved.error.is_none() {
-                    notify_saved(saved.discarded);
+                    if off {
+                        kit::notice(tr(
+                            "profiles.page.feedback.notices.savedWhileOff",
+                            "Saved. It takes effect when you switch it on.",
+                        ));
+                    } else {
+                        notify_saved(saved.discarded);
+                    }
                 }
                 this.refresh(cx);
             },

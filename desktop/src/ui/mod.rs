@@ -476,6 +476,11 @@ impl Workspace {
                     page.update(cx, |page, _| page.stop());
                 }
             }
+            Page::Rules => {
+                if let Some(page) = &self.rules {
+                    page.update(cx, |page, _| page.stop_test());
+                }
+            }
             Page::Logs => {
                 if let Some(page) = &self.logs {
                     page.update(cx, |page, _| page.stop());
@@ -514,7 +519,7 @@ impl Workspace {
             }
             Page::Connections => {
                 if let Some(page) = &self.connections {
-                    page.update(cx, |page, cx| page.start(self.snapshot.running(), cx));
+                    page.update(cx, |page, cx| page.start(&self.snapshot, cx));
                 }
             }
             Page::Rules => {
@@ -642,6 +647,12 @@ impl Workspace {
         self.autoscroll.stop();
         self.toast_timeout = None;
         self.stop_page(cx);
+        if let Some(page) = &self.logs {
+            page.update(cx, |page, _| page.release_memory());
+        }
+        if let Some(page) = &self.settings {
+            page.update(cx, |page, cx| page.suspend(cx));
+        }
         self.update_meter(cx);
     }
 
@@ -1295,6 +1306,16 @@ pub(crate) fn describe_notice(status: NoticeStatus, message: &str) -> Option<(St
                 fill(
                     "profiles.page.feedback.notices.discardedKeys",
                     "Extensions wrote {{keys}}, which Settings manages, so those values were discarded",
+                    &[("keys", &keys)],
+                ),
+                true,
+            )
+        }),
+        S::EnhanceRetiredKeys => cmd::take_retired_keys_notice().map(|keys| {
+            (
+                fill(
+                    "profiles.page.feedback.notices.retiredKeys",
+                    "{{keys}} in your extensions no longer does anything. Use Edit Rules, Edit Proxies or Edit Proxy Groups on the profile instead.",
                     &[("keys", &keys)],
                 ),
                 true,

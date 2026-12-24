@@ -171,6 +171,7 @@ pub(crate) fn prepare_imported_verge(
     next.webdav_url.clone_from(&current.webdav_url);
     next.webdav_username.clone_from(&current.webdav_username);
     next.webdav_password.clone_from(&current.webdav_password);
+    next.backup_dir.clone_from(&current.backup_dir);
 
     let selected_core = imported
         .clash_core
@@ -765,6 +766,7 @@ webdav_username: "not-valid-base64!!!"
 webdav_password: "ZmFrZS1lbmNyeXB0ZWQtYmxvYg=="
 webdav_accept_invalid_certs: true
 unknown_verge_only_flag: true
+backup_dir: /somewhere/else
 "#;
 
         let without_alpha = prepare_imported_verge(verge_yaml, &current, |_| false)?;
@@ -777,6 +779,7 @@ unknown_verge_only_flag: true
         assert_eq!(without_alpha.webdav_username.as_deref(), Some("phoenix-user"));
         assert_eq!(without_alpha.webdav_password.as_deref(), Some("phoenix-pass"));
         assert_eq!(without_alpha.webdav_accept_invalid_certs, None);
+        assert_eq!(without_alpha.backup_dir, None);
         assert_eq!(without_alpha.clash_core.as_deref(), Some(IVerge::BUNDLED_CLASH_CORE));
 
         let with_alpha = prepare_imported_verge(verge_yaml, &current, |core| core == "verge-mihomo-alpha")?;

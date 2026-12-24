@@ -29,6 +29,18 @@ notifications:
   appQuit:
     title: در آستانه خروج
     body: Clash Phoenix در آستانه خروج است.
+  profilesUpdated:
+    title: اشتراک‌ها
+    body: 'به‌روزشده: {updated}.'
+    partial: 'به‌روزشده: {updated}. ناموفق: {failed}.'
+  latencyTested:
+    title: آزمون تأخیر
+    body: '{reachable} از {tested} گره پاسخ دادند. برای دیدن نتایج منو را باز کنید.'
+    failed: آزمون انجام نشد. بررسی کنید که هسته در حال اجرا باشد.
+  networkRules:
+    paused: پراکسی موقتاً متوقف شد
+    resumed: پراکسی از سر گرفته شد
+    switched: به {profile} تغییر کرد
 service:
   adminInstallPrompt: نصب سرویس Clash Phoenix به دسترسی مدیر نیاز دارد.
   adminUninstallPrompt: حذف سرویس Clash Phoenix به دسترسی مدیر نیاز دارد.
@@ -85,3 +97,5 @@ tray:
     systemProxy: پروکسی سیستم
     tun: TUN
     profile: پروفایل
+  updateProfiles: به‌روزرسانی اشتراک‌ها
+  testLatency: آزمون تأخیر

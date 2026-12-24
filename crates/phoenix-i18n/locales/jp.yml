@@ -29,6 +29,18 @@ notifications:
   appQuit:
     title: 終了間近
     body: Clash Phoenix はまもなく終了します。
+  profilesUpdated:
+    title: サブスクリプション
+    body: '更新済み: {updated} 件。'
+    partial: '更新済み: {updated} 件、失敗: {failed} 件。'
+  latencyTested:
+    title: 遅延テスト
+    body: '{tested} 件中 {reachable} 件のノードが応答しました。結果はメニューで確認できます。'
+    failed: テストを実行できませんでした。コアが動作しているか確認してください。
+  networkRules:
+    paused: プロキシを一時停止しました
+    resumed: プロキシを再開しました
+    switched: '{profile} に切り替えました'
 service:
   adminInstallPrompt: Clash Phoenix サービスのインストールには管理者権限が必要です。
   adminUninstallPrompt: Clash Phoenix サービスのアンインストールには管理者権限が必要です。
@@ -85,3 +97,5 @@ tray:
     systemProxy: システムプロキシ
     tun: TUN
     profile: プロファイル
+  updateProfiles: サブスクリプションを更新
+  testLatency: 遅延テスト

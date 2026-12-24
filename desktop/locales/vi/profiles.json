@@ -58,7 +58,9 @@
       "notices": {
         "forceRefreshCompleted": "Đã làm mới cưỡng bức xong",
         "discardedKeys": "Tiện ích mở rộng đã ghi {{keys}} — những mục do phần Cài đặt quản lý — nên các giá trị đó đã bị bỏ qua",
-        "emergencyRefreshFailed": "Làm mới khẩn cấp thất bại: {{message}}"
+        "emergencyRefreshFailed": "Làm mới khẩn cấp thất bại: {{message}}",
+        "savedWhileOff": "Đã lưu. Có hiệu lực khi bạn bật lên.",
+        "retiredKeys": "{{keys}} trong phần mở rộng không còn tác dụng. Hãy dùng Sửa quy tắc, Sửa proxy hoặc Sửa nhóm proxy trên cấu hình."
       },
       "tooltips": {
         "forceRefreshStaleData": "Dữ liệu cấu hình không khả dụng; bấm để làm mới cưỡng bức"
@@ -96,7 +98,8 @@
     "more": {
       "global": {
         "merge": "Cấu hình mở rộng toàn cục",
-        "script": "Script mở rộng toàn cục"
+        "script": "Script mở rộng toàn cục",
+        "off": "Tắt"
       },
       "chips": {
         "merge": "Gộp",
@@ -227,7 +230,8 @@
       },
       "errors": {
         "savedNotApplied": "Đã lưu, nhưng chưa áp dụng: {{message}}"
-      }
+      },
+      "changedElsewhere": "Nội dung này đã được thay đổi ở nơi khác sau khi bạn mở. Hãy mở lại trình chỉnh sửa để tiếp tục từ phiên bản mới."
     },
     "confirmDelete": {
       "title": "Xác nhận xoá",

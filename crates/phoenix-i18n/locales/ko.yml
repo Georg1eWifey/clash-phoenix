@@ -29,6 +29,18 @@ notifications:
   appQuit:
     title: 곧 종료
     body: Clash Phoenix가 곧 종료됩니다.
+  profilesUpdated:
+    title: 구독
+    body: '업데이트됨: {updated}개.'
+    partial: '업데이트됨: {updated}개. 실패: {failed}개.'
+  latencyTested:
+    title: 지연 테스트
+    body: 노드 {tested}개 중 {reachable}개가 응답했습니다. 메뉴를 열어 결과를 확인하세요.
+    failed: 테스트를 실행할 수 없습니다. 코어가 실행 중인지 확인하세요.
+  networkRules:
+    paused: 프록시 일시 중지됨
+    resumed: 프록시 다시 시작됨
+    switched: '{profile}(으)로 전환됨'
 service:
   adminInstallPrompt: Clash Phoenix 서비스 설치에는 관리자 권한이 필요합니다.
   adminUninstallPrompt: Clash Phoenix 서비스 제거에는 관리자 권한이 필요합니다.
@@ -85,3 +97,5 @@ tray:
     systemProxy: 시스템 프록시
     tun: TUN
     profile: 프로필
+  updateProfiles: 구독 업데이트
+  testLatency: 지연 테스트

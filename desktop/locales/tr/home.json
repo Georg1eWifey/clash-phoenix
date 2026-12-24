@@ -22,7 +22,9 @@
         "clashInfo": "Clash Bilgi Kartları",
         "systemInfo": "Sistem Bilgi Kartları"
       },
-      "title": "Ana Sayfa Ayarları"
+      "title": "Ana Sayfa Ayarları",
+      "moveUp": "Yukarı taşı",
+      "moveDown": "Aşağı taşı"
     },
     "title": "Ana Sayfa"
   },

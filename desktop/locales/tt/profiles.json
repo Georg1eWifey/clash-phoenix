@@ -58,7 +58,9 @@
       "notices": {
         "forceRefreshCompleted": "Force refresh completed",
         "discardedKeys": "Киңәйтмәләр Көйләүләр белән идарә ителә торган {{keys}} кырларын язды, шуңа күрә бу кыйммәтләр кире кагылды",
-        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}"
+        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}",
+        "savedWhileOff": "Сакланды. Кабызгач гамәлгә керә.",
+        "retiredKeys": "Киңәйтмәләрегездәге {{keys}} инде эшләми. Аның урынына профильдә кагыйдәләрне, проксины яки прокси төркемнәрен үзгәртүне кулланыгыз."
       },
       "tooltips": {
         "forceRefreshStaleData": "Профиль мәгълүматы юк; көчләп яңарту өчен басыгыз"
@@ -96,7 +98,8 @@
     "more": {
       "global": {
         "merge": "Global Extend Config",
-        "script": "Global Extend Script"
+        "script": "Global Extend Script",
+        "off": "Сүнгән"
       },
       "chips": {
         "merge": "Merge",
@@ -227,7 +230,8 @@
       },
       "errors": {
         "savedNotApplied": "Сакланды, ләкин әле кулланылмаган: {{message}}"
-      }
+      },
+      "changedElsewhere": "Моны сез ачканнан соң башка урында үзгәрткәннәр. Яңа версиядән дәвам итү өчен мөхәррирне кабат ачыгыз."
     },
     "confirmDelete": {
       "title": "Бетерүне раслагыз",

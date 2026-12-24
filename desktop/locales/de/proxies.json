@@ -25,8 +25,9 @@
     },
     "labels": {
       "proxyCount": "Anzahl der Knoten",
-      "delayCheckReset": "Latenztest durchführen, um Fixierung aufzuheben",
-      "nodeCount": "{{count}} Knoten"
+      "nodeCount": "{{count}} Knoten",
+      "pinned": "Fixiert",
+      "pinnedTo": "Fixiert: {{name}}"
     },
     "tooltips": {
       "locate": "Aktueller Knoten",
@@ -37,7 +38,12 @@
       "delayCheckUrl": "Latenztest-URL",
       "showBasic": "Knotendetails ausblenden",
       "showDetail": "Knotendetails anzeigen",
-      "filter": "Knoten filtern"
+      "filter": "Knoten filtern",
+      "unpin": "Du hast diese Gruppe auf einen Knoten fixiert. Klicke, damit sie wieder selbst wählt.",
+      "checkNow": "Diesen Knoten jetzt testen",
+      "delayCheckShown": "Latenztest (nur angezeigte Knoten)",
+      "speedTest": "Download-Geschwindigkeit testen",
+      "stopSpeedTest": "Geschwindigkeitstest stoppen"
     },
     "placeholders": {
       "delayCheckUrl": "Latenztest-URL"

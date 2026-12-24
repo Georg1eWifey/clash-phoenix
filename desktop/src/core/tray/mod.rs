@@ -1,8 +1,10 @@
 use crate::config::{IProfilePreview, IProfiles, IVerge};
 use crate::core::lightweight;
+use crate::core::notify::{Refresh, announce};
 use crate::core::tray::menu_def::TrayAction;
 use crate::process::AsyncHandler;
 use crate::singleton;
+use crate::utils::notification::{NotificationEvent, notify_event};
 use crate::utils::window_manager::WindowManager;
 use crate::{
     Type, cmd,
@@ -51,6 +53,13 @@ static TOOLTIP_VERSION: LazyLock<&'static str> = LazyLock::new(|| {
 });
 
 static TRAY_EXISTS: AtomicBool = AtomicBool::new(false);
+
+/// Starts the id of an item that checks the nodes of the group named after it.
+const TEST_GROUP_PREFIX: &str = "latency_";
+
+/// Long work started from the menu. Its items stay disabled until it ends.
+static UPDATING_PROFILES: AtomicBool = AtomicBool::new(false);
+static TESTING_LATENCY: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     static MAIN_TRAY: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
@@ -316,9 +325,13 @@ impl Tray {
 
         // TODO: should update tray menu again when it was timeout error
         let (proxy_nodes_data, runtime_proxy_groups_order) = if fetch_proxy_groups {
-            let proxy_nodes_data = tokio::time::timeout(Duration::from_millis(1000), feat::selectable_proxies())
-                .await
-                .map_or(None, |res| res.ok());
+            let proxy_nodes_data = tokio::time::timeout(Duration::from_millis(1000), async {
+                let mut proxies = feat::selectable_proxies().await?;
+                feat::latency::add_provider_nodes(&mut proxies).await;
+                phoenix_mihomo::Result::Ok(proxies)
+            })
+            .await
+            .map_or(None, |res| res.ok());
 
             let runtime = Config::runtime().await.latest_arc();
             let runtime_proxy_groups_order = runtime.config.as_ref().map(tray_group_order);
@@ -590,6 +603,7 @@ fn create_subcreate_proxy_menu_item(
     proxy_mode: &str,
     proxy_group_order_map: Option<HashMap<String, usize>>,
     proxy_nodes_data: Option<Proxies>,
+    test_text: &str,
 ) -> Vec<Submenu> {
     let mut submenus: Vec<(String, usize, Submenu)> = Vec::new();
 
@@ -642,8 +656,17 @@ fn create_subcreate_proxy_menu_item(
 
             let group_display_name = group_name.to_string();
 
-            let group_items_refs: Vec<&dyn IsMenuItem> =
-                group_items.iter().map(|item| item as &dyn IsMenuItem).collect();
+            let test_item = MenuItem::with_id(
+                format!("{TEST_GROUP_PREFIX}{group_name}"),
+                test_text,
+                !TESTING_LATENCY.load(Ordering::Acquire),
+                None,
+            );
+            let test_separator = PredefinedMenuItem::separator();
+            let group_items_refs: Vec<&dyn IsMenuItem> = [&test_item as &dyn IsMenuItem, &test_separator]
+                .into_iter()
+                .chain(group_items.iter().map(|item| item as &dyn IsMenuItem))
+                .collect();
 
             if let Ok(submenu) = Submenu::with_id_and_items(
                 format!("proxy_group_{}", group_name),
@@ -677,19 +700,28 @@ fn create_proxy_menu_item(
     show_proxy_groups_inline: bool,
     proxy_submenus: Vec<Submenu>,
     proxies_text: &str,
+    test_text: &str,
 ) -> Result<ProxyMenuItem> {
+    let test_all = || {
+        let idle = !TESTING_LATENCY.load(Ordering::Acquire);
+        MenuItem::with_id(MenuIds::TEST_LATENCY, test_text, idle, None)
+    };
     let (proxies_submenu, inline_proxy_items) = if show_proxy_groups_inline {
+        let test_item = (!proxy_submenus.is_empty()).then(|| Box::new(test_all()) as Box<dyn IsMenuItem>);
         (
             None,
             proxy_submenus
                 .into_iter()
                 .map(|submenu| Box::new(submenu) as Box<dyn IsMenuItem>)
+                .chain(test_item)
                 .collect(),
         )
     } else if !proxy_submenus.is_empty() {
-        let proxy_submenu_refs: Vec<&dyn IsMenuItem> = proxy_submenus
-            .iter()
-            .map(|submenu| submenu as &dyn IsMenuItem)
+        let test_item = test_all();
+        let test_separator = PredefinedMenuItem::separator();
+        let proxy_submenu_refs: Vec<&dyn IsMenuItem> = [&test_item as &dyn IsMenuItem, &test_separator]
+            .into_iter()
+            .chain(proxy_submenus.iter().map(|submenu| submenu as &dyn IsMenuItem))
             .collect();
 
         (
@@ -790,13 +822,24 @@ fn build_tray_menu(
 
     let profiles = &Submenu::with_id_and_items(MenuIds::PROFILES, &texts.profiles, true, &profile_menu_items_refs)?;
 
+    let update_profiles = &MenuItem::with_id(
+        MenuIds::UPDATE_PROFILES,
+        &texts.update_profiles,
+        !UPDATING_PROFILES.load(Ordering::Acquire) && !remote_profiles(profiles_config).is_empty(),
+        None,
+    );
+
     let (proxies_menu, inline_proxy_items) = if include_proxy_groups {
-        let proxy_sub_menus =
-            create_subcreate_proxy_menu_item(current_proxy_mode, proxy_group_order_map, proxy_nodes_data);
+        let proxy_sub_menus = create_subcreate_proxy_menu_item(
+            current_proxy_mode,
+            proxy_group_order_map,
+            proxy_nodes_data,
+            &texts.test_latency,
+        );
 
         match tray_proxy_groups_display_mode {
-            "default" => create_proxy_menu_item(false, proxy_sub_menus, &texts.proxies)?,
-            "inline" => create_proxy_menu_item(true, proxy_sub_menus, &texts.proxies)?,
+            "default" => create_proxy_menu_item(false, proxy_sub_menus, &texts.proxies, &texts.test_latency)?,
+            "inline" => create_proxy_menu_item(true, proxy_sub_menus, &texts.proxies, &texts.test_latency)?,
             _ => (None, Vec::new()),
         }
     } else {
@@ -898,7 +941,7 @@ fn build_tray_menu(
         menu_items.push(outbound_modes);
     }
 
-    menu_items.extend_from_slice(&[sep_profiles, profiles]);
+    menu_items.extend_from_slice(&[sep_profiles, profiles, update_profiles]);
 
     match tray_proxy_groups_display_mode {
         "default" => {
@@ -923,6 +966,59 @@ fn build_tray_menu(
     ]);
 
     Ok(Menu::with_items(&menu_items)?)
+}
+
+fn remote_profiles(profiles: &IProfiles) -> Vec<std::string::String> {
+    profiles
+        .items
+        .iter()
+        .flatten()
+        .filter(|item| item.itype.as_deref() == Some("remote"))
+        .filter_map(|item| item.uid.as_ref().map(ToString::to_string))
+        .collect()
+}
+
+/// Runs `work` unless it is already running, and redraws the menu when it starts and ends.
+async fn run_from_menu(busy: &AtomicBool, work: impl Future<Output = NotificationEvent<'static>>) {
+    if busy.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let running = std::mem::DropGuard::new((), |()| busy.store(false, Ordering::Release));
+    logging_error!(Type::Tray, Tray::global().update_menu().await);
+    let event = work.await;
+    drop(running);
+    logging_error!(Type::Tray, Tray::global().update_menu().await);
+    notify_event(event).await;
+}
+
+async fn update_profiles() {
+    run_from_menu(&UPDATING_PROFILES, async {
+        let uids = remote_profiles(&Config::profiles().await.latest_arc());
+        let total = uids.len();
+        let failed = cmd::update_profiles(uids).await.len();
+        announce(Refresh::Profiles);
+        NotificationEvent::ProfilesUpdated {
+            updated: total - failed,
+            failed,
+        }
+    })
+    .await;
+}
+
+async fn test_latency(group: Option<&str>) {
+    run_from_menu(&TESTING_LATENCY, async {
+        match feat::latency::check_groups(group).await {
+            Ok((reachable, tested)) => {
+                announce(Refresh::Proxies);
+                NotificationEvent::LatencyTested { reachable, tested }
+            }
+            Err(error) => {
+                logging!(error, Type::Tray, "Failed to check latency from the tray: {error:#}");
+                NotificationEvent::LatencyTestFailed
+            }
+        }
+    })
+    .await;
 }
 
 fn on_tray_icon_event(tray_event: TrayIconEvent) {
@@ -1052,6 +1148,9 @@ fn on_menu_event(event: MenuEvent) {
             MenuIds::EXIT => {
                 feat::quit().await;
             }
+            MenuIds::UPDATE_PROFILES => update_profiles().await,
+            MenuIds::TEST_LATENCY => test_latency(None).await,
+            id if let Some(group) = id.strip_prefix(TEST_GROUP_PREFIX) => test_latency(Some(group)).await,
             id if id.starts_with("profiles_") => {
                 let profile_index = match id.strip_prefix("profiles_") {
                     Some(index_str) => index_str,

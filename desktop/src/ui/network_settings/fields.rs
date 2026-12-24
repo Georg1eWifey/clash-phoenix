@@ -53,9 +53,19 @@ pub(super) struct Field<S: TextState = InputState> {
 impl<S: TextState> Field<S> {
     fn wrap(input: Entity<S>, queue: &Queue, cx: &mut Context<NetworkSettings>) -> Self {
         cx.subscribe(&input, |view, _, event: &InputEvent, cx| match event {
-            InputEvent::Change => cx.notify(),
             InputEvent::PressEnter { secondary, .. } if S::SINGLE_LINE || *secondary => view.submit(cx),
             _ => {}
+        })
+        .detach();
+        Self::wrap_filter(input, queue, cx)
+    }
+
+    /// For text that is not part of what the section submits.
+    fn wrap_filter(input: Entity<S>, queue: &Queue, cx: &mut Context<NetworkSettings>) -> Self {
+        cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
         })
         .detach();
         Self {
@@ -123,6 +133,18 @@ pub(super) fn input(queue: &Queue, placeholder: &str, window: &mut Window, cx: &
     Field::wrap(input, queue, cx)
 }
 
+/// An input that only narrows a list.
+pub(super) fn filter(
+    queue: &Queue,
+    placeholder: &str,
+    window: &mut Window,
+    cx: &mut Context<NetworkSettings>,
+) -> Field {
+    let placeholder = placeholder.to_owned();
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+    Field::wrap_filter(input, queue, cx)
+}
+
 pub(super) fn secret(queue: &Queue, window: &mut Window, cx: &mut Context<NetworkSettings>) -> Field {
     let input = cx.new(|cx| InputState::new(window, cx).masked(true));
     Field::wrap(input, queue, cx)
@@ -181,5 +203,10 @@ impl<T: Clone + PartialEq> Draft<T> {
 
     pub(super) fn reset(&mut self) {
         self.value = self.base.clone();
+    }
+
+    /// The value was saved, so a later edit back to the old one is a change again.
+    pub(super) fn commit(&mut self) {
+        self.base = self.value.clone();
     }
 }

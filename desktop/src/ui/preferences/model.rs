@@ -8,7 +8,7 @@ use tristr::alias::String as TriString;
 
 use crate::{
     config::{ClashInfo, ColorScheme, IVerge, IVergeTestItem, IVergeTheme},
-    feat,
+    feat::{self, latency},
     ui::kit,
 };
 
@@ -552,6 +552,7 @@ pub(super) struct PreferencesSnapshot {
     // Startup & Application
     pub(super) enable_auto_launch: bool,
     pub(super) enable_silent_start: bool,
+    pub(super) start_without_system_proxy: bool,
     pub(super) startup_script: String,
     pub(super) language: String,
     pub(super) env_type: String,
@@ -564,6 +565,7 @@ pub(super) struct PreferencesSnapshot {
     pub(super) auto_light_weight_minutes: u64,
 
     // Behavior & UX
+    pub(super) enable_traffic_history: bool,
     pub(super) auto_close_connection: bool,
     pub(super) auto_switch_selector_group: bool,
     pub(super) enable_builtin_enhanced: bool,
@@ -575,6 +577,9 @@ pub(super) struct PreferencesSnapshot {
     pub(super) auto_delay_detection_interval_minutes: u64,
     pub(super) default_latency_test: String,
     pub(super) default_latency_timeout: i16,
+    pub(super) latency_concurrency: u16,
+    pub(super) enable_speed_test: bool,
+    pub(super) speed_test_url: String,
     pub(super) test_list: Vec<TestItemModel>,
     pub(super) has_custom_test_list: bool,
 
@@ -586,6 +591,7 @@ pub(super) struct PreferencesSnapshot {
 
     // Hotkeys
     pub(super) enable_global_hotkey: bool,
+    pub(super) enable_hotkey_notification: bool,
     pub(super) hotkeys: BTreeMap<&'static str, String>,
     pub(super) extra_hotkeys: Vec<String>,
 
@@ -734,6 +740,7 @@ impl PreferencesSnapshot {
         Self {
             enable_auto_launch: verge.enable_auto_launch.unwrap_or(false),
             enable_silent_start: verge.enable_silent_start.unwrap_or(false),
+            start_without_system_proxy: verge.start_without_system_proxy.unwrap_or(false),
             startup_script: opt_tristr(verge.startup_script.as_ref()),
             language,
             env_type,
@@ -747,6 +754,7 @@ impl PreferencesSnapshot {
                 .unwrap_or(DEFAULT_LIGHTWEIGHT_MINUTES)
                 .clamp(MIN_LIGHTWEIGHT_MINUTES, MAX_LIGHTWEIGHT_MINUTES),
 
+            enable_traffic_history: verge.enable_traffic_history.unwrap_or(false),
             auto_close_connection: verge.auto_close_connection.unwrap_or(true),
             auto_switch_selector_group: verge.auto_switch_selector_group.unwrap_or(true),
             enable_builtin_enhanced: verge.enable_builtin_enhanced.unwrap_or(true),
@@ -766,6 +774,12 @@ impl PreferencesSnapshot {
                 .default_latency_timeout
                 .unwrap_or(DEFAULT_LATENCY_TIMEOUT_MS)
                 .clamp(MIN_LATENCY_TIMEOUT_MS, MAX_LATENCY_TIMEOUT_MS),
+            latency_concurrency: verge
+                .latency_concurrency
+                .unwrap_or(latency::DEFAULT_CONCURRENCY)
+                .clamp(latency::MIN_CONCURRENCY, latency::MAX_CONCURRENCY),
+            enable_speed_test: verge.enable_speed_test.unwrap_or(false),
+            speed_test_url: opt_tristr(verge.speed_test_url.as_ref()),
             test_list,
             has_custom_test_list,
 
@@ -781,6 +795,7 @@ impl PreferencesSnapshot {
             auto_log_clean: verge.auto_log_clean.unwrap_or(0).clamp(0, 4),
 
             enable_global_hotkey: verge.enable_global_hotkey.unwrap_or(true),
+            enable_hotkey_notification: verge.enable_hotkey_notification.unwrap_or(true),
             hotkeys,
             extra_hotkeys,
 

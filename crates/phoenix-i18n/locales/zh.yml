@@ -29,6 +29,18 @@ notifications:
   appQuit:
     title: 即将退出
     body: Clash Phoenix 即将退出。
+  profilesUpdated:
+    title: 订阅
+    body: 已更新 {updated} 个。
+    partial: 已更新 {updated} 个，失败 {failed} 个。
+  latencyTested:
+    title: 延迟测试
+    body: '{tested} 个节点中有 {reachable} 个响应，打开菜单查看结果。'
+    failed: 无法进行测试，请检查内核是否正在运行。
+  networkRules:
+    paused: 代理已暂停
+    resumed: 代理已恢复
+    switched: 已切换到 {profile}
 service:
   adminInstallPrompt: 安装 Clash Phoenix 服务需要管理员权限
   adminUninstallPrompt: 卸载 Clash Phoenix 服务需要管理员权限
@@ -85,3 +97,5 @@ tray:
     systemProxy: 系统代理
     tun: TUN
     profile: 订阅
+  updateProfiles: 更新订阅
+  testLatency: 测试延迟

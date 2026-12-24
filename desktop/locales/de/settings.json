@@ -27,7 +27,9 @@
       },
       "fields": {
         "autoLaunch": "Automatischer Start",
-        "silentStart": "Leiser Start"
+        "silentStart": "Leiser Start",
+        "directApps": "Apps ohne Proxy",
+        "startWithoutProxy": "Mit ausgeschaltetem Systemproxy starten"
       },
       "notifications": {
         "tunMode": {
@@ -471,6 +473,13 @@
         "actions": "Aktionen",
         "noBackups": "Keine Sicherungen vorhanden",
         "rowsPerPage": "Zeilen pro Seite"
+      },
+      "folder": {
+        "title": "Sicherungsordner",
+        "hint": "Vorhandene Sicherungen werden beim Wechsel nicht verschoben.",
+        "change": "Ändern…",
+        "open": "Öffnen",
+        "useDefault": "Standard verwenden"
       }
     },
     "misc": {
@@ -488,14 +497,22 @@
         "autoDelayDetection": "Automatische Latenzprüfung",
         "autoDelayDetectionInterval": "Intervall für automatische Latenzprüfung",
         "defaultLatencyTest": "Standard-Testlink",
-        "defaultLatencyTimeout": "Test-Timeout"
+        "defaultLatencyTimeout": "Test-Timeout",
+        "latencyConcurrency": "Gleichzeitig getestete Knoten",
+        "speedTest": "Knoten-Geschwindigkeitstest",
+        "enableSpeedTest": "Geschwindigkeitstest bei Knoten zeigen",
+        "speedTestUrl": "Datei für Geschwindigkeitstest",
+        "trafficHistory": "Verbrauch aufzeichnen"
       },
       "tooltips": {
         "autoCloseConnections": "Wenn der ausgewählte Knoten in der Proxy-Gruppe oder der Proxy-Modus geändert wird, werden die bestehenden Verbindungen geschlossen.",
         "autoSwitchSelectorGroup": "Wird im Regelmodus ein Knoten in einer Gruppe gewählt, die kein Regelverkehr erreicht, wechselt auch die erste select-Gruppe, die diese Gruppe enthält, auf diese Gruppe.",
         "enableBuiltinEnhanced": "Kompatibilitätsbehandlung der Konfigurationsdatei",
         "autoDelayDetection": "Überprüft regelmäßig im Hintergrund die Latenz des aktuellen Knotens",
-        "defaultLatencyTest": "Dies wird nur für HTTP-Client-Anfragentests verwendet und hat keine Auswirkungen auf die Konfigurationsdatei."
+        "defaultLatencyTest": "Dies wird nur für HTTP-Client-Anfragentests verwendet und hat keine Auswirkungen auf die Konfigurationsdatei.",
+        "latencyConcurrency": "Mehr ist schneller. Verringere den Wert, wenn gute Knoten beim Testen einer ganzen Gruppe ins Timeout laufen.",
+        "enableSpeedTest": "Fügt jedem Knoten auf der Proxy-Seite eine Schaltfläche hinzu. Ein Test lädt bis zu 50 MB über diesen Knoten.",
+        "speedTestUrl": "Adresse einer großen Datei zum Herunterladen. Leer lassen für den Standard."
       },
       "options": {
         "proxyLayoutColumns": {
@@ -704,7 +721,8 @@
     },
     "hotkey": {
       "toggles": {
-        "enableGlobal": "Globale Tastenkombinationen aktivieren"
+        "enableGlobal": "Globale Tastenkombinationen aktivieren",
+        "notification": "Bei Tastenkürzel benachrichtigen"
       },
       "title": "Tastenkombinationseinstellungen",
       "functions": {
@@ -735,6 +753,43 @@
     },
     "sniffer": {
       "title": "Sniffer"
+    },
+    "directApps": {
+      "listTitle": "Immer direkt verbinden",
+      "description": "Bei aktivem TUN läuft der Verkehr dieser Apps weiter durch den virtuellen Adapter, geht aber nie an einen Proxy.",
+      "applying": "Wird angewendet...",
+      "globalMode": "Im Modus Global gelten keine Regeln. Diese Liste wirkt erst, wenn du ihn verlässt.",
+      "empty": "Keine Apps hinzugefügt.",
+      "anyCopy": "Jede Kopie",
+      "thisFile": "Genau diese Datei",
+      "addTitle": "App hinzufügen",
+      "fromRunning": "Aus laufenden Apps wählen",
+      "hideRunning": "Laufende Apps ausblenden",
+      "browse": "Durchsuchen...",
+      "add": "Hinzufügen",
+      "added": "Hinzugefügt",
+      "runningHint": "Apps erscheinen, sobald sie sich bei offener Liste verbinden. Nutze deine kurz und aktualisiere dann.",
+      "search": "Suchen",
+      "messages": {
+        "invalid": "Gib einen Dateinamen oder vollständigen Pfad ohne Kommas ein"
+      }
+    },
+    "networkRules": {
+      "title": "Netzwerkregeln",
+      "name": "Netzwerkname",
+      "other": "Jedes andere Netzwerk",
+      "pause": "Proxy pausieren",
+      "current": "Aktuelles Netzwerk",
+      "unavailable": "Netzwerkerkennung nicht verfügbar",
+      "offline": "Kein Netzwerk verbunden",
+      "addCurrent": "Regel für dieses Netzwerk",
+      "add": "Regel hinzufügen",
+      "paused": "Eine Netzwerkregel hat den Proxy pausiert.",
+      "resume": "Jetzt fortsetzen",
+      "order": "Der erste Treffer gilt. „Jedes andere Netzwerk“ wird zuletzt geprüft.",
+      "deleted": "Profil gelöscht",
+      "up": "Nach oben",
+      "down": "Nach unten"
     }
   },
   "feedback": {

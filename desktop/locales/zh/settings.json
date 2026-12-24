@@ -27,7 +27,9 @@
       },
       "fields": {
         "autoLaunch": "开机自启",
-        "silentStart": "静默启动"
+        "silentStart": "静默启动",
+        "directApps": "不走代理的应用",
+        "startWithoutProxy": "启动时关闭系统代理"
       },
       "notifications": {
         "tunMode": {
@@ -471,6 +473,13 @@
         "actions": "操作",
         "noBackups": "暂无备份",
         "rowsPerPage": "每页行数"
+      },
+      "folder": {
+        "title": "备份文件夹",
+        "hint": "更改文件夹不会移动已有备份。",
+        "change": "更改…",
+        "open": "打开",
+        "useDefault": "使用默认位置"
       }
     },
     "misc": {
@@ -488,14 +497,22 @@
         "autoDelayDetection": "自动延迟检测",
         "autoDelayDetectionInterval": "自动延迟检测间隔",
         "defaultLatencyTest": "默认测试链接",
-        "defaultLatencyTimeout": "测试超时时间"
+        "defaultLatencyTimeout": "测试超时时间",
+        "latencyConcurrency": "同时测试的节点数",
+        "speedTest": "节点测速",
+        "enableSpeedTest": "在节点上显示测速",
+        "speedTestUrl": "测速文件",
+        "trafficHistory": "记录流量历史"
       },
       "tooltips": {
         "autoCloseConnections": "当代理组选中节点或代理模式变动时，关闭已建立的连接",
         "autoSwitchSelectorGroup": "规则模式下，在规则流量未经过的代理组中选择节点时，将首个包含该组的 select 代理组切换到该组",
         "enableBuiltinEnhanced": "配置文件的兼容性处理",
         "autoDelayDetection": "后台定时检测当前节点延迟",
-        "defaultLatencyTest": "仅用于 HTTP 客户端请求测试，不会对配置文件产生影响"
+        "defaultLatencyTest": "仅用于 HTTP 客户端请求测试，不会对配置文件产生影响",
+        "latencyConcurrency": "数值越大越快。若测试整组时正常节点超时，请调低。",
+        "enableSpeedTest": "在代理页的每个节点上添加按钮。每次测速最多通过该节点下载 50 MB。",
+        "speedTestUrl": "用于下载的大文件地址，留空则使用默认地址。"
       },
       "options": {
         "proxyLayoutColumns": {
@@ -704,7 +721,8 @@
     },
     "hotkey": {
       "toggles": {
-        "enableGlobal": "启用全局热键"
+        "enableGlobal": "启用全局热键",
+        "notification": "使用热键时通知"
       },
       "title": "热键设置",
       "functions": {
@@ -735,6 +753,43 @@
     },
     "sniffer": {
       "title": "域名嗅探"
+    },
+    "directApps": {
+      "listTitle": "始终直连",
+      "description": "开启虚拟网卡时，这些应用的流量仍会经过虚拟网卡，但不会发往代理。",
+      "applying": "正在应用...",
+      "globalMode": "全局模式不使用规则，退出全局模式后此列表才会生效。",
+      "empty": "尚未添加应用。",
+      "anyCopy": "任意同名程序",
+      "thisFile": "仅此文件",
+      "addTitle": "添加应用",
+      "fromRunning": "从运行中的应用添加",
+      "hideRunning": "隐藏运行中的应用",
+      "browse": "浏览...",
+      "add": "添加",
+      "added": "已添加",
+      "runningHint": "应用在此列表打开期间联网后才会显示。请先使用一下目标应用，再刷新。",
+      "search": "搜索",
+      "messages": {
+        "invalid": "请输入文件名或完整路径，不能包含逗号"
+      }
+    },
+    "networkRules": {
+      "title": "网络规则",
+      "name": "网络名称",
+      "other": "其他任意网络",
+      "pause": "暂停代理",
+      "current": "当前网络",
+      "unavailable": "无法检测网络",
+      "offline": "未连接网络",
+      "addCurrent": "为此网络添加规则",
+      "add": "添加规则",
+      "paused": "网络规则已暂停代理。",
+      "resume": "立即恢复",
+      "order": "使用第一条匹配的规则，「其他任意网络」最后判断。",
+      "deleted": "订阅已删除",
+      "up": "上移",
+      "down": "下移"
     }
   },
   "feedback": {

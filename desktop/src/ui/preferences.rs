@@ -87,6 +87,7 @@ impl Section {
 pub(super) struct Controls {
     pub auto_launch: gpui::Stateful<gpui::Div>,
     pub silent_start: gpui::Stateful<gpui::Div>,
+    pub start_without_proxy: gpui::Stateful<gpui::Div>,
     pub language: gpui::AnyElement,
     pub start_page: gpui::AnyElement,
     pub logo: gpui::AnyElement,

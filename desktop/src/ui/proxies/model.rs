@@ -1,6 +1,7 @@
 use crate::config::{IProfiles, IVerge};
 use crate::core::manager::RunningMode;
 use crate::enhance::proxy_chain::PREFIX as CHAIN_NODE_PREFIX;
+use crate::feat::latency::{self, Probe};
 use crate::ui::kit::tr;
 use chrono::{DateTime, Local, Utc};
 use phoenix_profile::ProxyChain;
@@ -14,9 +15,6 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::delay::GroupDelays;
 
-pub(in crate::ui) const DEFAULT_LATENCY_URL: &str = "http://cp.cloudflare.com/generate_204";
-pub(in crate::ui) const DEFAULT_LATENCY_TIMEOUT_MS: u32 = 10_000;
-pub(in crate::ui) const IMPLAUSIBLE_DELAY_MS: u32 = 100_000;
 pub(in crate::ui) const AUTO_LAYOUT_COLUMN: u8 = 6;
 
 const PRESET_POLICIES: [&str; 5] = ["DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"];
@@ -102,17 +100,17 @@ pub(in crate::ui) enum DelayValue {
 }
 
 impl DelayValue {
+    pub(in crate::ui) const fn from_probe(probe: Probe) -> Self {
+        match probe {
+            Probe::Delay(ms) => Self::Measured(ms),
+            Probe::Timeout => Self::Timeout,
+            Probe::Failed => Self::Error,
+        }
+    }
+
     pub(in crate::ui) const fn normalize(self, timeout_ms: u32) -> Self {
         match self {
-            Self::Measured(ms) => {
-                if ms > IMPLAUSIBLE_DELAY_MS {
-                    Self::Error
-                } else if ms == 0 || ms >= timeout_ms {
-                    Self::Timeout
-                } else {
-                    Self::Measured(ms)
-                }
-            }
+            Self::Measured(ms) => Self::from_probe(Probe::from_delay(ms, timeout_ms)),
             other => other,
         }
     }
@@ -339,6 +337,7 @@ pub(in crate::ui) struct GroupSummary {
     pub(in crate::ui) fixed: Option<String>,
     pub(in crate::ui) member_count: usize,
     pub(in crate::ui) chain_active_path: Option<String>,
+    pub(in crate::ui) now_provider: Option<tristr::alias::String>,
     pub(in crate::ui) now_history_delay: Option<u16>,
 }
 
@@ -465,9 +464,9 @@ fn summarize_group(
                 .collect::<Vec<_>>()
                 .join(" -> ")
         });
-    let now_history_delay = effective_now
-        .as_deref()
-        .and_then(|now| find_member(view, group, now)?.last_delay());
+    let member = effective_now.as_deref().and_then(|now| find_member(view, group, now));
+    let now_provider = member.and_then(Member::provider).cloned();
+    let now_history_delay = member.and_then(Member::last_delay);
     GroupSummary {
         name: group.name.as_str().to_owned(),
         proxy_type: group.proxy_type.as_str().to_owned(),
@@ -475,6 +474,7 @@ fn summarize_group(
         fixed: group.fixed.as_ref().map(|f| f.as_str().to_owned()),
         member_count: group.members.len(),
         chain_active_path,
+        now_provider,
         now_history_delay,
     }
 }
@@ -794,39 +794,20 @@ pub(in crate::ui) fn filter_and_sort<'a>(
     Some(rows)
 }
 
-pub(in crate::ui) fn is_valid_test_url(raw: &str) -> bool {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
-    url::Url::parse(trimmed).is_ok_and(|parsed| matches!(parsed.scheme(), "http" | "https"))
-}
-
-pub(in crate::ui) fn default_latency_url(verge: Option<&IVerge>) -> String {
-    verge
-        .and_then(|cfg| cfg.default_latency_test.as_deref())
-        .map(str::trim)
-        .filter(|url| is_valid_test_url(url))
-        .unwrap_or(DEFAULT_LATENCY_URL)
-        .to_owned()
-}
-
 pub(in crate::ui) fn effective_latency_timeout(verge: Option<&IVerge>) -> u32 {
-    verge
-        .and_then(|cfg| cfg.default_latency_timeout)
-        .filter(|value| *value > 0)
-        .map_or(DEFAULT_LATENCY_TIMEOUT_MS, |value| value as u32)
+    verge.map_or(latency::DEFAULT_TIMEOUT_MS, latency::timeout_ms)
 }
 
 pub(in crate::ui) fn effective_test_url(custom_url: &str, group_url: Option<&str>, verge: Option<&IVerge>) -> String {
-    let custom = custom_url.trim();
-    if is_valid_test_url(custom) {
-        return custom.to_owned();
-    }
-    if let Some(group_url) = group_url.map(str::trim).filter(|url| is_valid_test_url(url)) {
-        return group_url.to_owned();
-    }
-    default_latency_url(verge)
+    [Some(custom_url), group_url]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|url| latency::is_valid_url(url))
+        .map_or_else(
+            || verge.map_or_else(|| latency::DEFAULT_URL.to_owned(), latency::default_url),
+            str::to_owned,
+        )
 }
 
 pub(in crate::ui) fn calculate_columns(viewport_width_px: f32, config_col: Option<u8>, has_side_pane: bool) -> usize {
@@ -1041,8 +1022,12 @@ mod filter_tests {
         let view = view();
         let group = find_group(&view, "Pick").ok_or_else(|| anyhow::anyhow!("missing group"))?;
         let mut delays = DelayStore::default();
-        delays.set("Pick", "busy", DelayValue::Testing);
-        delays.set("Other", "tokyo", DelayValue::Measured(1));
+        let node = |name: &str| crate::feat::latency::Target {
+            name: name.to_owned(),
+            provider: None,
+        };
+        delays.set("Pick", &node("busy"), DelayValue::Testing);
+        delays.set("Other", &node("tokyo"), DelayValue::Measured(1));
         let rows = |filter_text: &str, sort: SortKind| {
             let head = GroupHeadState {
                 filter_text: filter_text.into(),

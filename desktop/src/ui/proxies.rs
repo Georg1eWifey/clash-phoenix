@@ -3,22 +3,26 @@ mod data;
 pub(super) mod delay;
 pub(super) mod model;
 mod providers_view;
+mod speed;
 mod views;
 
 use self::data::ProxiesSnapshot;
-use self::delay::{ActiveBatch, DelayStore, DelayTarget};
+use self::delay::{ActiveBatch, DelayStore};
 use self::model::{
     AUTO_LAYOUT_COLUMN, ChainOverviewEntry, ClashModeKind, DelayValue, GroupHeadState, GroupSummary, Member,
     ProxyEmptyReason, build_chain_overview, calculate_columns, chain_available_groups, chain_candidates,
     current_profile_chains, current_profile_uid, effective_latency_timeout, effective_test_url, filter_and_sort,
-    find_group, find_member, has_dialer_chain, is_chain_active, is_chain_editable_group_type, is_valid_test_url,
-    member_at, members, resolve_empty_list_reason, resolve_profile_empty_reason, resolve_visible_groups,
-    rows_follow_delays, tr_message, tr_name, tr_name_message,
+    find_group, find_member, has_dialer_chain, is_chain_active, is_chain_editable_group_type, member_at, members,
+    resolve_empty_list_reason, resolve_profile_empty_reason, resolve_visible_groups, rows_follow_delays, tr_message,
+    tr_name, tr_name_message,
 };
 use crate::cmd;
 use crate::config::{IProfiles, IVerge};
 use crate::core::manager::RunningMode;
-use crate::feat::ChainAction;
+use crate::feat::{
+    ChainAction,
+    latency::{self, BatchControl},
+};
 use crate::ui::{
     kit::{self, tr},
     state::Preference,
@@ -35,10 +39,7 @@ use gpui_component::{
 use phoenix_profile::ProxyChain;
 use phoenix_proxy_view::{ProxyGroupView, ProxyMemberRef, ProxyViewV1, RecordId};
 use std::collections::{HashMap, HashSet};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::Arc;
 use std::time::Duration;
 
 const HEADS: Preference<HashMap<String, GroupHeadState>> = Preference::new("proxies.groups");
@@ -61,7 +62,7 @@ pub(crate) struct ProxiesPage {
     switch_seq: HashMap<String, u64>,
     switch_run: u64,
     delay_run_seq: u64,
-    pending_delays: HashMap<(String, String), u64>,
+    pending_delays: HashMap<(String, latency::Target), u64>,
     /// The hovered rail row and the timer that will open its group.
     group_hover: Option<(usize, Task<()>)>,
 
@@ -83,6 +84,8 @@ pub(crate) struct ProxiesPage {
     show_hidden_groups: bool,
     head_states: HashMap<String, GroupHeadState>,
     last_columns: usize,
+    /// Width shared by one row of node cards.
+    last_width: f32,
     pending_global_reveal: Option<String>,
 
     // Cached derived render lists
@@ -99,6 +102,10 @@ pub(crate) struct ProxiesPage {
     // Delay measurements and active batch checks
     delays: DelayStore,
     active_batches: HashMap<String, ActiveBatch>,
+
+    // Download speed of nodes the user tested
+    speeds: HashMap<latency::Target, speed::Speed>,
+    speed_run: u64,
 
     // Chain-mode state
     chain_mode: bool,
@@ -245,6 +252,7 @@ impl ProxiesPage {
             show_hidden_groups: false,
             head_states: HashMap::new(),
             last_columns: 2,
+            last_width: 0.,
             pending_global_reveal: None,
             visible_groups: Vec::new(),
             hidden_groups_count: 0,
@@ -254,6 +262,8 @@ impl ProxiesPage {
             located_member: None,
             delays: DelayStore::default(),
             active_batches: HashMap::new(),
+            speeds: HashMap::new(),
+            speed_run: 0,
             chain_mode: CHAIN_MODE.get(cx).unwrap_or_default(),
             chain_target_mode: None,
             chain_selected_group: None,
@@ -335,6 +345,7 @@ impl ProxiesPage {
         self.pending_delays.clear();
         self.located_member = None;
         self.cancel_all_delay_batches();
+        self.cancel_speed_tests();
         cx.notify();
     }
 
@@ -377,6 +388,8 @@ impl ProxiesPage {
             self.pending_delays.clear();
             self.cancel_all_delay_batches();
             self.delays = DelayStore::default();
+            self.cancel_speed_tests();
+            self.speeds.clear();
             self.switch_seq.clear();
             self.group_hover = None;
             self.chain_target_mode = None;
@@ -462,7 +475,10 @@ impl ProxiesPage {
         let Some(raw_group) = find_group(view, &group.name) else {
             return;
         };
-        if let Some(target) = find_member(view, raw_group, now_name).and_then(DelayTarget::of) {
+        if self.active_batches.contains_key(&group.name) {
+            return;
+        }
+        if let Some(target) = find_member(view, raw_group, now_name).and_then(latency::Target::of) {
             self.check_single_delay(group.name, target, cx);
         }
     }
@@ -928,7 +944,7 @@ impl ProxiesPage {
     fn resolve_group_test_url(&self, group_name: &str) -> Result<String, ()> {
         let head = self.head_state_for(group_name);
         let custom = head.test_url.trim();
-        if !custom.is_empty() && !is_valid_test_url(custom) {
+        if !custom.is_empty() && !latency::is_valid_url(custom) {
             kit::error(tr(
                 "proxies.feedback.warnings.invalidTestUrl",
                 "Test URL must start with http:// or https://",
@@ -953,43 +969,63 @@ impl ProxiesPage {
             member_at(view, group, index)
                 .filter(|member| member.name.as_str() == name)
                 .or_else(|| find_member(view, group, name))
-                .and_then(DelayTarget::of)
+                .and_then(latency::Target::of)
         });
         if let Some(target) = target {
             self.check_single_delay(group_name.to_owned(), target, cx);
         }
     }
 
-    fn check_single_delay(&mut self, group_name: String, target: DelayTarget, cx: &mut Context<Self>) {
-        if self.active_batches.contains_key(&group_name) {
+    /// Checks one node now, also while a check of its whole group is running.
+    fn check_single_delay(&mut self, group_name: String, target: latency::Target, cx: &mut Context<Self>) {
+        if self.is_checked_alone(&group_name, &target) {
             return;
         }
         let Ok(test_url) = self.resolve_group_test_url(&group_name) else {
             return;
         };
+        if let Some(batch) = self.active_batches.get(&group_name) {
+            batch.control.skip(target.clone());
+        }
         let timeout_ms = effective_latency_timeout(self.verge.as_deref().map(Box::as_ref));
-        self.delays.set(&group_name, &target.member_name, DelayValue::Testing);
+        self.delays.set(&group_name, &target, DelayValue::Testing);
         cx.notify();
 
-        let key = (group_name.clone(), target.member_name.clone());
+        let key = (group_name.clone(), target.clone());
         self.delay_run_seq = self.delay_run_seq.wrapping_add(1);
         let request = self.delay_run_seq;
         self.pending_delays.insert(key.clone(), request);
         kit::run(
             cx,
-            async move { Ok(delay::measure_delay(&target, &test_url, timeout_ms).await) },
+            async move { Ok(latency::measure(&target, &test_url, timeout_ms).await) },
             move |this, result, _cx| {
                 if this.pending_delays.get(&key) != Some(&request) {
                     return;
                 }
                 this.pending_delays.remove(&key);
-                let value = result.unwrap_or(DelayValue::Error);
+                let value = result.map_or(DelayValue::Error, DelayValue::from_probe);
                 this.delays.set(&key.0, &key.1, value);
                 if !this.active_batches.contains_key(&group_name) {
                     this.follow_delays(&group_name);
                 }
             },
         );
+    }
+
+    /// Whether the user asked for a check of just this node and it is still running.
+    pub(super) fn is_checked_alone(&self, group_name: &str, node: &latency::Target) -> bool {
+        self.pending_delays
+            .keys()
+            .any(|(group, pending)| group == group_name && pending == node)
+    }
+
+    /// Whether a check of the whole group leaves out nodes the search hides.
+    pub(super) fn checks_only_shown(&self, group_name: &str) -> bool {
+        self.current_toolbar_group_name().as_deref() == Some(group_name)
+            && self
+                .head_states
+                .get(group_name)
+                .is_some_and(|head| !head.filter_text.trim().is_empty())
     }
 
     pub(super) fn check_group_delays(&mut self, group_name: String, cx: &mut Context<Self>) {
@@ -1003,31 +1039,36 @@ impl ProxiesPage {
             return;
         };
 
-        let tested: Vec<Member<'_>> = if self.chain_mode {
+        let mut tested: Vec<Member<'_>> = if self.checks_only_shown(&group_name) {
+            self.rows
+                .iter()
+                .filter_map(|index| member_at(&view, raw_group, *index))
+                .collect()
+        } else if self.chain_mode {
             chain_candidates(raw_group, &self.chainable)
                 .iter()
                 .filter_map(|(_, index)| member_at(&view, raw_group, *index))
-                .filter(|member| member.supports_delay_check())
                 .collect()
         } else {
-            members(&view, raw_group)
-                .filter(|member| member.supports_delay_check())
-                .collect()
+            members(&view, raw_group).collect()
         };
-        let targets: Vec<DelayTarget> = tested.iter().copied().filter_map(DelayTarget::of).collect();
+        tested.retain(|member| member.supports_delay_check());
+        let targets: Vec<latency::Target> = tested.iter().copied().filter_map(latency::Target::of).collect();
         if targets.is_empty() {
             return;
         }
 
-        self.pending_delays.retain(|(group, _), _| group != &group_name);
-        if let Some(prev) = self.active_batches.remove(&group_name) {
-            prev.cancel.store(true, Ordering::Release);
-            self.delays.clear_testing_for_group(&group_name);
+        if let Some(previous) = self.active_batches.remove(&group_name) {
+            previous.control.cancel();
+            self.finish_batch(&group_name);
         }
+        let retested: HashSet<&latency::Target> = targets.iter().collect();
+        self.pending_delays
+            .retain(|(group, node), _| group != &group_name || !retested.contains(node));
 
         self.delay_run_seq = self.delay_run_seq.wrapping_add(1);
         let run_id = self.delay_run_seq;
-        let cancel = Arc::new(AtomicBool::new(false));
+        let control = Arc::new(BatchControl::default());
         let total = targets.len();
         self.delays.mark_testing(&group_name, tested.into_iter());
         self.active_batches.insert(
@@ -1036,20 +1077,22 @@ impl ProxiesPage {
                 run_id,
                 completed: 0,
                 total,
-                cancel: Arc::clone(&cancel),
+                control: Arc::clone(&control),
             },
         );
         cx.notify();
 
-        let timeout_ms = effective_latency_timeout(self.verge.as_deref().map(Box::as_ref));
+        let verge = self.verge.as_deref().map(Box::as_ref);
+        let timeout_ms = effective_latency_timeout(verge);
+        let concurrency = verge.map_or_else(|| usize::from(latency::DEFAULT_CONCURRENCY), latency::concurrency);
         let (tx, rx) = async_channel::unbounded();
-        let worker_cancel = Arc::clone(&cancel);
+        let worker = Arc::clone(&control);
         tokio::spawn(async move {
-            delay::run_batch_delay(targets, test_url, timeout_ms, worker_cancel, tx).await;
+            latency::measure_all(targets, test_url, timeout_ms, concurrency, &worker, tx).await;
         });
 
         cx.spawn(async move |this, cx| {
-            while let Ok((member_name, value)) = rx.recv().await {
+            while let Ok(first) = rx.recv().await {
                 let keep_reading = this
                     .update(cx, |view, cx| {
                         let Some(batch) = view.active_batches.get_mut(&group_name) else {
@@ -1058,18 +1101,19 @@ impl ProxiesPage {
                         if batch.run_id != run_id {
                             return false;
                         }
-                        for (name, value) in
-                            std::iter::once((member_name, value)).chain(std::iter::from_fn(|| rx.try_recv().ok()))
-                        {
+                        for (node, probe) in std::iter::once(first).chain(std::iter::from_fn(|| rx.try_recv().ok())) {
                             batch.completed = batch.completed.saturating_add(1);
-                            view.delays.set(&group_name, &name, value);
+                            // The node may have been clicked after its result was sent.
+                            if let Some(probe) = probe.filter(|_| !control.skips(&node)) {
+                                view.delays.set(&group_name, &node, DelayValue::from_probe(probe));
+                            }
                         }
                         cx.notify();
                         true
                     })
                     .unwrap_or(false);
                 if !keep_reading {
-                    cancel.store(true, Ordering::Release);
+                    control.cancel();
                     return;
                 }
             }
@@ -1083,7 +1127,7 @@ impl ProxiesPage {
                     return;
                 }
                 view.active_batches.remove(&group_name);
-                view.delays.clear_testing_for_group(&group_name);
+                view.finish_batch(&group_name);
                 view.follow_delays(&group_name);
                 cx.notify();
                 if view.active {
@@ -1094,9 +1138,18 @@ impl ProxiesPage {
         .detach();
     }
 
+    fn finish_batch(&mut self, group_name: &str) {
+        let pending = &self.pending_delays;
+        self.delays.clear_testing_for_group(group_name, |provider, name| {
+            pending.keys().any(|(group, node)| {
+                group == group_name && node.name == name && node.provider.as_deref().unwrap_or_default() == provider
+            })
+        });
+    }
+
     fn cancel_all_delay_batches(&mut self) {
         for (_, batch) in self.active_batches.drain() {
-            batch.cancel.store(true, Ordering::Release);
+            batch.control.cancel();
         }
         self.delays.clear_all_testing();
     }
@@ -1471,6 +1524,7 @@ impl Render for ProxiesPage {
         let viewport_width = f32::from(size.width) - if collapsed { 92. } else { 220. };
         let compact = viewport_width < 700.0;
         self.last_columns = self.effective_columns(viewport_width, !compact);
+        self.last_width = if compact { viewport_width } else { viewport_width - 260. };
 
         let body = if !self.loaded_once {
             self.render_loading(cx).into_any_element()

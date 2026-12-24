@@ -14,7 +14,8 @@
       "source": "Quelladresse",
       "destination": "Zieladresse",
       "destinationPort": "Zielport",
-      "type": "Typ"
+      "type": "Typ",
+      "sniffHost": "Erkannter Host"
     },
     "order": {
       "default": "Standard",
@@ -66,5 +67,27 @@
     "invalidDomain": "Enter the current domain or a parent domain with at least two labels.",
     "matchingDomain": "Matching domain",
     "invalidIp": "Enter a valid IP/prefix length: 0–32 for IPv4 or 0–128 for IPv6."
+  },
+  "usage": {
+    "title": "Verbrauch",
+    "all": "Alle",
+    "apps": "Apps",
+    "sites": "Websites",
+    "clear": "Verlauf löschen",
+    "confirm": "Gesamten aufgezeichneten Verlauf löschen?",
+    "direct": "Nur direkt",
+    "proxied": "Nur über Proxy",
+    "lookupOff": "Die Prozesserkennung ist in der Konfiguration ausgeschaltet.",
+    "today": "Heute",
+    "week": "7 Tage",
+    "month": "30 Tage",
+    "off": "Aufzeichnung ist aus",
+    "start": "Aufzeichnung starten",
+    "stop": "Aufzeichnung beenden",
+    "other": "Andere",
+    "total": "Gesamt",
+    "unknownApp": "Unbekannte App",
+    "privacy": "Der Verlauf nennt besuchte Websites und Apps und bleibt 30 Tage auf diesem PC.",
+    "sampling": "Sehr kurze Verbindungen können fehlen."
   }
 }

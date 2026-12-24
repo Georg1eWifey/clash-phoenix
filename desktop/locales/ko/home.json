@@ -22,7 +22,9 @@
         "clashInfo": "Clash 정보 카드",
         "systemInfo": "시스템 정보 카드"
       },
-      "title": "홈 설정"
+      "title": "홈 설정",
+      "moveUp": "위로 이동",
+      "moveDown": "아래로 이동"
     },
     "title": "홈"
   },

@@ -63,9 +63,19 @@ pub fn runtime_groups(config: Option<&Mapping>) -> (Vec<String>, BTreeMap<String
             .and_then(Value::as_str)
             .filter(|types| !types.is_empty())
             .map_or_default(|types| types.split('|').map(String::from).collect());
+        let proxies = group
+            .get("proxies")
+            .and_then(Value::as_sequence)
+            .filter(|_| !providers.is_empty())
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(String::from)
+            .collect();
         let scope = GroupScope {
             providers,
             exclude_types,
+            proxies,
         };
         if scopes.insert(name.clone(), scope).is_none() && !name.is_empty() && name != "GLOBAL" {
             order.push(name);

@@ -55,6 +55,8 @@ pub struct DelayHistory {
 pub struct GroupScope {
     pub providers: Vec<String>,
     pub exclude_types: Vec<String>,
+    /// Members a group with providers names itself. Its `filter` does not apply to them.
+    pub proxies: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -256,12 +258,14 @@ pub struct ProxySubscriptionInfo {
     pub expire: i64,
 }
 
-/// What a member name refers to. Groups win over Core nodes, and those over provider nodes.
+/// What a member name refers to. Groups win over nodes.
 enum Named {
     Group,
-    Core(RecordId),
-    /// Same-name nodes in provider order.
-    Provider(Vec<RecordId>),
+    Nodes {
+        core: Option<RecordId>,
+        /// Same-name nodes in provider order.
+        providers: Vec<RecordId>,
+    },
 }
 
 struct MemberResolver<'a> {
@@ -298,6 +302,25 @@ impl MemberResolver<'_> {
             .collect()
     }
 
+    /// The nodes behind every occurrence of a shared name in `group`: its own Core nodes come before
+    /// those of its providers.
+    fn occurrences(
+        &self,
+        group: &str,
+        name: &String,
+        listed: usize,
+        core: Option<RecordId>,
+        providers: &[RecordId],
+    ) -> Vec<RecordId> {
+        let scoped = self.scoped_candidates(group, providers);
+        let named = self
+            .group_scopes
+            .get(group)
+            .map_or(0, |scope| scope.proxies.iter().filter(|proxy| *proxy == name).count());
+        let own = named.max(listed.saturating_sub(scoped.len()));
+        core.into_iter().cycle().take(own).chain(scoped).collect()
+    }
+
     fn members(&mut self, group: &str, listed: Vec<String>) -> ProxyMembers {
         let shared = self
             .lists
@@ -307,10 +330,17 @@ impl MemberResolver<'_> {
             return list.clone();
         }
 
+        let mut counts = HashMap::new();
+        for name in &listed {
+            if matches!(self.names.get(name), Some(Named::Nodes { core, providers }) if usize::from(core.is_some()) + providers.len() > 1)
+            {
+                *counts.entry(name.clone()).or_insert(0) += 1;
+            }
+        }
         let mut scoped = HashMap::new();
         let members = listed
             .into_iter()
-            .map(|name| self.resolve(group, name, &mut scoped))
+            .map(|name| self.resolve(group, name, &counts, &mut scoped))
             .collect();
         let members = ProxyMembers(members);
         // The group's scope chose these members, so another group may resolve the same names differently.
@@ -324,6 +354,7 @@ impl MemberResolver<'_> {
         &self,
         group: &str,
         name: String,
+        counts: &HashMap<String, usize>,
         scoped: &mut HashMap<String, (usize, Vec<RecordId>)>,
     ) -> ProxyMemberRef {
         let Some((known, named)) = self.names.get_key_value(&name) else {
@@ -338,14 +369,14 @@ impl MemberResolver<'_> {
         let name = known.clone();
         let record_id = match named {
             Named::Group => return ProxyMemberRef::Group { name },
-            Named::Core(record_id) => Some(*record_id),
-            Named::Provider(candidates) => match candidates.as_slice() {
-                [record_id] => Some(*record_id),
+            Named::Nodes { core, providers } => match (core, providers.as_slice()) {
+                (Some(record_id), []) | (None, [record_id]) => Some(*record_id),
                 _ => {
-                    // The n-th occurrence in Mihomo's member list selects the n-th scoped candidate.
-                    let (occurrence, scoped) = scoped
-                        .entry(name.clone())
-                        .or_insert_with(|| (0, self.scoped_candidates(group, candidates)));
+                    // The n-th occurrence in Mihomo's member list selects the n-th candidate.
+                    let (occurrence, scoped) = scoped.entry(name.clone()).or_insert_with(|| {
+                        let listed = counts.get(&name).copied().unwrap_or_default();
+                        (0, self.occurrences(group, &name, listed, *core, providers))
+                    });
                     let record_id = scoped.get(*occurrence).or_else(|| scoped.first()).copied();
                     *occurrence += 1;
                     record_id
@@ -391,7 +422,13 @@ impl ProxyViewInput {
         }
         let mut records = ProxyRecords::new(core_nodes);
         let mut names = HashMap::with_capacity(core_groups.len() + records.len());
-        names.extend(records.core_ids().map(|(name, id)| (name.clone(), Named::Core(id))));
+        names.extend(records.core_ids().map(|(name, id)| {
+            let node = Named::Nodes {
+                core: Some(id),
+                providers: Vec::new(),
+            };
+            (name.clone(), node)
+        }));
         names.extend(core_groups.keys().map(|name| (name.clone(), Named::Group)));
         let providers = build_providers(providers, &mut records, &mut names);
 
@@ -426,7 +463,7 @@ fn shareable(text: &String) -> String {
     text.clone()
 }
 
-/// Members never reach a provider node behind a group or Core node of the same name, so only the rest get records.
+/// Members never reach a provider node behind a group of the same name, so only the rest get records.
 fn build_providers(
     providers: Option<BTreeMap<String, ProviderSnapshot>>,
     records: &mut ProxyRecords,
@@ -438,7 +475,7 @@ fn build_providers(
         let node_count = provider.proxies.len();
         for mut proxy in provider.proxies {
             let known = names.get_mut(&proxy.name);
-            if matches!(known, Some(Named::Group | Named::Core(_))) {
+            if matches!(known, Some(Named::Group)) {
                 continue;
             }
             let proxy_name = shareable(&std::mem::take(&mut proxy.name));
@@ -447,10 +484,14 @@ fn build_providers(
                 proxy_name: proxy_name.clone(),
             };
             let record_id = records.push(build_node(proxy_name.clone(), proxy, source));
-            if let Some(Named::Provider(candidates)) = known {
-                candidates.push(record_id);
+            if let Some(Named::Nodes { providers, .. }) = known {
+                providers.push(record_id);
             } else {
-                names.insert(proxy_name, Named::Provider(vec![record_id]));
+                let node = Named::Nodes {
+                    core: None,
+                    providers: vec![record_id],
+                };
+                names.insert(proxy_name, node);
             }
         }
         views.push(ProxyProviderView {
@@ -584,6 +625,7 @@ mod tests {
                     let scope = GroupScope {
                         providers: used.iter().map(|name| (*name).into()).collect(),
                         exclude_types: Vec::new(),
+                        proxies: Vec::new(),
                     };
                     ((*name).into(), scope)
                 })
@@ -630,7 +672,8 @@ mod tests {
             &[("x", &["twin", "Core"]), ("y", &["twin"])],
         );
         let (a, b, c, picker) = (&view.groups[0], &view.groups[1], &view.groups[2], &view.groups[3]);
-        assert_eq!(owners(&view, a), ["core", "x", "y", "unresolved"]);
+        // Nothing but the provider can have put "Core" into the first group.
+        assert_eq!(owners(&view, a), ["x", "x", "y", "unresolved"]);
         assert_eq!(owners(&view, b), ["core", "y", "y", "unresolved"]);
         assert_eq!(owners(&view, c), ["core", "unresolved", "unresolved", "unresolved"]);
         assert_eq!(owners(&view, picker), owners(&view, c));
@@ -654,7 +697,58 @@ mod tests {
         assert_eq!(direct.and_then(|node| node.last_delay), Some(80));
         assert!(view.records.core("Core").is_some());
         assert!(view.records.core("twin").is_none());
-        // The provider's own "Core" stays behind the Core node of that name.
-        assert_eq!(view.records.len(), 3);
+        assert_eq!(view.records.len(), 4);
+    }
+
+    #[test]
+    fn a_name_of_config_and_provider_nodes_resolves_in_the_order_of_the_core() -> Result<(), serde_yaml_ng::Error> {
+        let config = serde_yaml_ng::from_str(
+            "proxy-providers: {b: {}, a: {}}\n\
+             proxy-groups:\n\
+             - {name: own, proxies: [Same, DIRECT], use: [b, a]}\n\
+             - {name: used, use: [a, b]}\n\
+             - {name: all, proxies: [Same], include-all: true}\n\
+             - {name: filtered, proxies: [Same], use: [a], filter: Other}\n\
+             - {name: plain, proxies: [Same]}",
+        )?;
+        let (runtime_group_order, group_scopes) = runtime_groups(Some(&config));
+        // As Mihomo v1.19.35 lists them.
+        let groups: [(&str, &[&str]); 5] = [
+            ("own", &["Same", "DIRECT", "Same", "Same"]),
+            ("used", &["Same", "Same"]),
+            ("all", &["Same", "Same", "Same", "Same"]),
+            ("filtered", &["Same"]),
+            ("plain", &["Same"]),
+        ];
+        let mut proxies: HashMap<_, _> = ["DIRECT", "Same"]
+            .into_iter()
+            .map(|name| (name.into(), node(name, "Direct")))
+            .collect();
+        proxies.extend(groups.map(|(name, members)| (name.into(), group(members, "Same"))));
+        let provider = || ProviderSnapshot {
+            vehicle_type: ProxyProviderVehicleType::Http,
+            proxies: vec![node("Same", "Trojan")],
+            updated_at: None,
+            subscription_info: None,
+        };
+        let view = ProxyViewInput {
+            runtime_group_order,
+            group_scopes,
+            proxies,
+            providers: Some(["a", "b"].map(|name| (name.into(), provider())).into()),
+        }
+        .into_view();
+        let owners: Vec<_> = view.groups.iter().map(|group| owners(&view, group)).collect();
+        assert_eq!(
+            owners,
+            [
+                vec!["core", "core", "b", "a"],
+                vec!["a", "b"],
+                vec!["core", "core", "a", "b"],
+                vec!["core"],
+                vec!["core"],
+            ]
+        );
+        Ok(())
     }
 }

@@ -31,7 +31,7 @@ use self::editor::{CodeEditorState, EditorTarget};
 use self::enhancements::SequenceEditorState;
 use self::form::ProfileFormState;
 use self::logs::{DeleteConfirmation, LogViewerState};
-use crate::config::IProfiles;
+use crate::config::{IProfiles, IVerge};
 use crate::ui::kit::{self, tr};
 
 const VIRTUALIZE_THRESHOLD: usize = 24;
@@ -82,6 +82,9 @@ pub(crate) struct ProfilesPage {
     cached_profiles: Vec<ProfileCardMeta>,
     profile_index_by_uid: HashMap<String, usize>,
     chain_logs: HashMap<String, Vec<(String, String)>>,
+    verge: SharedDraft<IVerge>,
+    /// The global extension switch being saved, and the state asked for.
+    switching_extension: Option<(&'static str, bool)>,
     refresh_seq: u64,
     load_error: Option<String>,
 
@@ -166,6 +169,8 @@ impl ProfilesPage {
             cached_profiles: Vec::new(),
             profile_index_by_uid: HashMap::new(),
             chain_logs: HashMap::new(),
+            verge: Default::default(),
+            switching_extension: None,
             refresh_seq: 0,
             load_error: None,
             url_input,

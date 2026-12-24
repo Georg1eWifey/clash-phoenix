@@ -14,7 +14,8 @@
       "source": "送信元アドレス",
       "destination": "宛先アドレス",
       "destinationPort": "宛先ポート",
-      "type": "タイプ"
+      "type": "タイプ",
+      "sniffHost": "検出されたホスト"
     },
     "order": {
       "default": "Default",
@@ -66,5 +67,27 @@
     "invalidDomain": "Enter the current domain or a parent domain with at least two labels.",
     "matchingDomain": "Matching domain",
     "invalidIp": "Enter a valid IP/prefix length: 0–32 for IPv4 or 0–128 for IPv6."
+  },
+  "usage": {
+    "title": "使用量",
+    "all": "すべて",
+    "apps": "アプリ",
+    "sites": "サイト",
+    "clear": "履歴を消去",
+    "confirm": "記録した通信履歴をすべて削除しますか？",
+    "direct": "直接接続のみ",
+    "proxied": "プロキシ経由のみ",
+    "lookupOff": "設定でプロセスの検索がオフになっています。",
+    "today": "今日",
+    "week": "7日間",
+    "month": "30日間",
+    "off": "記録はオフです",
+    "start": "記録を開始",
+    "stop": "記録を停止",
+    "other": "その他",
+    "total": "合計",
+    "unknownApp": "不明なアプリ",
+    "privacy": "履歴には利用したサイトとアプリが記録され、このPCに30日間だけ保存されます。",
+    "sampling": "ごく短い接続は記録されないことがあります。"
   }
 }

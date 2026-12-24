@@ -27,7 +27,9 @@
       },
       "fields": {
         "autoLaunch": "Tự khởi động",
-        "silentStart": "Khởi động im lặng"
+        "silentStart": "Khởi động im lặng",
+        "directApps": "Ứng dụng không dùng proxy",
+        "startWithoutProxy": "Khởi động với proxy hệ thống tắt"
       },
       "notifications": {
         "tunMode": {
@@ -471,6 +473,13 @@
         "actions": "Thao tác",
         "noBackups": "Không có bản sao lưu nào",
         "rowsPerPage": "Số dòng mỗi trang"
+      },
+      "folder": {
+        "title": "Thư mục sao lưu",
+        "hint": "Đổi thư mục không di chuyển các bản sao lưu hiện có.",
+        "change": "Thay đổi…",
+        "open": "Mở",
+        "useDefault": "Dùng mặc định"
       }
     },
     "misc": {
@@ -488,14 +497,22 @@
         "autoDelayDetection": "Tự động kiểm tra độ trễ",
         "autoDelayDetectionInterval": "Chu kỳ kiểm tra độ trễ tự động",
         "defaultLatencyTest": "Kiểm tra độ trễ mặc định",
-        "defaultLatencyTimeout": "Thời gian chờ độ trễ mặc định"
+        "defaultLatencyTimeout": "Thời gian chờ độ trễ mặc định",
+        "latencyConcurrency": "Số nút kiểm tra cùng lúc",
+        "speedTest": "Kiểm tra tốc độ nút",
+        "enableSpeedTest": "Hiện kiểm tra tốc độ trên nút",
+        "speedTestUrl": "Tệp kiểm tra tốc độ",
+        "trafficHistory": "Ghi lịch sử lưu lượng"
       },
       "tooltips": {
         "autoCloseConnections": "Chấm dứt các kết nối đã thiết lập khi thay đổi lựa chọn nhóm proxy hoặc chế độ proxy",
         "autoSwitchSelectorGroup": "Ở chế độ quy tắc, khi chọn một node thuộc nhóm mà lưu lượng theo quy tắc không đi qua, nhóm Select đầu tiên chứa node đó cũng sẽ được chuyển sang nhóm ấy",
         "enableBuiltinEnhanced": "Xử lý tương thích cho tệp cấu hình",
         "autoDelayDetection": "Định kỳ kiểm tra độ trễ của node hiện tại ở chế độ nền",
-        "defaultLatencyTest": "Chỉ dùng để kiểm tra yêu cầu của HTTP client, không ảnh hưởng tới tệp cấu hình"
+        "defaultLatencyTest": "Chỉ dùng để kiểm tra yêu cầu của HTTP client, không ảnh hưởng tới tệp cấu hình",
+        "latencyConcurrency": "Càng cao càng nhanh. Hãy giảm nếu nút tốt bị hết giờ khi kiểm tra cả nhóm.",
+        "enableSpeedTest": "Thêm nút bấm cho từng nút trên trang Proxy. Mỗi lần thử tải tối đa 50 MB qua nút đó.",
+        "speedTestUrl": "Địa chỉ một tệp lớn để tải. Để trống để dùng mặc định."
       },
       "options": {
         "proxyLayoutColumns": {
@@ -704,7 +721,8 @@
     },
     "hotkey": {
       "toggles": {
-        "enableGlobal": "Bật phím tắt toàn cục"
+        "enableGlobal": "Bật phím tắt toàn cục",
+        "notification": "Thông báo khi dùng phím tắt"
       },
       "title": "Cài đặt phím tắt",
       "functions": {
@@ -735,6 +753,43 @@
     },
     "sniffer": {
       "title": "Sniffer"
+    },
+    "directApps": {
+      "listTitle": "Luôn kết nối trực tiếp",
+      "description": "Khi bật TUN, lưu lượng của các ứng dụng này vẫn đi qua card ảo nhưng không bao giờ gửi tới proxy.",
+      "applying": "Đang áp dụng...",
+      "globalMode": "Chế độ Toàn cầu không dùng quy tắc nên danh sách này chưa có tác dụng cho tới khi bạn thoát chế độ đó.",
+      "empty": "Chưa thêm ứng dụng nào.",
+      "anyCopy": "Mọi bản sao",
+      "thisFile": "Đúng tệp này",
+      "addTitle": "Thêm ứng dụng",
+      "fromRunning": "Thêm từ ứng dụng đang chạy",
+      "hideRunning": "Ẩn ứng dụng đang chạy",
+      "browse": "Duyệt...",
+      "add": "Thêm",
+      "added": "Đã thêm",
+      "runningHint": "Ứng dụng hiện ra khi kết nối lúc danh sách này đang mở. Hãy dùng ứng dụng một lát rồi làm mới.",
+      "search": "Tìm kiếm",
+      "messages": {
+        "invalid": "Nhập tên tệp hoặc đường dẫn đầy đủ, không có dấu phẩy"
+      }
+    },
+    "networkRules": {
+      "title": "Quy tắc mạng",
+      "name": "Tên mạng",
+      "other": "Mọi mạng khác",
+      "pause": "Tạm dừng proxy",
+      "current": "Mạng hiện tại",
+      "unavailable": "Không thể phát hiện mạng",
+      "offline": "Chưa kết nối mạng nào",
+      "addCurrent": "Thêm quy tắc cho mạng này",
+      "add": "Thêm quy tắc",
+      "paused": "Một quy tắc mạng đã tạm dừng proxy.",
+      "resume": "Tiếp tục ngay",
+      "order": "Áp dụng quy tắc khớp đầu tiên. Mọi mạng khác được kiểm tra sau cùng.",
+      "deleted": "Cấu hình đã bị xóa",
+      "up": "Chuyển lên",
+      "down": "Chuyển xuống"
     }
   },
   "feedback": {

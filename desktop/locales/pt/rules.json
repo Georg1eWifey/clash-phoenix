@@ -8,7 +8,13 @@
         "update": "Atualizar"
       }
     },
-    "title": "Regras"
+    "title": "Regras",
+    "changed": "O perfil ativo mudou. Tente novamente.",
+    "mismatch": "O núcleo e o perfil têm números diferentes de regras. Não é possível editar.",
+    "note": "Nota da regra",
+    "off": "{{count}} desativadas",
+    "turnOff": "Desativar regra",
+    "turnOn": "Ativar regra"
   },
   "feedback": {
     "notifications": {
@@ -78,5 +84,18 @@
       },
       "title": "Editar regras"
     }
+  },
+  "test": {
+    "bypass": "O modo {{mode}} ignora as regras",
+    "failed": "Não foi possível acessar o site.",
+    "hint": "Conecta-se brevemente ao site como Clash Phoenix. Regras de outros aplicativos não se aplicam.",
+    "invalid": "Digite um domínio, URL ou IP com uma porta válida.",
+    "none": "Nenhuma regra corresponde",
+    "rejected": "A regra recusou esta conexão.",
+    "route": "Política {{policy}}  →  Nó {{node}}",
+    "run": "Testar",
+    "show": "Mostrar regra",
+    "site": "Domínio, URL ou IP",
+    "timeout": "O núcleo não informou uma rota em 10 segundos."
   }
 }

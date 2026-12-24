@@ -34,6 +34,7 @@ pub struct IVerge {
     pub startup_script: Option<String>,
 
     pub traffic_graph: Option<bool>,
+    pub enable_traffic_history: Option<bool>,
 
     /// show memory info (only for Mihomo)
     pub enable_memory_usage: Option<bool>,
@@ -70,11 +71,23 @@ pub struct IVerge {
 
     pub enable_tun_mode: Option<bool>,
 
+    /// Program names or full paths that never use the proxy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub direct_apps: Option<Vec<String>>,
+
     pub enable_auto_launch: Option<bool>,
 
     pub enable_silent_start: Option<bool>,
 
     pub enable_system_proxy: Option<bool>,
+
+    #[serde(deserialize_with = "readable_network_rules", skip_serializing_if = "Option::is_none")]
+    pub network_rules: Option<Vec<NetworkRule>>,
+    #[serde(deserialize_with = "readable_pause", skip_serializing_if = "Option::is_none")]
+    pub network_paused: Option<NetworkPause>,
+
+    /// Leaves the system proxy off at launch, whatever it was when the app quit.
+    pub start_without_system_proxy: Option<bool>,
 
     pub enable_proxy_guard: Option<bool>,
 
@@ -107,7 +120,18 @@ pub struct IVerge {
 
     pub enable_global_hotkey: Option<bool>,
 
+    /// Whether a used hotkey shows a system notification. Missing means yes.
+    pub enable_hotkey_notification: Option<bool>,
+
     pub home_cards: Option<serde_json::Value>,
+
+    /// Unset means on.
+    pub enable_global_merge: Option<bool>,
+    pub enable_global_script: Option<bool>,
+
+    /// Where local backups are kept on this device. Empty means the default folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup_dir: Option<String>,
 
     pub auto_close_connection: Option<bool>,
 
@@ -117,6 +141,13 @@ pub struct IVerge {
     pub default_latency_test: Option<String>,
 
     pub default_latency_timeout: Option<i16>,
+
+    /// How many nodes a latency check of a whole group tests at once.
+    pub latency_concurrency: Option<u16>,
+
+    /// Adds a private listener to the core that downloads through one chosen node.
+    pub enable_speed_test: Option<bool>,
+    pub speed_test_url: Option<String>,
 
     pub enable_auto_delay_detection: Option<bool>,
 
@@ -233,6 +264,50 @@ pub struct ColorScheme {
 impl ColorScheme {
     /// Starts the id of every saved scheme, so none can stand in for a built-in one.
     pub const ID_PREFIX: &'static str = "custom:";
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct NetworkRule {
+    pub network: std::string::String,
+    #[serde(flatten)]
+    pub action: NetworkAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "action", rename_all = "lowercase")]
+pub enum NetworkAction {
+    Pause,
+    Profile { uid: std::string::String },
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub struct NetworkPause {
+    pub system_proxy: bool,
+    pub tun: bool,
+}
+
+fn readable_network_rules<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<NetworkRule>>, D::Error> {
+    use serde_yaml_ng::Value;
+    let Value::Sequence(entries) = Value::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    Ok(Some(
+        entries
+            .into_iter()
+            .filter_map(|entry| serde_yaml_ng::from_value::<NetworkRule>(entry).ok())
+            .filter(|rule| {
+                !rule.network.trim().is_empty()
+                    && !matches!(&rule.action, NetworkAction::Profile { uid } if uid.trim().is_empty())
+            })
+            .collect(),
+    ))
+}
+
+fn readable_pause<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<NetworkPause>, D::Error> {
+    let value = serde_yaml_ng::Value::deserialize(deserializer)?;
+    Ok(serde_yaml_ng::from_value::<NetworkPause>(value)
+        .ok()
+        .filter(|p| p.system_proxy || p.tun))
 }
 
 /// An unreadable settings file is replaced by the defaults, so skip a bad scheme instead of failing.
@@ -479,6 +554,7 @@ impl IVerge {
         patch_opt_field!(self, patch, logo_action);
         patch_opt_field!(self, patch, startup_script);
         patch_opt_field!(self, patch, traffic_graph);
+        patch_opt_field!(self, patch, enable_traffic_history);
         patch_opt_field!(self, patch, enable_memory_usage);
         patch_opt_field!(self, patch, enable_group_icon);
         patch_opt_field!(self, patch, pause_render_traffic_stats_on_blur);
@@ -493,7 +569,31 @@ impl IVerge {
         patch_opt_field!(self, patch, sysproxy_tray_icon);
         patch_opt_field!(self, patch, tun_tray_icon);
 
+        patch_opt_field!(self, patch, network_rules);
+        // Only a rule transition supplies a record. Other writers take ownership of the switches they change.
+        self.network_paused = patch
+            .network_paused
+            .or_else(|| {
+                self.network_paused.map(|mut paused| {
+                    if patch
+                        .enable_system_proxy
+                        .is_some_and(|on| on != self.enable_system_proxy.unwrap_or_default())
+                    {
+                        paused.system_proxy = false;
+                    }
+                    if patch
+                        .enable_tun_mode
+                        .is_some_and(|on| on != self.enable_tun_mode.unwrap_or_default())
+                    {
+                        paused.tun = false;
+                    }
+                    paused
+                })
+            })
+            .filter(|p| p.system_proxy || p.tun);
+
         patch_opt_field!(self, patch, enable_tun_mode);
+        patch_opt_field!(self, patch, direct_apps);
         patch_opt_field!(self, patch, enable_auto_launch);
         patch_opt_field!(self, patch, enable_silent_start);
         patch_opt_field!(self, patch, enable_hover_jump_navigator);
@@ -512,6 +612,7 @@ impl IVerge {
         patch_opt_field!(self, patch, verge_port);
         patch_opt_field!(self, patch, verge_http_enabled);
         patch_opt_field!(self, patch, enable_system_proxy);
+        patch_opt_field!(self, patch, start_without_system_proxy);
         patch_opt_field!(self, patch, enable_proxy_guard);
         patch_opt_field!(self, patch, enable_bypass_check);
         patch_opt_field!(self, patch, use_default_bypass);
@@ -525,12 +626,16 @@ impl IVerge {
         patch_opt_field!(self, patch, clash_core);
         patch_opt_field!(self, patch, hotkeys);
         patch_opt_field!(self, patch, enable_global_hotkey);
+        patch_opt_field!(self, patch, enable_hotkey_notification);
 
         patch_opt_field!(self, patch, auto_close_connection);
         patch_opt_field!(self, patch, auto_switch_selector_group);
         patch_opt_field!(self, patch, auto_check_update);
         patch_opt_field!(self, patch, default_latency_test);
         patch_opt_field!(self, patch, default_latency_timeout);
+        patch_opt_field!(self, patch, latency_concurrency);
+        patch_opt_field!(self, patch, enable_speed_test);
+        patch_opt_field!(self, patch, speed_test_url);
         patch_opt_field!(self, patch, enable_auto_delay_detection);
         patch_opt_field!(self, patch, auto_delay_detection_interval_minutes);
         patch_opt_field!(self, patch, enable_builtin_enhanced);
@@ -553,7 +658,20 @@ impl IVerge {
         patch_opt_field!(self, patch, auto_light_weight_minutes);
         patch_opt_field!(self, patch, enable_dns_settings);
         patch_opt_field!(self, patch, home_cards);
+        patch_opt_field!(self, patch, enable_global_merge);
+        patch_opt_field!(self, patch, enable_global_script);
+        patch_opt_field!(self, patch, backup_dir);
         patch_opt_field!(self, patch, enable_external_controller);
+    }
+
+    /// False only for a global extension that is switched off.
+    pub fn applies_extension(&self, uid: &str) -> bool {
+        let switch = match uid {
+            "Merge" => self.enable_global_merge,
+            "Script" => self.enable_global_script,
+            _ => None,
+        };
+        switch.unwrap_or(true)
     }
 
     pub fn get_log_level(&self) -> LevelFilter {

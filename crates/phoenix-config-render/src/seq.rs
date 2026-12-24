@@ -4,10 +4,26 @@ use std::collections::HashSet;
 use tristr::TriStr;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SeqMap {
     pub prepend: Sequence,
     pub append: Sequence,
     pub delete: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub disabled: Vec<String>,
+}
+
+impl SeqMap {
+    /// Removes disabled rules after all sources have contributed to the runtime list.
+    pub(super) fn remove_disabled_rules(&self, config: &mut Mapping) {
+        if self.disabled.is_empty() {
+            return;
+        }
+        let disabled: HashSet<&str> = self.disabled.iter().map(|rule| rule.trim()).collect();
+        if let Some(Value::Sequence(rules)) = config.get_mut("rules") {
+            rules.retain(|rule| rule.as_str().is_none_or(|text| !disabled.contains(text.trim())));
+        }
+    }
 }
 
 pub(super) fn proxy_name(proxy: &Value) -> Option<&str> {
@@ -30,6 +46,7 @@ pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping 
         prepend,
         append,
         delete,
+        ..
     } = seq;
 
     let added_proxy_names = if field == "proxies" {
@@ -145,6 +162,40 @@ mod tests {
 
     #[test]
     #[allow(clippy::expect_used)]
+    fn disabled_rules_are_removed_by_trimmed_text() {
+        let seq: SeqMap = serde_yaml_ng::from_str(
+            "prepend: ['DOMAIN, first.invalid, DIRECT']\nappend: ['DOMAIN,second.invalid,DIRECT']\ndelete: []\ndisabled: [' DOMAIN, first.invalid, DIRECT ']\nnotes: {'DOMAIN,second.invalid,DIRECT': keep me}\n",
+        )
+        .expect("companion data should parse");
+        let mut config = Mapping::new();
+        config.insert(
+            Value::from("rules"),
+            Value::Sequence(vec![
+                Value::from(" DOMAIN, first.invalid, DIRECT "),
+                Value::from("DOMAIN,second.invalid,DIRECT"),
+                Value::from("DOMAIN,third.invalid,DIRECT"),
+            ]),
+        );
+        seq.remove_disabled_rules(&mut config);
+        assert_eq!(
+            config.get("rules").and_then(Value::as_sequence),
+            Some(&vec![
+                Value::from("DOMAIN,second.invalid,DIRECT"),
+                Value::from("DOMAIN,third.invalid,DIRECT")
+            ])
+        );
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn old_sequence_files_default_disabled() {
+        let seq: SeqMap = serde_yaml_ng::from_str("prepend: ['MATCH,DIRECT']\nappend: []\ndelete: []\n")
+            .expect("legacy YAML should parse");
+        assert!(seq.disabled.is_empty());
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
     fn test_delete_proxy_and_references() {
         let config_str = r#"
 proxies:
@@ -169,6 +220,7 @@ proxy-groups:
             prepend: Sequence::new(),
             append: Sequence::new(),
             delete: vec!["proxy1".to_string()],
+            ..SeqMap::default()
         };
 
         config = use_seq(seq, config, "proxies");
@@ -259,6 +311,7 @@ proxy-groups:
             prepend,
             append,
             delete: vec![],
+            ..SeqMap::default()
         };
 
         config = use_seq(seq, config, "proxies");
@@ -304,6 +357,7 @@ proxy-groups: "invalid"
             prepend: Sequence::new(),
             append: Sequence::new(),
             delete: vec!["proxy1".to_string()],
+            ..SeqMap::default()
         };
 
         config = use_seq(seq, config, "proxies");

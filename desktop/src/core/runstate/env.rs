@@ -89,6 +89,7 @@ impl RunStateEnv for RealEnv {
     }
 
     fn publish(&self, state: &RunState) {
+        crate::core::traffic_history::reconcile();
         crate::feat::request_tun_reconciliation();
 
         phoenix_sysinfo::set_app_core_mode(state.mode.to_string());

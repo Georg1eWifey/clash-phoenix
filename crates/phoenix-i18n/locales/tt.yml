@@ -29,6 +29,18 @@ notifications:
   appQuit:
     title: Чыгар алдыннан
     body: Clash Phoenix чыгарга җыена.
+  profilesUpdated:
+    title: Язылулар
+    body: 'Яңартылды: {updated}.'
+    partial: 'Яңартылды: {updated}. Уңышсыз: {failed}.'
+  latencyTested:
+    title: Задержканы тикшерү
+    body: '{tested} төеннең {reachable} җавап бирде. Нәтиҗәләрне менюда карагыз.'
+    failed: Тикшерүне үткәреп булмады. Төшнең эшләвен тикшерегез.
+  networkRules:
+    paused: Прокси туктатып торылды
+    resumed: Прокси дәвам итә
+    switched: '{profile} профиленә күчелде'
 service:
   adminInstallPrompt: Clash Phoenix хезмәтен урнаштыру өчен администратор хокуклары кирәк.
   adminUninstallPrompt: Clash Phoenix хезмәтен бетерү өчен администратор хокуклары кирәк.
@@ -85,3 +97,5 @@ tray:
     systemProxy: Системалы прокси
     tun: TUN
     profile: Профиль
+  updateProfiles: Язылуларны яңарту
+  testLatency: Задержканы тикшерү

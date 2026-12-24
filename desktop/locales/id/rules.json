@@ -8,7 +8,13 @@
         "update": "Perbarui"
       }
     },
-    "title": "Aturan"
+    "title": "Aturan",
+    "changed": "Profil aktif berubah. Coba lagi.",
+    "mismatch": "Jumlah aturan pada inti dan profil berbeda. Pengeditan tidak tersedia.",
+    "note": "Catatan aturan",
+    "off": "{{count}} nonaktif",
+    "turnOff": "Nonaktifkan aturan",
+    "turnOn": "Aktifkan aturan"
   },
   "feedback": {
     "notifications": {
@@ -78,5 +84,18 @@
       },
       "title": "Ubah Aturan"
     }
+  },
+  "test": {
+    "bypass": "Mode {{mode}} melewati aturan",
+    "failed": "Situs tidak dapat dijangkau.",
+    "hint": "Terhubung sebentar ke situs sebagai Clash Phoenix. Aturan untuk aplikasi lain tidak berlaku.",
+    "invalid": "Masukkan domain, URL, atau IP dengan port yang valid.",
+    "none": "Tidak ada aturan yang cocok",
+    "rejected": "Aturan menolak koneksi ini.",
+    "route": "Kebijakan {{policy}}  →  Node {{node}}",
+    "run": "Uji",
+    "show": "Tampilkan aturan",
+    "site": "Domain, URL, atau IP",
+    "timeout": "Inti tidak melaporkan rute dalam 10 detik."
   }
 }

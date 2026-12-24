@@ -4,6 +4,11 @@
   },
   "actions": {
     "showDescending": "Mới nhất trước",
-    "showAscending": "Cũ nhất trước"
+    "showAscending": "Cũ nhất trước",
+    "copyShown": "Sao chép mọi nhật ký đang hiện",
+    "save": "Lưu nhật ký đang hiện vào tệp"
+  },
+  "feedback": {
+    "saved": "Đã lưu nhật ký"
   }
 }

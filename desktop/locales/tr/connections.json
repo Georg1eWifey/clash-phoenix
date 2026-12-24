@@ -14,7 +14,8 @@
       "source": "Kaynak",
       "destination": "Hedef",
       "destinationPort": "Hedef Port",
-      "type": "Tip"
+      "type": "Tip",
+      "sniffHost": "Algılanan ana makine"
     },
     "order": {
       "default": "Varsayılan",
@@ -66,5 +67,27 @@
     "invalidDomain": "Enter the current domain or a parent domain with at least two labels.",
     "matchingDomain": "Matching domain",
     "invalidIp": "Enter a valid IP/prefix length: 0–32 for IPv4 or 0–128 for IPv6."
+  },
+  "usage": {
+    "title": "Kullanım",
+    "all": "Tümü",
+    "apps": "Uygulamalar",
+    "sites": "Siteler",
+    "clear": "Geçmişi temizle",
+    "confirm": "Kaydedilen tüm trafik geçmişi silinsin mi?",
+    "direct": "Yalnızca doğrudan",
+    "proxied": "Yalnızca vekil",
+    "lookupOff": "Yapılandırmada işlem arama kapalı.",
+    "today": "Bugün",
+    "week": "7 gün",
+    "month": "30 gün",
+    "off": "Kayıt kapalı",
+    "start": "Kaydı başlat",
+    "stop": "Kaydı durdur",
+    "other": "Diğer",
+    "total": "Toplam",
+    "unknownApp": "Bilinmeyen uygulama",
+    "privacy": "Geçmiş, kullanılan siteleri ve uygulamaları listeler ve 30 gün bu bilgisayarda kalır.",
+    "sampling": "Çok kısa bağlantılar atlanabilir."
   }
 }

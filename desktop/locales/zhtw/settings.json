@@ -27,7 +27,9 @@
       },
       "fields": {
         "autoLaunch": "開機自啟",
-        "silentStart": "靜默啟動"
+        "silentStart": "靜默啟動",
+        "directApps": "不走代理的應用程式",
+        "startWithoutProxy": "啟動時關閉系統代理"
       },
       "notifications": {
         "tunMode": {
@@ -471,6 +473,13 @@
         "actions": "動作",
         "noBackups": "暫無備份",
         "rowsPerPage": "每頁列數"
+      },
+      "folder": {
+        "title": "備份資料夾",
+        "hint": "變更資料夾不會移動現有備份。",
+        "change": "變更…",
+        "open": "開啟",
+        "useDefault": "使用預設位置"
       }
     },
     "misc": {
@@ -488,14 +497,22 @@
         "autoDelayDetection": "自動延遲偵測",
         "autoDelayDetectionInterval": "自動延遲偵測間隔",
         "defaultLatencyTest": "預設測試網址",
-        "defaultLatencyTimeout": "測試逾時"
+        "defaultLatencyTimeout": "測試逾時",
+        "latencyConcurrency": "同時測試的節點數",
+        "speedTest": "節點測速",
+        "enableSpeedTest": "在節點上顯示測速",
+        "speedTestUrl": "測速檔案",
+        "trafficHistory": "記錄流量歷史"
       },
       "tooltips": {
         "autoCloseConnections": "當代理組選中節點或代理模式變動時，關閉已建立的連線",
         "autoSwitchSelectorGroup": "規則模式下，在規則流量未經過的代理組中選擇節點時，將首個包含該組的 select 代理組切換到該組",
         "enableBuiltinEnhanced": "配置檔案的相容性處理",
         "autoDelayDetection": "在背景定時偵測目前節點延遲",
-        "defaultLatencyTest": "僅用於 HTTP 客戶端請求測試，不會對配置檔案產生影響"
+        "defaultLatencyTest": "僅用於 HTTP 客戶端請求測試，不會對配置檔案產生影響",
+        "latencyConcurrency": "數值越大越快。若測試整組時正常節點逾時，請調低。",
+        "enableSpeedTest": "在代理頁的每個節點上新增按鈕。每次測速最多透過該節點下載 50 MB。",
+        "speedTestUrl": "用於下載的大檔案位址，留空則使用預設位址。"
       },
       "options": {
         "proxyLayoutColumns": {
@@ -704,7 +721,8 @@
     },
     "hotkey": {
       "toggles": {
-        "enableGlobal": "啟用全域快速鍵"
+        "enableGlobal": "啟用全域快速鍵",
+        "notification": "使用快速鍵時通知"
       },
       "title": "快速鍵設定",
       "functions": {
@@ -735,6 +753,43 @@
     },
     "sniffer": {
       "title": "網域嗅探"
+    },
+    "directApps": {
+      "listTitle": "一律直連",
+      "description": "開啟虛擬網卡時，這些應用程式的流量仍會經過虛擬網卡，但不會送往代理。",
+      "applying": "正在套用...",
+      "globalMode": "全局模式不使用規則，離開全局模式後此清單才會生效。",
+      "empty": "尚未新增應用程式。",
+      "anyCopy": "任意同名程式",
+      "thisFile": "僅此檔案",
+      "addTitle": "新增應用程式",
+      "fromRunning": "從執行中的應用程式新增",
+      "hideRunning": "隱藏執行中的應用程式",
+      "browse": "瀏覽...",
+      "add": "新增",
+      "added": "已新增",
+      "runningHint": "應用程式在此清單開啟期間連線後才會顯示。請先使用目標應用程式，再重新整理。",
+      "search": "搜尋",
+      "messages": {
+        "invalid": "請輸入檔名或完整路徑，不能包含逗號"
+      }
+    },
+    "networkRules": {
+      "title": "網路規則",
+      "name": "網路名稱",
+      "other": "其他任何網路",
+      "pause": "暫停代理",
+      "current": "目前網路",
+      "unavailable": "無法偵測網路",
+      "offline": "未連接網路",
+      "addCurrent": "為此網路新增規則",
+      "add": "新增規則",
+      "paused": "網路規則已暫停代理。",
+      "resume": "立即恢復",
+      "order": "使用第一條相符的規則，「其他任何網路」最後判斷。",
+      "deleted": "訂閱已刪除",
+      "up": "上移",
+      "down": "下移"
     }
   },
   "feedback": {

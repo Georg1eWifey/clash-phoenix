@@ -29,6 +29,18 @@ notifications:
   appQuit:
     title: A punto de salir
     body: Clash Phoenix está a punto de salir.
+  profilesUpdated:
+    title: Suscripciones
+    body: 'Actualizadas: {updated}.'
+    partial: 'Actualizadas: {updated}. Fallidas: {failed}.'
+  latencyTested:
+    title: Prueba de latencia
+    body: Respondieron {reachable} de {tested} nodos. Abre el menú para ver los resultados.
+    failed: No se pudo hacer la prueba. Comprueba que el núcleo esté en marcha.
+  networkRules:
+    paused: Proxy en pausa
+    resumed: Proxy reanudado
+    switched: Se cambió a {profile}
 service:
   adminInstallPrompt: Instalar el servicio de Clash Phoenix requiere privilegios de administrador.
   adminUninstallPrompt: Desinstalar el servicio de Clash Phoenix requiere privilegios de administrador.
@@ -85,3 +97,5 @@ tray:
     systemProxy: Proxy del sistema
     tun: TUN
     profile: Perfil
+  updateProfiles: Actualizar suscripciones
+  testLatency: Probar latencia

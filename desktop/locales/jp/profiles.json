@@ -58,7 +58,9 @@
       "notices": {
         "forceRefreshCompleted": "Force refresh completed",
         "discardedKeys": "拡張設定またはスクリプトが、アプリ設定で管理される {{keys}} を書き込んだため、その値は破棄されました",
-        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}"
+        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}",
+        "savedWhileOff": "保存しました。オンにすると反映されます。",
+        "retiredKeys": "拡張設定の {{keys}} は機能しなくなりました。代わりにプロファイルの「ルールを編集」「ノードを編集」「プロキシグループを編集」を使ってください。"
       },
       "tooltips": {
         "forceRefreshStaleData": "プロファイルデータが利用できません。クリックして強制的に更新します"
@@ -96,7 +98,8 @@
     "more": {
       "global": {
         "merge": "Global Extend Config",
-        "script": "Global Extend Script"
+        "script": "Global Extend Script",
+        "off": "オフ"
       },
       "chips": {
         "merge": "Merge",
@@ -227,7 +230,8 @@
       },
       "errors": {
         "savedNotApplied": "保存されましたが、まだ適用されていません: {{message}}"
-      }
+      },
+      "changedElsewhere": "開いた後に別の場所で変更されました。エディターを開き直して新しい内容から続けてください。"
     },
     "confirmDelete": {
       "title": "削除を確認",

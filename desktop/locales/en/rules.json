@@ -8,7 +8,13 @@
         "update": "Update"
       }
     },
-    "title": "Rules"
+    "title": "Rules",
+    "changed": "The active profile changed. Try again.",
+    "mismatch": "The core and profile have different rule counts. Editing is unavailable.",
+    "note": "Rule note",
+    "off": "{{count}} off",
+    "turnOff": "Turn off rule",
+    "turnOn": "Turn on rule"
   },
   "feedback": {
     "notifications": {
@@ -78,5 +84,18 @@
       },
       "title": "Edit Rules"
     }
+  },
+  "test": {
+    "bypass": "{{mode}} mode skips rules",
+    "failed": "The site could not be reached.",
+    "hint": "Briefly connects to the site as Clash Phoenix. Rules for other apps don’t apply.",
+    "invalid": "Enter a domain, URL or IP with a valid port.",
+    "none": "No rule matched",
+    "rejected": "The rule refused this connection.",
+    "route": "Policy {{policy}}  →  Node {{node}}",
+    "run": "Test",
+    "show": "Show rule",
+    "site": "Domain, URL or IP",
+    "timeout": "The core did not report a route within 10 seconds."
   }
 }

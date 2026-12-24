@@ -25,8 +25,9 @@
     },
     "labels": {
       "proxyCount": "Proxy Count",
-      "delayCheckReset": "Periksa keterlambatan untuk membatalkan tetap",
-      "nodeCount": "{{count}} node"
+      "nodeCount": "{{count}} node",
+      "pinned": "Disematkan",
+      "pinnedTo": "Disematkan: {{name}}"
     },
     "tooltips": {
       "locate": "Lokasi",
@@ -37,7 +38,12 @@
       "delayCheckUrl": "URL Periksa Keterlambatan",
       "showBasic": "Dasar Proksi",
       "showDetail": "Detail Proksi",
-      "filter": "Filter"
+      "filter": "Filter",
+      "unpin": "Anda menyematkan grup ini ke satu node. Klik agar grup memilih sendiri lagi.",
+      "checkNow": "Periksa node ini sekarang",
+      "delayCheckShown": "Periksa keterlambatan (hanya node yang tampil)",
+      "speedTest": "Uji kecepatan unduh",
+      "stopSpeedTest": "Hentikan uji kecepatan"
     },
     "placeholders": {
       "delayCheckUrl": "URL Periksa Keterlambatan"

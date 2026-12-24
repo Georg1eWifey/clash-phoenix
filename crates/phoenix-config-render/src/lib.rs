@@ -1,3 +1,4 @@
+mod direct_apps;
 mod error;
 mod field;
 mod import;
@@ -5,15 +6,19 @@ mod merge;
 pub mod mihomo_yaml;
 mod script;
 mod seq;
+mod speed_test;
 mod tun;
 
+pub use direct_apps::direct_app_rule;
 pub use error::ImportError;
 pub use import::{add_local_nodes, copy_routing, new_nodes};
 pub use seq::SeqMap;
+pub use speed_test::{SPEED_TEST_GROUP, SpeedTestListener, speed_test_provider_group};
 
 use self::{
+    direct_apps::use_direct_apps,
     field::{lowercase_config_keys, use_lowercase, use_sort},
-    merge::use_merge,
+    merge::{take_retired_keys, use_merge},
     script::use_script,
     seq::use_seq,
     tun::use_tun,
@@ -55,9 +60,13 @@ pub struct RenderSettings {
     pub clash_config: Mapping,
     pub enable_tun: bool,
     pub enable_builtin: bool,
+    pub enable_traffic_history: bool,
     pub socks_enabled: bool,
     pub http_enabled: bool,
     pub enable_external_controller: bool,
+    pub speed_test: Option<SpeedTestListener>,
+    /// Program names or full paths that always connect directly.
+    pub direct_apps: Vec<std::string::String>,
     #[cfg(not(target_os = "windows"))]
     pub redir_enabled: bool,
     #[cfg(target_os = "linux")]
@@ -130,28 +139,46 @@ pub struct RenderedConfig {
     pub exists_keys: HashSet<String>,
     pub logs: HashMap<String, ResultLog>,
     pub discarded_keys: Vec<String>,
+    /// Keys in extensions that no version of the core or this app reads any more.
+    pub retired_keys: Vec<String>,
+}
+
+/// What the extensions did, for the user to read.
+#[derive(Default)]
+struct ExtensionReport {
+    logs: HashMap<String, ResultLog>,
+    retired_keys: Vec<String>,
 }
 
 async fn apply_merge_and_script<Fut: Future<Output = ScriptOutcome> + Send>(
     mut config: Mapping,
     profile_keys: &mut HashSet<String>,
-    chain_logs: &mut HashMap<String, ResultLog>,
+    report: &mut ExtensionReport,
     (merge_item, script_item): (Arc<ChainItem>, Arc<ChainItem>),
     profile_name: &str,
     authoritative: &AuthoritativeFields,
     execute_script: &(impl Fn(String, serde_json::Value, String) -> Fut + Sync),
 ) -> Mapping {
     if let ChainType::Merge(merge) = &merge_item.data {
-        profile_keys.extend(lowercase_config_keys(merge));
+        let mut merge = merge.clone();
+        let retired = take_retired_keys(&mut merge);
+        profile_keys.extend(lowercase_config_keys(&merge));
         let before = authoritative.current(&config);
-        config = use_merge(merge.clone(), config);
+        config = use_merge(merge, config);
         let notes: ResultLog = authoritative
             .overridden(&before, &authoritative.current(&config))
             .into_iter()
             .map(discarded_note)
+            .chain(retired.iter().map(|key| retired_note(key)))
             .collect();
+        for key in retired {
+            let key = String::from(key);
+            if !report.retired_keys.contains(&key) {
+                report.retired_keys.push(key);
+            }
+        }
         if !notes.is_empty() {
-            chain_logs.entry(merge_item.uid.clone()).or_default().extend(notes);
+            report.logs.entry(merge_item.uid.clone()).or_default().extend(notes);
         }
     }
 
@@ -167,7 +194,7 @@ async fn apply_merge_and_script<Fut: Future<Output = ScriptOutcome> + Send>(
                 .into_iter()
                 .map(discarded_note),
         );
-        chain_logs.insert(script_item.uid.clone(), logs);
+        report.logs.insert(script_item.uid.clone(), logs);
     }
 
     config
@@ -348,6 +375,13 @@ fn discarded_note(key: String) -> (String, String) {
     )
 }
 
+fn retired_note(key: &str) -> (String, String) {
+    (
+        "warn".into(),
+        format!("`{key}` has no effect any more; use the rule, proxy and group editors of the profile instead").into(),
+    )
+}
+
 /// 手动 merge/script 前保存 app 最终控制面值,只记录当前存在的键。
 fn snapshot_control_plane(config: &Mapping) -> Mapping {
     let mut snapshot = Mapping::new();
@@ -445,6 +479,20 @@ fn ensure_lan_bind_address(mut config: Mapping) -> Mapping {
     }
 
     config
+}
+
+pub fn process_lookup_disabled(config: &Mapping) -> bool {
+    config
+        .get("find-process-mode")
+        .and_then(Value::as_str)
+        .is_some_and(|mode| mode.eq_ignore_ascii_case("off"))
+}
+
+fn enable_history_process_lookup(config: &mut Mapping, enabled: bool) {
+    // Strict mode only resolves apps when a rule needs a process name.
+    if enabled && !process_lookup_disabled(config) {
+        config.insert("find-process-mode".into(), "always".into());
+    }
 }
 
 fn ensure_tun_default_mtu(mut config: Mapping) -> Mapping {
@@ -752,9 +800,12 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
         clash_config,
         enable_tun,
         enable_builtin,
+        enable_traffic_history,
         socks_enabled,
         http_enabled,
         enable_external_controller,
+        speed_test,
+        direct_apps,
         #[cfg(not(target_os = "windows"))]
         redir_enabled,
         #[cfg(target_os = "linux")]
@@ -766,12 +817,12 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
     );
     let config = apply_sequence_overrides(
         profile.config,
-        profile.rules_item,
+        Arc::clone(&profile.rules_item),
         profile.proxies_item,
         profile.groups_item,
     );
     let mut profile_keys = lowercase_config_keys(&config).collect();
-    let mut chain_logs = HashMap::new();
+    let mut report = ExtensionReport::default();
     let gui_tun_keys = gui_tun_keys(&clash_config);
 
     let config = merge_default_config(
@@ -802,7 +853,7 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
         config = apply_merge_and_script(
             config,
             &mut profile_keys,
-            &mut chain_logs,
+            &mut report,
             overrides,
             &profile.profile_name,
             &authoritative,
@@ -815,19 +866,30 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
     let config = authoritative.enforce(config);
     let config = ensure_tun_default_mtu(config);
     let mut config = ensure_lan_bind_address(config);
+    enable_history_process_lookup(&mut config, enable_traffic_history);
 
     // Any extension or script can still supply groups and rules, so the fallback comes last.
     if adds_nodes {
         import::ensure_routing(&mut config);
     }
-    let config = cleanup_proxy_groups(config);
+    let mut config = cleanup_proxy_groups(config);
+    if let ChainType::Rules(edits) = &profile.rules_item.data {
+        edits.remove_disabled_rules(&mut config);
+    }
+    // After the fallback routing, which is only added while there are no rules. Switching off
+    // the same rule of a profile must not reach these.
+    let mut config = use_direct_apps(config, &direct_apps);
+    if let Some(listener) = &speed_test {
+        speed_test::add_speed_test(&mut config, listener);
+    }
     let config = use_sort(config);
 
     RenderedConfig {
         config,
         exists_keys: profile_keys,
-        logs: chain_logs,
+        logs: report.logs,
         discarded_keys,
+        retired_keys: report.retired_keys,
     }
 }
 
@@ -1300,12 +1362,34 @@ mod tests {
         AuthoritativeFields, ChainItem, ChainType, Mapping, ScriptOutcome, String, apply_merge_and_script,
         cleanup_proxy_groups, ensure_lan_bind_address, lowercase_config_keys,
     };
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashSet;
     use std::future::{Ready, ready};
     use std::sync::Arc;
 
     fn mapping(yaml: &str) -> serde_yaml_ng::Mapping {
         serde_yaml_ng::from_str(yaml).expect("test config should be valid")
+    }
+
+    #[test]
+    fn traffic_history_requests_process_names_unless_lookup_is_explicitly_off() {
+        for source in [
+            "{}",
+            "find-process-mode: strict",
+            "find-process-mode: always",
+            "find-process-mode: off",
+        ] {
+            let original = mapping(source);
+            let mut config = original.clone();
+            super::enable_history_process_lookup(&mut config, false);
+            assert_eq!(config, original);
+            super::enable_history_process_lookup(&mut config, true);
+            if source == "find-process-mode: off" {
+                assert!(super::process_lookup_disabled(&config));
+                assert_eq!(config, original);
+            } else {
+                assert_eq!(config, mapping("find-process-mode: always"));
+            }
+        }
     }
 
     #[test]
@@ -1343,6 +1427,93 @@ mod tests {
         assert_eq!(export, runtime.replacen("a'b.*", "'a''b.*'", 1));
     }
 
+    fn render_settings() -> super::RenderSettings {
+        super::RenderSettings {
+            clash_config: Mapping::new(),
+            enable_tun: false,
+            enable_builtin: false,
+            enable_traffic_history: false,
+            socks_enabled: false,
+            http_enabled: false,
+            enable_external_controller: false,
+            speed_test: None,
+            direct_apps: Vec::new(),
+            #[cfg(not(target_os = "windows"))]
+            redir_enabled: false,
+            #[cfg(target_os = "linux")]
+            tproxy_enabled: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn disabled_rules_are_filtered_after_every_source() {
+        for source in ["profile", "merge", "script"] {
+            let rules = "rules: [' DOMAIN,Case.test,DIRECT ', 'DOMAIN,case.test,DIRECT', 'MATCH,REJECT']";
+            let item = |data| Some(Arc::new(ChainItem { uid: "".into(), data }));
+            let edits = super::SeqMap {
+                disabled: vec!["DOMAIN,Case.test,DIRECT".into(), "missing".into()],
+                ..Default::default()
+            };
+            let chain = super::RenderChain {
+                rules_item: item(ChainType::Rules(edits)),
+                merge_item: if source == "merge" {
+                    item(ChainType::Merge(mapping(rules)))
+                } else {
+                    None
+                },
+                script_item: if source == "script" {
+                    item(ChainType::Script(rules.into()))
+                } else {
+                    None
+                },
+                ..Default::default()
+            };
+            let profile = super::RenderProfile::new(
+                mapping(if source == "profile" { rules } else { "{}" }),
+                "test".into(),
+                chain,
+            );
+            let config = super::render(profile, render_settings(), None, apply_script_fixture)
+                .await
+                .config;
+            assert_eq!(
+                config["rules"],
+                mapping("rules: ['DOMAIN,case.test,DIRECT','MATCH,REJECT']")["rules"],
+                "{source}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_disabled_rule_does_not_reach_an_app_without_proxy() {
+        let rules = "rules: ['PROCESS-NAME,game.exe,DIRECT', 'MATCH,REJECT']";
+        for (apps, expected) in [
+            (vec![], "rules: ['MATCH,REJECT']"),
+            (vec!["game.exe".to_owned()], rules),
+        ] {
+            let edits = super::SeqMap {
+                disabled: vec!["PROCESS-NAME,game.exe,DIRECT".into()],
+                ..Default::default()
+            };
+            let chain = super::RenderChain {
+                rules_item: Some(Arc::new(ChainItem {
+                    uid: "".into(),
+                    data: ChainType::Rules(edits),
+                })),
+                ..Default::default()
+            };
+            let settings = super::RenderSettings {
+                direct_apps: apps,
+                ..render_settings()
+            };
+            let profile = super::RenderProfile::new(mapping(rules), "test".into(), chain);
+            let config = super::render(profile, settings, None, apply_script_fixture)
+                .await
+                .config;
+            assert_eq!(config["rules"], mapping(expected)["rules"]);
+        }
+    }
+
     async fn render_with_added_node(rules: &str, groups: &str, script: &str) -> (Mapping, Mapping) {
         let item = |data| Some(Arc::new(ChainItem { uid: "".into(), data }));
         let seq = |append: &str| {
@@ -1359,18 +1530,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        let settings = super::RenderSettings {
-            clash_config: Mapping::new(),
-            enable_tun: false,
-            enable_builtin: false,
-            socks_enabled: false,
-            http_enabled: false,
-            enable_external_controller: false,
-            #[cfg(not(target_os = "windows"))]
-            redir_enabled: false,
-            #[cfg(target_os = "linux")]
-            tproxy_enabled: false,
-        };
+        let settings = render_settings();
         let config = super::render(profile, settings, None, apply_script_fixture)
             .await
             .config;
@@ -1443,11 +1603,11 @@ hosts: {script.example: "192.0.2.4"}"#;
             };
             let profile_name = "test-profile";
             let mut keys = HashSet::new();
-            let mut logs = HashMap::new();
+            let mut report = super::ExtensionReport::default();
             let config = apply_merge_and_script(
                 config,
                 &mut keys,
-                &mut logs,
+                &mut report,
                 (
                     merge_item("global-merge"),
                     Arc::new(ChainItem {
@@ -1463,7 +1623,7 @@ hosts: {script.example: "192.0.2.4"}"#;
             let config = apply_merge_and_script(
                 config,
                 &mut keys,
-                &mut logs,
+                &mut report,
                 (
                     merge_item("profile-merge"),
                     Arc::new(ChainItem {
@@ -1492,7 +1652,7 @@ hosts: {script.example: "192.0.2.4"}"#;
             }
             for uid in ["global-merge", "global-script", "profile-merge", "profile-script"] {
                 assert!(
-                    logs[uid]
+                    report.logs[uid]
                         .iter()
                         .any(|(_, message)| message.contains("dns.nameserver-policy"))
                 );
@@ -1539,11 +1699,11 @@ hosts: {script.example: "192.0.2.4"}"#;
 
         let profile_name = "test-profile";
         let authoritative = AuthoritativeFields::capture(&config, &[], Mapping::new());
-        let mut logs = HashMap::new();
+        let mut report = super::ExtensionReport::default();
         let config = apply_merge_and_script(
             config,
             &mut exists_keys,
-            &mut logs,
+            &mut report,
             (global_merge, global_script),
             profile_name,
             &authoritative,
@@ -1553,7 +1713,7 @@ hosts: {script.example: "192.0.2.4"}"#;
         let config = apply_merge_and_script(
             config,
             &mut exists_keys,
-            &mut logs,
+            &mut report,
             (profile_merge, profile_script),
             profile_name,
             &authoritative,

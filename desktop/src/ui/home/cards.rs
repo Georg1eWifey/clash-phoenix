@@ -1,17 +1,19 @@
 //! Dashboard cards and their actions.
 
 use gpui::{
-    AnyElement, App, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, img, prelude::FluentBuilder as _, px,
-    relative, rgb,
+    AnyElement, App, AppContext as _, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, img,
+    prelude::FluentBuilder as _, px, relative, rgb,
 };
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _,
+    ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
     checkbox::Checkbox,
     menu::{DropdownMenu as _, PopupMenuItem},
     scroll::ScrollableElement as _,
 };
+
+use serde_json::Value;
 
 use super::{Home, PRESET, Sort, visible};
 use crate::{
@@ -27,7 +29,7 @@ use crate::{
     },
 };
 
-/// `(home_cards key, settings label key, fallback)` in dialog order.
+/// `(home_cards key, settings label key, fallback)` in the default order.
 pub(super) const CARD_SETTINGS: [(&str, &str, &str); 9] = [
     ("profile", "profile", "Profile Card"),
     ("proxy", "currentProxy", "Current Proxy Card"),
@@ -39,6 +41,179 @@ pub(super) const CARD_SETTINGS: [(&str, &str, &str); 9] = [
     ("clashinfo", "clashInfo", "Clash Info Cards"),
     ("systeminfo", "systemInfo", "System Info Cards"),
 ];
+
+/// The key under `home_cards` that holds the user's order. Its other entries are switches.
+pub(super) const ORDER: &str = "order";
+
+/// Every card once: the stored order first, then any card it does not mention, in default order.
+pub(super) fn card_order(home_cards: Option<&Value>) -> Vec<&'static str> {
+    let stored = home_cards
+        .and_then(|cards| cards.get(ORDER))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str);
+    let mut order = Vec::with_capacity(CARD_SETTINGS.len());
+    for name in stored.chain(CARD_SETTINGS.iter().map(|(key, ..)| *key)) {
+        if let Some((key, ..)) = CARD_SETTINGS.iter().find(|(key, ..)| *key == name)
+            && !order.contains(key)
+        {
+            order.push(*key);
+        }
+    }
+    order
+}
+
+pub(super) fn is_default_order(order: &[&str]) -> bool {
+    order.iter().copied().eq(CARD_SETTINGS.iter().map(|(key, ..)| *key))
+}
+
+/// Moves the card at `from` to `to`, shifting the ones between.
+fn moved(mut order: Vec<&'static str>, from: usize, to: usize) -> Vec<&'static str> {
+    if from < order.len() && to < order.len() {
+        let card = order.remove(from);
+        order.insert(to, card);
+    }
+    order
+}
+
+/// Rows of one or two cards. Traffic always takes a whole row, as does every card in a narrow
+/// window; a half-width card that finds no partner stretches, so no order leaves a hole.
+fn pack(cards: &[&'static str], wide: bool) -> Vec<(&'static str, Option<&'static str>)> {
+    let mut rows = Vec::new();
+    let mut waiting = None;
+    for &card in cards {
+        if !wide || card == "traffic" {
+            rows.extend(waiting.take().map(|left| (left, None)));
+            rows.push((card, None));
+        } else if let Some(left) = waiting.take() {
+            rows.push((left, Some(card)));
+        } else {
+            waiting = Some(card);
+        }
+    }
+    rows.extend(waiting.map(|left| (left, None)));
+    rows
+}
+
+#[derive(Clone)]
+struct DraggedCard {
+    key: &'static str,
+    label: gpui::SharedString,
+}
+
+impl Render for DraggedCard {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(10.))
+            .py(px(4.))
+            .rounded(px(6.))
+            .bg(cx.theme().muted)
+            .text_color(cx.theme().foreground)
+            .child(self.label.clone())
+    }
+}
+
+impl Home {
+    /// Reorders the dialog's draft; `None` restores the default order.
+    fn reorder_cards(&mut self, change: Option<(&str, CardMove)>, cx: &mut Context<Self>) {
+        let Some(draft) = &mut self.cards_draft else { return };
+        let order = match change {
+            None => CARD_SETTINGS.iter().map(|(key, ..)| *key).collect(),
+            Some((key, change)) => {
+                let order = card_order(Some(&Value::Object(draft.clone())));
+                let Some(from) = order.iter().position(|card| *card == key) else {
+                    return;
+                };
+                let to = match change {
+                    CardMove::Up => from.saturating_sub(1),
+                    CardMove::Down => from + 1,
+                    CardMove::Onto(target) => order.iter().position(|card| *card == target).unwrap_or(from),
+                };
+                moved(order, from, to)
+            }
+        };
+        draft.insert(ORDER.into(), order.into());
+        cx.notify();
+    }
+}
+
+#[derive(Clone, Copy)]
+enum CardMove {
+    Up,
+    Down,
+    Onto(&'static str),
+}
+
+fn move_button(home: &WeakEntity<Home>, key: &'static str, change: CardMove, enabled: bool) -> Button {
+    let (id, icon, label) = match change {
+        CardMove::Up => ("card-up", IconName::ArrowUp, tr("home.page.settings.moveUp", "Move up")),
+        _ => (
+            "card-down",
+            IconName::ArrowDown,
+            tr("home.page.settings.moveDown", "Move down"),
+        ),
+    };
+    let home = home.clone();
+    Button::new(gpui::SharedString::from(format!("{id}-{key}")))
+        .ghost()
+        .xsmall()
+        .icon(icon)
+        .accessibility_label(label.clone())
+        .tooltip(label)
+        .disabled(!enabled)
+        .on_click(move |_, _, cx| {
+            let _ = home.update(cx, |view, cx| view.reorder_cards(Some((key, change)), cx));
+        })
+}
+
+fn card_rows(home: &WeakEntity<Home>, draft: &serde_json::Map<String, Value>, cx: &App) -> Vec<AnyElement> {
+    let order = card_order(Some(&Value::Object(draft.clone())));
+    let last = order.len().saturating_sub(1);
+    let accent = cx.theme().primary;
+    order
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, key)| {
+            let (_, label, fallback) = CARD_SETTINGS.into_iter().find(|(card, ..)| *card == key)?;
+            let label = tr(&format!("home.page.settings.cards.{label}"), fallback);
+            let dragged = DraggedCard {
+                key,
+                label: label.clone().into(),
+            };
+            let (toggle_home, drop_home) = (home.clone(), home.clone());
+            let checkbox = Checkbox::new(key)
+                .checked(draft.get(key).and_then(Value::as_bool).unwrap_or(false))
+                .label(label)
+                .on_click(move |checked, _, cx| {
+                    let _ = toggle_home.update(cx, |view, cx| {
+                        if let Some(draft) = &mut view.cards_draft {
+                            draft.insert(key.into(), (*checked).into());
+                        }
+                        cx.notify();
+                    });
+                });
+            Some(
+                row()
+                    .id(gpui::SharedString::from(format!("card-row-{key}")))
+                    .gap(px(4.))
+                    .rounded(px(6.))
+                    .child(material("DragIndicatorRounded", 18., cx.theme().muted_foreground))
+                    .child(div().flex_1().min_w_0().child(checkbox))
+                    .child(move_button(home, key, CardMove::Up, index > 0))
+                    .child(move_button(home, key, CardMove::Down, index < last))
+                    .on_drag(dragged, |card, _, _, cx| cx.new(|_| card.clone()))
+                    .drag_over::<DraggedCard>(move |style, _, _, _| style.bg(accent.opacity(0.15)))
+                    .on_drop(move |card: &DraggedCard, _, cx| {
+                        let _ = drop_home.update(cx, |view, cx| {
+                            view.reorder_cards(Some((card.key, CardMove::Onto(key))), cx);
+                        });
+                    })
+                    .into_any_element(),
+            )
+        })
+        .collect()
+}
 
 fn paper(cx: &App) -> Hsla {
     cx.theme().background
@@ -293,23 +468,22 @@ pub(super) fn open_cards_dialog(home: WeakEntity<Home>, window: &mut Window, cx:
             .upgrade()
             .and_then(|h| h.read(cx).cards_draft.clone())
             .unwrap_or_default();
-        let list = column()
-            .gap(px(4.))
-            .py(px(8.))
-            .children(CARD_SETTINGS.into_iter().map(|(key, label, fallback)| {
-                let home = home.clone();
-                Checkbox::new(key)
-                    .checked(draft.get(key).and_then(serde_json::Value::as_bool).unwrap_or(false))
-                    .label(tr(&format!("home.page.settings.cards.{label}"), fallback))
-                    .on_click(move |checked, _, cx| {
-                        let _ = home.update(cx, |view, cx| {
-                            if let Some(draft) = &mut view.cards_draft {
-                                draft.insert(key.into(), (*checked).into());
-                            }
-                            cx.notify();
-                        });
-                    })
-            }));
+        let reset_home = home.clone();
+        let default_order = is_default_order(&card_order(Some(&Value::Object(draft.clone()))));
+        // Scrolls in a short window so the buttons below stay in reach.
+        let list = div()
+            .id("cards-list")
+            .max_h((window.viewport_size().height - px(260.)).max(px(120.)))
+            .overflow_y_scroll()
+            .child(column().gap(px(4.)).py(px(8.)).children(card_rows(&home, &draft, cx)));
+        let reset = Button::new("cards-reset")
+            .ghost()
+            .small()
+            .label(tr("shared.actions.resetToDefault", "Reset to Default"))
+            .disabled(default_order)
+            .on_click(move |_, _, cx| {
+                let _ = reset_home.update(cx, |view, cx| view.reorder_cards(None, cx));
+            });
         let (cancel_home, save_home) = (home.clone(), home.clone());
         let footer = row()
             .w_full()
@@ -345,6 +519,7 @@ pub(super) fn open_cards_dialog(home: WeakEntity<Home>, window: &mut Window, cx:
             )
             .bg(paper(cx))
             .child(list)
+            .child(row().child(reset))
             .footer(footer)
     });
 }
@@ -354,60 +529,35 @@ impl Home {
         let wide = width >= 900.;
         let small_header = wide && width < 1090.;
         let verge = std::sync::Arc::clone(&self.snapshot.verge);
-        let mut cards: Vec<(bool, Div)> = Vec::new();
-        let on = |key: &str| visible(&verge, key);
-        if on("profile") {
-            cards.push((false, self.profile_card(cx)));
-        }
-        if on("proxy") {
-            cards.push((false, self.node_card(small_header, cx)));
-        }
-        if on("network") {
-            cards.push((false, self.network_card(cx)));
-        }
-        if on("mode") {
-            cards.push((false, self.mode_card(cx)));
-        }
-        if on("traffic") {
-            cards.push((
-                true,
-                shell(
-                    icon_box("SpeedOutlined", cx.theme().secondary),
-                    title_text(tr("home.page.cards.trafficStats", "Traffic Stats")),
-                    None,
-                    self.traffic.clone(),
-                    cx,
-                ),
-            ));
-        }
-        if on("test") {
-            cards.push((false, self.test_card(cx)));
-        }
-        if on("ip") {
-            cards.push((false, self.ip_card(cx)));
-        }
-        if on("clashinfo") {
-            cards.push((false, self.clash_card(cx)));
-        }
-        if on("systeminfo") {
-            cards.push((false, self.system_card(cx)));
-        }
+        let mut shown = card_order(verge.home_cards.as_ref());
+        shown.retain(|key| visible(&verge, key));
+        let card = |key: &str| match key {
+            "profile" => Some(self.profile_card(cx)),
+            "proxy" => Some(self.node_card(small_header, cx)),
+            "network" => Some(self.network_card(cx)),
+            "mode" => Some(self.mode_card(cx)),
+            "traffic" => Some(shell(
+                icon_box("SpeedOutlined", cx.theme().secondary),
+                title_text(tr("home.page.cards.trafficStats", "Traffic Stats")),
+                None,
+                self.traffic.clone(),
+                cx,
+            )),
+            "test" => Some(self.test_card(cx)),
+            "ip" => Some(self.ip_card(cx)),
+            "clashinfo" => Some(self.clash_card(cx)),
+            "systeminfo" => Some(self.system_card(cx)),
+            _ => None,
+        };
         let mut grid = column().w_full().gap(px(12.)).p(px(12.));
-        let mut pending: Option<Div> = None;
-        for (full, card) in cards {
-            if full || !wide {
-                if let Some(left) = pending.take() {
-                    grid = grid.child(row().items_stretch().child(left));
-                }
-                grid = grid.child(row().items_stretch().child(card));
-            } else if let Some(left) = pending.take() {
-                grid = grid.child(row().items_stretch().gap(px(12.)).child(left).child(card));
-            } else {
-                pending = Some(card);
-            }
-        }
-        if let Some(left) = pending {
-            grid = grid.child(row().items_stretch().child(left));
+        for (left, right) in pack(&shown, wide) {
+            grid = grid.child(
+                row()
+                    .items_stretch()
+                    .gap(px(12.))
+                    .children(card(left))
+                    .children(right.and_then(card)),
+            );
         }
         grid
     }
@@ -1761,4 +1911,89 @@ fn info_rows(rows: Vec<(String, AnyElement)>, cx: &App) -> Div {
             let rule = (i + 1 < count).then(|| div().h(px(1.)).w_full().bg(divider(cx)).into_any_element());
             std::iter::once(line).chain(rule)
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const DEFAULT: [&str; 9] = [
+        "profile",
+        "proxy",
+        "network",
+        "mode",
+        "traffic",
+        "test",
+        "ip",
+        "clashinfo",
+        "systeminfo",
+    ];
+
+    #[test]
+    fn a_stored_order_wins_and_unmentioned_cards_follow() {
+        assert_eq!(card_order(None), DEFAULT);
+        assert_eq!(card_order(Some(&json!({"ip": false}))), DEFAULT);
+        assert_eq!(card_order(Some(&json!({"order": "nonsense"}))), DEFAULT);
+        assert!(is_default_order(&card_order(Some(&json!({"order": []})))));
+
+        let stored = json!({"order": ["ip", "weather", 7, "mode", "ip"]});
+        assert_eq!(
+            card_order(Some(&stored)),
+            [
+                "ip",
+                "mode",
+                "profile",
+                "proxy",
+                "network",
+                "traffic",
+                "test",
+                "clashinfo",
+                "systeminfo"
+            ]
+        );
+        assert_eq!(moved(vec!["a", "b", "c"], 2, 0), ["c", "a", "b"]);
+        assert_eq!(moved(vec!["a", "b", "c"], 0, 3), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn the_default_order_keeps_the_original_layout() {
+        assert_eq!(
+            pack(&DEFAULT, true),
+            [
+                ("profile", Some("proxy")),
+                ("network", Some("mode")),
+                ("traffic", None),
+                ("test", Some("ip")),
+                ("clashinfo", Some("systeminfo")),
+            ]
+        );
+    }
+
+    #[test]
+    fn every_order_and_selection_fills_each_row_exactly_once() {
+        // Every rotation of the cards, with every subset of them shown.
+        for shift in 0..DEFAULT.len() {
+            let mut order = DEFAULT;
+            order.rotate_left(shift);
+            for mask in 0..1_u32 << order.len() {
+                let shown: Vec<_> = (0..order.len())
+                    .filter(|i| mask & (1 << i) != 0)
+                    .map(|i| order[i])
+                    .collect();
+                for wide in [false, true] {
+                    let rows = pack(&shown, wide);
+                    let placed: Vec<_> = rows
+                        .iter()
+                        .flat_map(|&(left, right)| [Some(left), right])
+                        .flatten()
+                        .collect();
+                    assert_eq!(placed, shown);
+                    for (left, right) in rows {
+                        assert!(right.is_none() || (wide && left != "traffic" && right != Some("traffic")));
+                    }
+                }
+            }
+        }
+    }
 }

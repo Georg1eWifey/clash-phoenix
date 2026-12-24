@@ -171,7 +171,9 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
             }
             for effect in effects.after_commit {
                 match effect {
+                    AfterCommit::TrafficHistory => crate::core::traffic_history::publish_settings(&verge.data_arc()),
                     AfterCommit::BackupSettings => auto_backup::publish_settings(&verge.data_arc()),
+                    AfterCommit::NetworkRules => super::network_rules::settings_changed(),
                 }
             }
             announce(Refresh::Verge);

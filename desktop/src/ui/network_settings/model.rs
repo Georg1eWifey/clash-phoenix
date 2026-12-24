@@ -251,7 +251,7 @@ pub(super) fn compute_sysproxy_indicator(
         let Some(port) = embedded_port else {
             return false;
         };
-        auto.enable && auto.url == crate::utils::server::pac_url(port)
+        auto.enable && crate::utils::server::is_pac_url(&auto.url, port)
     } else {
         let Some(sys) = sys_proxy else {
             return false;

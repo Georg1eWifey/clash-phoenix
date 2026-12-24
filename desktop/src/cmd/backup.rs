@@ -7,6 +7,19 @@ pub async fn create_local_backup() -> CmdResult<()> {
     feat::create_local_backup().await.stringify_err()
 }
 
+pub async fn local_backup_folder() -> CmdResult<(std::path::PathBuf, bool)> {
+    feat::local_backup_folder().await.stringify_err()
+}
+
+pub async fn set_local_backup_dir(dir: Option<std::string::String>) -> CmdResult<()> {
+    feat::set_local_backup_dir(dir.map(Into::into)).await.stringify_err()
+}
+
+pub async fn open_local_backup_folder() -> CmdResult<()> {
+    let dir = crate::utils::dirs::local_backup_dir().await.stringify_err()?;
+    open::that(dir).stringify_err()
+}
+
 pub async fn list_local_backup() -> CmdResult<Vec<LocalBackupFile>> {
     feat::list_local_backup().await.stringify_err()
 }

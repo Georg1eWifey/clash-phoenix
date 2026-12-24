@@ -58,7 +58,9 @@
       "notices": {
         "forceRefreshCompleted": "Force refresh completed",
         "discardedKeys": "Extensions wrote {{keys}}, which Settings manages, so those values were discarded",
-        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}"
+        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}",
+        "savedWhileOff": "Saved. It takes effect when you switch it on.",
+        "retiredKeys": "{{keys}} in your extensions no longer does anything. Use Edit Rules, Edit Proxies or Edit Proxy Groups on the profile instead."
       },
       "tooltips": {
         "forceRefreshStaleData": "Profile data is unavailable; click to force a refresh"
@@ -96,7 +98,8 @@
     "more": {
       "global": {
         "merge": "Global Extend Config",
-        "script": "Global Extend Script"
+        "script": "Global Extend Script",
+        "off": "Off"
       },
       "chips": {
         "merge": "Merge",
@@ -227,7 +230,8 @@
       },
       "errors": {
         "savedNotApplied": "Saved, but not applied yet: {{message}}"
-      }
+      },
+      "changedElsewhere": "This was changed somewhere else after you opened it. Reopen the editor to continue from the new version."
     },
     "confirmDelete": {
       "title": "Confirm deletion",

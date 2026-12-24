@@ -29,6 +29,18 @@ notifications:
   appQuit:
     title: Скорый выход
     body: Clash Phoenix скоро завершит работу.
+  profilesUpdated:
+    title: Подписки
+    body: 'Обновлено: {updated}.'
+    partial: 'Обновлено: {updated}. Ошибок: {failed}.'
+  latencyTested:
+    title: Проверка задержки
+    body: Ответили {reachable} из {tested} узлов. Результаты в меню.
+    failed: Проверка не выполнена. Убедитесь, что ядро запущено.
+  networkRules:
+    paused: Прокси приостановлен
+    resumed: Прокси возобновлён
+    switched: Переключено на {profile}
 service:
   adminInstallPrompt: Для установки службы Clash Phoenix требуются права администратора.
   adminUninstallPrompt: Для удаления службы Clash Phoenix требуются права администратора.
@@ -85,3 +97,5 @@ tray:
     systemProxy: Системный прокси
     tun: TUN
     profile: Профиль
+  updateProfiles: Обновить подписки
+  testLatency: Проверить задержку

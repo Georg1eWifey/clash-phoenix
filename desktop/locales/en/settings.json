@@ -27,7 +27,9 @@
       },
       "fields": {
         "autoLaunch": "Auto Launch",
-        "silentStart": "Silent Start"
+        "silentStart": "Silent Start",
+        "directApps": "Apps Without Proxy",
+        "startWithoutProxy": "Start With System Proxy Off"
       },
       "notifications": {
         "tunMode": {
@@ -471,6 +473,13 @@
         "actions": "Actions",
         "noBackups": "No backups available",
         "rowsPerPage": "Rows per page"
+      },
+      "folder": {
+        "title": "Backup folder",
+        "hint": "Changing the folder does not move existing backups.",
+        "change": "Change…",
+        "open": "Open",
+        "useDefault": "Use default"
       }
     },
     "misc": {
@@ -488,14 +497,22 @@
         "autoDelayDetection": "Auto Delay Detection",
         "autoDelayDetectionInterval": "Auto Delay Detection Interval",
         "defaultLatencyTest": "Default Latency Test",
-        "defaultLatencyTimeout": "Default Latency Timeout"
+        "defaultLatencyTimeout": "Default Latency Timeout",
+        "latencyConcurrency": "Nodes Tested at Once",
+        "speedTest": "Node Speed Test",
+        "enableSpeedTest": "Show Speed Test on Nodes",
+        "speedTestUrl": "Speed Test File",
+        "trafficHistory": "Record traffic history"
       },
       "tooltips": {
         "autoCloseConnections": "Terminate established connections when the proxy group selection or proxy mode changes",
         "autoSwitchSelectorGroup": "In rule mode, selecting a node in a group that rule traffic does not reach also switches the first select group containing it to that group",
         "enableBuiltinEnhanced": "Compatibility handling for the configuration file",
         "autoDelayDetection": "Periodically test the current node latency in the background",
-        "defaultLatencyTest": "Used for HTTP client request testing only and won't make a difference to the configuration file"
+        "defaultLatencyTest": "Used for HTTP client request testing only and won't make a difference to the configuration file",
+        "latencyConcurrency": "Higher is faster. Lower it if good nodes time out when you test a whole group.",
+        "enableSpeedTest": "Adds a button to each node on the Proxies page. One test downloads up to 50 MB through that node.",
+        "speedTestUrl": "Address of a large file to download. Leave it empty for the default."
       },
       "options": {
         "proxyLayoutColumns": {
@@ -704,7 +721,8 @@
     },
     "hotkey": {
       "toggles": {
-        "enableGlobal": "Enable Global Hotkey"
+        "enableGlobal": "Enable Global Hotkey",
+        "notification": "Notify When a Hotkey Is Used"
       },
       "title": "Hotkey Setting",
       "functions": {
@@ -735,6 +753,43 @@
     },
     "sniffer": {
       "title": "Sniffer"
+    },
+    "directApps": {
+      "listTitle": "Always connect directly",
+      "description": "With TUN on, traffic from these apps still passes through the virtual adapter, but is never sent to a proxy.",
+      "applying": "Applying...",
+      "globalMode": "Rules are not used in Global mode, so this list has no effect until you leave it.",
+      "empty": "No apps added.",
+      "anyCopy": "Any copy",
+      "thisFile": "This exact file",
+      "addTitle": "Add an app",
+      "fromRunning": "Add from running apps",
+      "hideRunning": "Hide running apps",
+      "browse": "Browse...",
+      "add": "Add",
+      "added": "Added",
+      "runningHint": "Apps show up when they connect while this list is open. Use yours for a moment, then refresh.",
+      "search": "Search",
+      "messages": {
+        "invalid": "Enter a file name or a full path, without commas"
+      }
+    },
+    "networkRules": {
+      "title": "Network Rules",
+      "name": "Network name",
+      "other": "Any other network",
+      "pause": "Pause proxy",
+      "current": "Current network",
+      "unavailable": "Network detection unavailable",
+      "offline": "No network connected",
+      "addCurrent": "Add rule for this network",
+      "add": "Add rule",
+      "paused": "A network rule paused the proxy.",
+      "resume": "Resume now",
+      "order": "The first match wins. Any other network is checked last.",
+      "deleted": "Profile deleted",
+      "up": "Move up",
+      "down": "Move down"
     }
   },
   "feedback": {

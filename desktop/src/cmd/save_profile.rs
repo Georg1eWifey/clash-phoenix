@@ -7,6 +7,7 @@ use crate::{
         profile_import::{NodeTarget, prepare_add},
         profiles::{PROFILE_WRITE_LOCK, attach_proxy_companion},
         read_profile_item_file,
+        rules::{RuleEdit, RuleTarget, edit_companion},
     },
     core::auto_backup::{self, AutoBackupTrigger},
     core::{
@@ -22,7 +23,12 @@ use tristr::alias::String;
 pub async fn add_profile_nodes(uid: std::string::String, links: std::string::String) -> CmdResult<ValidationOutcome> {
     let _write = PROFILE_WRITE_LOCK.lock().await;
     let root = dirs::app_profiles_dir().stringify_err()?;
-    let snapshot = Config::profiles().await.data_arc();
+    let mut snapshot = (**Config::profiles().await.data_arc()).clone();
+    // Nothing a switched-off extension says can affect the added nodes.
+    let verge = Config::verge().await.latest_arc();
+    if let Some(items) = &mut snapshot.items {
+        items.retain(|item| item.uid.as_deref().is_none_or(|uid| verge.applies_extension(uid)));
+    }
     let target = uid.clone();
     let edit = tokio::task::spawn_blocking(move || prepare_add(&root, &snapshot, &target, &links))
         .await
@@ -64,6 +70,45 @@ pub async fn save_profile_file(
     save_locked(index, file_data, None).await
 }
 
+/// Saves what an editor made of `original`, unless the file says something else by now.
+pub(crate) async fn save_edited_profile_file(
+    index: std::string::String,
+    content: std::string::String,
+    original: &str,
+    changed: std::string::String,
+) -> CmdResult<ValidationOutcome> {
+    let _write = PROFILE_WRITE_LOCK.lock().await;
+    if super::read_profile_file(index.clone()).await? != original {
+        return Err(changed.into());
+    }
+    save_locked(index.into(), content.into(), None).await
+}
+
+pub(crate) async fn edit_rule(
+    target: RuleTarget,
+    rule: std::string::String,
+    edit: RuleEdit,
+    changed: std::string::String,
+) -> CmdResult<ValidationOutcome> {
+    update_rules(target, changed, |raw| edit_companion(raw, &rule, edit)).await
+}
+
+pub(crate) async fn update_rules(
+    target: RuleTarget,
+    changed: std::string::String,
+    update: impl FnOnce(&str) -> anyhow::Result<std::string::String>,
+) -> CmdResult<ValidationOutcome> {
+    let _write = PROFILE_WRITE_LOCK.lock().await;
+    let profiles = Config::profiles().await.data_arc();
+    if RuleTarget::current(&profiles).as_ref() != Some(&target) {
+        return Err(changed.into());
+    }
+    let item = profiles.get_item(&target.rules_uid).stringify_err()?;
+    let original = read_profile_item_file(item.file.as_deref()).await.stringify_err()?;
+    let content = update(&original).stringify_err()?;
+    save_locked(target.rules_uid.into(), content.into(), Some(original)).await
+}
+
 async fn save_locked(index: String, file_data: String, expected: Option<String>) -> CmdResult<ValidationOutcome> {
     let backup_trigger = match index.as_str() {
         "Merge" => Some(AutoBackupTrigger::GlobalMerge),
@@ -79,7 +124,8 @@ async fn save_locked(index: String, file_data: String, expected: Option<String>)
         let is_merge = item.itype.as_ref().is_some_and(|t| t == "merge");
         let path = item.file.clone().ok_or("file field is null")?;
         let is_script = item.itype.as_ref().is_some_and(|t| t == "script") || path.ends_with(".js");
-        let affects_runtime = profiles_guard.affects_runtime(&index);
+        let affects_runtime =
+            Config::verge().await.latest_arc().applies_extension(&index) && profiles_guard.affects_runtime(&index);
         (path, is_merge, is_script, affects_runtime)
     };
 

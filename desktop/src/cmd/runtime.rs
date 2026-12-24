@@ -19,3 +19,7 @@ pub async fn get_runtime_yaml() -> CmdResult<std::string::String> {
 pub fn take_discarded_keys_notice() -> Option<std::string::String> {
     crate::enhance::take_discarded_keys_notice().map(Into::into)
 }
+
+pub fn take_retired_keys_notice() -> Option<std::string::String> {
+    crate::enhance::take_retired_keys_notice().map(Into::into)
+}

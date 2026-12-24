@@ -1,4 +1,6 @@
 mod book;
+mod edit;
+mod tester;
 
 use super::{
     kit::{button, column, empty, error, muted, notice, page, row, run, tr},
@@ -12,6 +14,7 @@ use gpui::{
     ScrollStrategy, StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle, Window, div,
     prelude::FluentBuilder as _, px, uniform_list,
 };
+use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, button::ButtonVariants as _};
 use phoenix_mihomo::models::RuleProvider;
 use std::{ops::Range, sync::Arc};
@@ -38,12 +41,38 @@ impl RuleSource {
     }
 }
 
+pub(super) fn rule_switch(
+    id: impl Into<gpui::ElementId>,
+    checked: bool,
+    enabled: bool,
+    cx: &gpui::App,
+    action: impl Fn(&bool, &mut Window, &mut gpui::App) + 'static,
+) -> gpui::Stateful<gpui::Div> {
+    let label = if checked {
+        tr("rules.page.turnOff", "Turn off rule")
+    } else {
+        tr("rules.page.turnOn", "Turn on rule")
+    };
+    super::kit::toggle(id, checked, enabled, cx, action)
+        .role(gpui::Role::Button)
+        .aria_label(label.clone())
+        .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(label.clone()).build(window, cx))
+        .focus_visible(|style| style.opacity(1.).border_2().border_color(cx.theme().ring))
+}
+
 pub(super) struct Rules {
     book: Arc<RuleBook>,
     sources: Arc<Vec<RuleProvider>>,
     provider_error: Option<String>,
     loading_providers: bool,
     providers: bool,
+    tester: tester::Tester,
+    edits: Option<Arc<edit::Edits>>,
+    edit_error: Option<String>,
+    note_rule: Option<String>,
+    note_input: Entity<InputState>,
+    saving: bool,
+    off: bool,
     search: Entity<Search>,
     filter: Filter,
     visible: Option<Vec<u32>>,
@@ -64,11 +93,28 @@ impl Rules {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| Search::new(window, cx));
         cx.subscribe(&search, |this, _, filter: &Filter, cx| {
+            if matches!((&this.filter, filter), (Filter::All, Filter::All)) {
+                return;
+            }
             this.filter = filter.clone();
             this.filter_rows(cx);
         })
         .detach();
+        let note_input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("rules.page.note", "Rule note")));
+        cx.subscribe(&note_input, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.save_note(cx);
+            }
+        })
+        .detach();
         Self {
+            tester: tester::Tester::new(window, cx),
+            edits: None,
+            edit_error: None,
+            note_rule: None,
+            note_input,
+            saving: false,
+            off: false,
             book: Arc::default(),
             sources: Arc::default(),
             provider_error: None,
@@ -90,6 +136,10 @@ impl Rules {
     pub(super) fn invalidate(&mut self, cx: &mut Context<Self>) {
         self.request = self.request.wrapping_add(1);
         self.filter_seq = self.filter_seq.wrapping_add(1);
+        self.stop_test();
+        self.edits = None;
+        self.note_rule = None;
+        self.edit_error = None;
         self.book = Arc::default();
         self.sources = Arc::default();
         self.visible = None;
@@ -105,6 +155,7 @@ impl Rules {
         self.failed = None;
         if !Arc::ptr_eq(&self.book, &book) {
             self.book = book;
+            self.load_edits(cx);
             if !self.providers {
                 self.visible = None;
                 self.filter_rows(cx);
@@ -170,8 +221,10 @@ impl Rules {
         let book = Arc::clone(&self.book);
         let sources = Arc::clone(&self.sources);
         let providers = self.providers;
+        let edits = self.edits.clone();
+        let off = self.off;
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
-        if matches!(filter, Filter::All) {
+        if matches!(filter, Filter::All) || (off && !providers && edits.is_none()) {
             self.visible = None;
             cx.notify();
             return;
@@ -179,6 +232,10 @@ impl Rules {
         // A bounded literal scan can finish in this same input frame. Larger
         // indexes and patterns with unpredictable cost stay off the UI thread.
         if !providers
+            && !off
+            && edits
+                .as_ref()
+                .is_none_or(|edits| edits.snapshot.metadata.notes.is_empty())
             && matches!(
                 &filter,
                 Filter::Plain {
@@ -202,6 +259,8 @@ impl Rules {
                             .filter(|(_, p)| filter.matches(&p.name))
                             .map(|(i, _)| i)
                             .collect::<Vec<u32>>()
+                    } else if let Some(edits) = edits {
+                        edits.search(&book, off, &filter)
                     } else {
                         book.search(&filter)
                     }
@@ -300,9 +359,36 @@ impl Rules {
                     .into_any_element(),
             );
         }
+        if self.off {
+            let text = self.disabled().get(index)?.clone();
+            let note = self.edits.as_ref()?.note(&text);
+            return Some(
+                base.id(("off-rule", index))
+                    .cursor_pointer()
+                    .child(
+                        column()
+                            .min_w_0()
+                            .flex_1()
+                            .gap_0()
+                            .child(div().truncate().child(text.clone()))
+                            .when_some(note, |d, n| d.child(muted(n.clone(), cx).truncate())),
+                    )
+                    .child(self.edit_actions(index, &text, cx))
+                    .on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                        notice(tr("shared.feedback.notifications.copied", "Rule copied"));
+                    })
+                    .into_any_element(),
+            );
+        }
         let rule = self.book.get(index)?;
         let kind = rule.kind.to_owned();
-        let text = format!("{kind},{},{}", rule.payload, rule.proxy);
+        let raw = self
+            .edits
+            .as_ref()
+            .and_then(|edits| edits.snapshot.rules().get(index)?.as_str());
+        let note = raw.and_then(|text| self.edits.as_ref()?.note(text));
+        let text = raw.map_or_else(|| format!("{kind},{},{}", rule.payload, rule.proxy), str::to_owned);
         let hover = cx.theme().muted;
         let t = cx.theme();
         let colors = [t.primary, t.secondary, t.info, t.warning, t.success];
@@ -313,9 +399,17 @@ impl Rules {
         };
         Some(
             base.id(("rule", index))
+                .group("rule")
+                .when(
+                    self.edits
+                        .as_ref()
+                        .is_some_and(|edits| !edits.snapshot.metadata.notes.is_empty()),
+                    |d| d.h(px(78.)),
+                )
+                .when(self.tester.highlight == Some(index), |d| d.bg(t.primary.alpha(0.18)))
                 .items_start()
                 .py(px(4.))
-                .gap(px(18.))
+                .gap(px(8.))
                 .cursor_pointer()
                 .hover(move |style| style.bg(hover))
                 .child(
@@ -339,18 +433,22 @@ impl Rules {
                         }))
                         .child(
                             row()
-                                .gap(px(24.))
+                                .gap(px(8.))
                                 .text_size(px(14.))
                                 .line_height(px(22.))
-                                .child(div().min_w(px(120.)).text_color(t.muted_foreground).child(kind))
+                                .child(div().min_w_0().truncate().text_color(t.muted_foreground).child(kind))
                                 .child(
                                     div()
                                         .truncate()
                                         .text_color(color)
                                         .child(crate::ui::kit::name(rule.proxy.to_owned())),
                                 ),
-                        ),
+                        )
+                        .when_some(note, |d, n| {
+                            d.child(muted(n.clone(), cx).line_height(px(17.)).truncate())
+                        }),
                 )
+                .when_some(raw, |r, text| r.child(self.edit_actions(index, text, cx)))
                 .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                     notice(tr("shared.feedback.notifications.copied", "Rule copied"));
@@ -366,6 +464,8 @@ impl Render for Rules {
             || {
                 if self.providers {
                     self.sources.len()
+                } else if self.off {
+                    self.disabled().len()
                 } else {
                     self.book.len()
                 }
@@ -385,6 +485,9 @@ impl Render for Rules {
                         button("toggle-provider", toggle.to_uppercase())
                             .primary()
                             .on_click(cx.listener(|view, _, _, cx| {
+                                view.stop_test();
+                                view.tester.open = false;
+                                view.note_rule = None;
                                 view.providers = !view.providers;
                                 view.visible = None;
                                 view.filter_rows(cx);
@@ -418,15 +521,7 @@ impl Render for Rules {
                 self.provider_error.as_deref().filter(|_| self.providers && count > 0),
                 |body, message| body.child(muted(message.to_owned(), cx).p_3()),
             )
-            .child(
-                div()
-                    .px(px(10.))
-                    .pt(px(8.))
-                    .pb(px(6.))
-                    .w_full()
-                    .flex_shrink_0()
-                    .child(self.search.clone()),
-            )
+            .child(self.render_tools(cx))
             .when_else(
                 count == 0,
                 |d| {

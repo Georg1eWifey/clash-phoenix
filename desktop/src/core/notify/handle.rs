@@ -79,6 +79,7 @@ impl Handle {
 
     pub fn set_is_exiting(&self) {
         self.is_exiting.store(true, Ordering::Release);
+        crate::feat::network_rules::settings_changed();
     }
 
     pub fn clear_is_exiting(&self) {

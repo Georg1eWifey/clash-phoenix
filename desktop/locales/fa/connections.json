@@ -14,7 +14,8 @@
       "source": "منبع",
       "destination": "آدرس IP مقصد",
       "destinationPort": "بندر هدف",
-      "type": "نوع"
+      "type": "نوع",
+      "sniffHost": "میزبان شناسایی‌شده"
     },
     "order": {
       "default": "Default",
@@ -66,5 +67,27 @@
     "invalidDomain": "Enter the current domain or a parent domain with at least two labels.",
     "matchingDomain": "Matching domain",
     "invalidIp": "Enter a valid IP/prefix length: 0–32 for IPv4 or 0–128 for IPv6."
+  },
+  "usage": {
+    "title": "مصرف",
+    "all": "همه",
+    "apps": "برنامه‌ها",
+    "sites": "سایت‌ها",
+    "clear": "پاک کردن تاریخچه",
+    "confirm": "همه تاریخچه ترافیک حذف شود؟",
+    "direct": "فقط مستقیم",
+    "proxied": "فقط از پراکسی",
+    "lookupOff": "شناسایی فرایندها در پیکربندی خاموش است.",
+    "today": "امروز",
+    "week": "۷ روز",
+    "month": "۳۰ روز",
+    "off": "ثبت خاموش است",
+    "start": "شروع ثبت",
+    "stop": "توقف ثبت",
+    "other": "سایر",
+    "total": "مجموع",
+    "unknownApp": "برنامه ناشناس",
+    "privacy": "تاریخچه سایت‌ها و برنامه‌های استفاده‌شده را نشان می‌دهد و ۳۰ روز روی همین رایانه می‌ماند.",
+    "sampling": "اتصال‌های بسیار کوتاه ممکن است ثبت نشوند."
   }
 }

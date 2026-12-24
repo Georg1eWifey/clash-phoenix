@@ -24,6 +24,8 @@ pub(super) type Effects = BTreeSet<Effect>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum AfterCommit {
     BackupSettings,
+    TrafficHistory,
+    NetworkRules,
 }
 
 #[derive(Default)]
@@ -39,6 +41,10 @@ macro_rules! select_field {
     };
     ($effects:ident, $field:ident, (AfterCommit $effect:ident)) => {
         if $field.is_some() { $effects.after_commit.insert(AfterCommit::$effect); }
+    };
+    ($effects:ident, $field:ident, ([$($effect:ident),*] AfterCommit $after:ident)) => {
+        select_field!($effects, $field, [$($effect),*]);
+        select_field!($effects, $field, (AfterCommit $after));
     };
     ($effects:ident, $field:ident, Tun) => {
         select_field!($effects, $field, [ClashConfig, TrayMenu, TrayTooltip, TrayIcon]);
@@ -71,6 +77,7 @@ verge_registry! {
     logo_action => NoEffect;
     startup_script => NoEffect;
     traffic_graph => NoEffect;
+    enable_traffic_history => ([ClashConfig] AfterCommit TrafficHistory);
     enable_memory_usage => NoEffect;
     enable_group_icon => NoEffect;
     pause_render_traffic_stats_on_blur => NoEffect;
@@ -85,9 +92,13 @@ verge_registry! {
     sysproxy_tray_icon => [TrayIcon];
     tun_tray_icon => [TrayIcon];
     enable_tun_mode => Tun;
+    network_rules => (AfterCommit NetworkRules);
+    network_paused => NoEffect;
+    direct_apps => [ClashConfig];
     enable_auto_launch => [Autostart];
     enable_silent_start => NoEffect;
     enable_system_proxy => [SystemProxy, TrayMenu, TrayTooltip, TrayIcon];
+    start_without_system_proxy => NoEffect;
     enable_proxy_guard => [SystemProxy];
     enable_bypass_check => NoEffect;
     enable_dns_settings => NoEffect;
@@ -103,12 +114,19 @@ verge_registry! {
     clash_core => NoEffect;
     hotkeys => [Hotkey, TrayMenu];
     enable_global_hotkey => NoEffect;
+    enable_hotkey_notification => NoEffect;
     home_cards => NoEffect;
+    enable_global_merge => [ClashConfig];
+    enable_global_script => [ClashConfig];
+    backup_dir => NoEffect;
     auto_close_connection => NoEffect;
     auto_switch_selector_group => NoEffect;
     auto_check_update => NoEffect;
     default_latency_test => NoEffect;
     default_latency_timeout => NoEffect;
+    latency_concurrency => NoEffect;
+    enable_speed_test => [ClashConfig];
+    speed_test_url => NoEffect;
     enable_auto_delay_detection => NoEffect;
     auto_delay_detection_interval_minutes => NoEffect;
     enable_builtin_enhanced => NoEffect;
@@ -187,6 +205,15 @@ mod tests {
         let mut patch = IVerge::default();
         mutate(&mut patch);
         patch
+    }
+
+    #[test]
+    fn traffic_history_reloads_config_before_switching_the_recorder() {
+        for enabled in [false, true] {
+            let effects = verge_effects(&verge_patch(|p| p.enable_traffic_history = Some(enabled)));
+            assert_eq!(effects.before_commit, BTreeSet::from([Effect::ClashConfig]));
+            assert_eq!(effects.after_commit, BTreeSet::from([AfterCommit::TrafficHistory]));
+        }
     }
 
     #[test]

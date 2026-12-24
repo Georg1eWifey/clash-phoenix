@@ -1,3 +1,4 @@
+mod history;
 mod table;
 use super::state::Preference;
 use gpui_component::table::{DataTable, TableState};
@@ -89,12 +90,12 @@ impl Transfer {
 
     fn host(&self) -> &str {
         let metadata = &self.connection.metadata;
-        if !metadata.host.is_empty() {
+        if !metadata.host.trim().is_empty() {
             &metadata.host
-        } else if !metadata.destination_ip.is_empty() {
-            &metadata.destination_ip
+        } else if !metadata.sniff_host.trim().is_empty() {
+            &metadata.sniff_host
         } else {
-            &metadata.remote_destination
+            self.destination()
         }
     }
 
@@ -106,6 +107,7 @@ impl Transfer {
         let m = &c.metadata;
         [
             m.host.as_str(),
+            &m.sniff_host,
             &m.source_ip,
             &m.destination_ip,
             &m.remote_destination,
@@ -320,11 +322,19 @@ fn address(ip: &str, port: &str) -> String {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Active,
+    Closed,
+    Usage,
+}
+
 pub(super) struct Connections {
     monitor: Monitor,
     search: Entity<Search>,
     filter: Filter,
-    closed: bool,
+    tab: Tab,
+    history: history::History,
     detailed: Option<Transfer>,
     editing: Option<Entity<QuickRule>>,
     network: &'static str,
@@ -366,7 +376,8 @@ impl Connections {
             monitor: Monitor::default(),
             search,
             filter: Filter::All,
-            closed: false,
+            tab: Tab::Active,
+            history: history::History::default(),
             detailed: None,
             editing: None,
             network: "all",
@@ -383,9 +394,14 @@ impl Connections {
         }
     }
 
-    pub(super) fn start(&mut self, running: bool, cx: &mut Context<Self>) {
-        if !running {
-            self.stop();
+    pub(super) fn start(&mut self, snapshot: &super::Snapshot, cx: &mut Context<Self>) {
+        self.history.enabled = snapshot.verge.enable_traffic_history.unwrap_or(false);
+        if self.tab == Tab::Usage {
+            self.start_history(cx);
+            cx.notify();
+        }
+        if !snapshot.running() {
+            self.stream = None;
             if self.running {
                 self.monitor.push(Frame::default(), Instant::now());
             }
@@ -411,10 +427,14 @@ impl Connections {
                 {
                     detail.clone_from(live);
                 }
-                if changed || (!this.closed && this.sorting(cx).0.traffic()) {
+                if this.tab == Tab::Usage {
+                    if changed {
+                        cx.notify();
+                    }
+                } else if changed || (this.tab == Tab::Active && this.sorting(cx).0.traffic()) {
                     this.rebuild(cx);
                 } else {
-                    if this.table && !this.closed {
+                    if this.table && this.tab == Tab::Active {
                         this.grid.update(cx, |_, cx| cx.notify());
                     }
                     cx.notify();
@@ -424,11 +444,12 @@ impl Connections {
     }
 
     pub(super) fn stop(&mut self) {
+        self.history.stop();
         self.stream = None;
     }
 
     fn item(&self, index: usize) -> Option<&Transfer> {
-        if self.closed {
+        if self.tab == Tab::Closed {
             self.monitor.closed.get(index)
         } else {
             self.monitor.active.get(index)
@@ -455,9 +476,13 @@ impl Connections {
     }
 
     fn rebuild(&mut self, cx: &mut Context<Self>) {
+        if self.tab == Tab::Usage {
+            self.refresh_history(cx);
+            return;
+        }
         let mut visible = std::mem::take(&mut self.visible);
         visible.clear();
-        let count = if self.closed {
+        let count = if self.tab == Tab::Closed {
             self.monitor.closed.len()
         } else {
             self.monitor.active.len()
@@ -484,7 +509,7 @@ impl Connections {
         self.visible = visible;
         if self.table {
             self.grid.update(cx, |grid, cx| {
-                Grid::update_rows(grid, self.visible.len(), self.closed, cx)
+                Grid::update_rows(grid, self.visible.len(), self.tab == Tab::Closed, cx)
             });
         }
         cx.notify();
@@ -556,6 +581,14 @@ impl Connections {
             .any(|entry| entry.connection.id == id && entry.connection.start == c.start);
         let fields = [
             (Field::Host.label(), Field::Host.text(transfer)),
+            (
+                tr("connections.components.fields.sniffHost", "Sniffed host"),
+                if c.metadata.sniff_host == c.metadata.host {
+                    String::new()
+                } else {
+                    c.metadata.sniff_host.clone()
+                },
+            ),
             (Field::Network.label(), Field::Network.text(transfer)),
             (Field::Source.label(), Field::Source.text(transfer)),
             (Field::Destination.label(), Field::Destination.text(transfer)),
@@ -769,38 +802,58 @@ impl Connections {
             }
             menu
         });
-        let tabs = row().gap_0().mr(px(8.)).rounded(px(4.)).overflow_hidden().children(
-            [
-                (false, active, tr("connections.components.actions.active", "Active")),
-                (true, closed, tr("connections.components.actions.closed", "Closed")),
-            ]
-            .into_iter()
-            .map(|(closed, n, title)| {
-                button(
-                    ("connections-tab", usize::from(closed)),
-                    format!("{} {n}", title.to_uppercase()),
-                )
-                .when_else(
-                    self.closed == closed,
-                    |b| b.primary(),
-                    |b| {
-                        b.ghost()
-                            .border_1()
-                            .border_color(cx.theme().primary.opacity(0.5))
-                            .text_color(cx.theme().primary)
-                    },
-                )
-                .rounded(px(0.))
-                .h(px(30.))
-                .text_size(px(13.))
-                .px(px(10.))
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.closed = closed;
-                    view.confirm_close = false;
-                    view.rebuild(cx);
-                }))
-            }),
-        );
+        let usage = self.tab == Tab::Usage;
+        let tabs = row()
+            .min_w_0()
+            .max_w_full()
+            .flex_wrap()
+            .gap_0()
+            .mr(px(8.))
+            .rounded(px(4.))
+            .overflow_hidden()
+            .children(
+                [
+                    (
+                        Tab::Active,
+                        format!("{} {active}", tr("connections.components.actions.active", "Active")),
+                    ),
+                    (
+                        Tab::Closed,
+                        format!("{} {closed}", tr("connections.components.actions.closed", "Closed")),
+                    ),
+                    (Tab::Usage, tr("connections.usage.title", "Usage")),
+                ]
+                .into_iter()
+                .map(|(tab, title)| {
+                    button(("connections-tab", tab as usize), title.to_uppercase())
+                        .when_else(
+                            self.tab == tab,
+                            |b| b.primary(),
+                            |b| {
+                                b.ghost()
+                                    .border_1()
+                                    .border_color(cx.theme().primary.opacity(0.5))
+                                    .text_color(cx.theme().primary)
+                            },
+                        )
+                        .rounded(px(0.))
+                        .h(px(30.))
+                        .text_size(px(13.))
+                        .px(px(10.))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.tab = tab;
+                            view.confirm_close = false;
+                            view.manage = false;
+                            if tab == Tab::Usage {
+                                view.start_history(cx);
+                            } else {
+                                view.history.stop();
+                                view.rebuild(cx);
+                            }
+                            cx.notify();
+                        }))
+                }),
+            );
         row()
             .w_full()
             .pt(px(8.))
@@ -810,10 +863,10 @@ impl Connections {
             .flex_wrap()
             .flex_shrink_0()
             .child(tabs)
-            .when(!self.table, |d| d.child(order))
-            .child(protocol)
+            .when(!usage && !self.table, |d| d.child(order))
+            .when(!usage, |d| d.child(protocol))
             .child(div().min_w(px(170.)).flex_1().child(self.search.clone()))
-            .when(self.table, |d| {
+            .when(!usage && self.table, |d| {
                 d.child(
                     icon_button(
                         "columns",
@@ -903,7 +956,7 @@ impl Connections {
                 .cursor_pointer()
                 .hover(move |d| d.bg(hover))
                 .child(body)
-                .when(!self.closed, |d| {
+                .when(self.tab == Tab::Active, |d| {
                     d.child(
                         button(("disconnect", n), "×")
                             .ghost()
@@ -931,6 +984,19 @@ impl Render for Connections {
         }
         if let Some(detail) = &self.detailed {
             return self.detail(detail, cx).into_any_element();
+        }
+        if self.tab == Tab::Usage {
+            return page(
+                tr("connections.page.title", "Connections"),
+                div(),
+                column()
+                    .size_full()
+                    .gap_0()
+                    .child(self.filter_bar(cx))
+                    .child(self.history_view(cx)),
+                cx,
+            )
+            .into_any_element();
         }
         let count = self.visible.len();
         let body = column()
@@ -988,7 +1054,7 @@ impl Render for Connections {
                         )
                     }),
             )
-            .when(self.closed && count > 0, |d| {
+            .when(self.tab == Tab::Closed && count > 0, |d| {
                 d.child(
                     div().absolute().bottom_4().right_4().child(
                         icon_button(
@@ -1031,6 +1097,21 @@ mod tests {
             ),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn sniffed_host_is_a_display_fallback_and_always_searchable() {
+        let mut connection = Connection::default();
+        connection.metadata.sniff_host = "sniffed.example.org".into();
+        connection.metadata.destination_ip = "192.0.2.1".into();
+        let mut item = Transfer::received(connection, None, None);
+        assert_eq!(item.host(), "sniffed.example.org");
+        Arc::get_mut(&mut item.connection).unwrap().metadata.host = "explicit.example.org".into();
+        assert_eq!(item.host(), "explicit.example.org");
+        assert!(item.matches(&Filter::Plain {
+            query: "sniffed".into(),
+            case_sensitive: false
+        }));
     }
 
     #[test]

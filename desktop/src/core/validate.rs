@@ -18,6 +18,8 @@ use phoenix_logging::{Type, logging};
 use phoenix_profile_script::MainDeclaration;
 
 const SYNTAX_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// The first check may download geo databases, which takes a while on a slow connection.
+const CORE_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
 
 static LAST_VALIDATED: LazyLock<parking_lot::Mutex<Option<u64>>> = LazyLock::new(|| parking_lot::Mutex::new(None));
 
@@ -345,12 +347,22 @@ impl CoreConfigValidator {
             anyhow::anyhow!("failed to build validation command for core {clash_core:?}: {error:#}")
         })?;
         command.args(["-t", "-d", app_dir_str, "-f", config_path]);
-        let output = command.output().await.map_err(|error| {
+        let output = run_check(command, CORE_CHECK_TIMEOUT).await.map_err(|error| {
             anyhow::anyhow!(
                 "failed to run validation core {clash_core:?} for config {config_path:?} in data directory {}: {error:#}",
                 app_dir.display()
             )
         })?;
+        let Some(output) = output else {
+            logging!(error, Type::Validate, "the core did not finish checking {config_path}");
+            return Ok(ValidationOutcome::invalid(
+                ValidationErrorKind::Timeout,
+                format!(
+                    "the core did not finish checking the configuration within {} seconds, so it was stopped",
+                    CORE_CHECK_TIMEOUT.as_secs()
+                ),
+            ));
+        };
 
         let status = &output.status;
         let stderr = &output.stderr;
@@ -421,6 +433,18 @@ impl CoreConfigValidator {
     }
 }
 
+/// Runs a check to its end, or stops it after `limit` and returns nothing. Without a limit a check
+/// that hangs would refuse every later settings change as busy.
+async fn run_check(
+    mut command: tokio::process::Command,
+    limit: std::time::Duration,
+) -> std::io::Result<Option<std::process::Output>> {
+    command.kill_on_drop(true);
+    tokio::time::timeout(limit, command.output())
+        .await
+        .map_or(Ok(None), |output| output.map(Some))
+}
+
 fn has_ext<P: AsRef<std::path::Path>>(path: P, ext: &str) -> bool {
     path.as_ref()
         .extension()
@@ -446,3 +470,30 @@ fn contains_any_keyword<'a>(buf: &'a [u8], keywords: &'a [&str]) -> bool {
 }
 
 singleton!(CoreConfigValidator, CORECONFIGVALIDATOR);
+
+#[cfg(test)]
+mod tests {
+    use super::run_check;
+    use std::time::{Duration, Instant};
+    use tokio::process::Command;
+
+    fn command(windows: &[&str], unix: &[&str]) -> Command {
+        let line = if cfg!(windows) { windows } else { unix };
+        let mut command = Command::new(line[0]);
+        command.args(&line[1..]);
+        command
+    }
+
+    #[tokio::test]
+    async fn a_check_that_hangs_is_stopped() -> anyhow::Result<()> {
+        let started = Instant::now();
+        let hanging = command(&["ping", "-n", "30", "127.0.0.1"], &["sleep", "30"]);
+        assert!(run_check(hanging, Duration::from_millis(300)).await?.is_none());
+        assert!(started.elapsed() < Duration::from_secs(10));
+
+        let quick = command(&["cmd", "/C", "exit 3"], &["sh", "-c", "exit 3"]);
+        let output = run_check(quick, Duration::from_secs(30)).await?;
+        assert_eq!(output.and_then(|output| output.status.code()), Some(3));
+        Ok(())
+    }
+}

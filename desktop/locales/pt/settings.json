@@ -27,7 +27,9 @@
       },
       "fields": {
         "autoLaunch": "Iniciar com o Sistema",
-        "silentStart": "Início Silencioso"
+        "silentStart": "Início Silencioso",
+        "directApps": "Aplicativos sem proxy",
+        "startWithoutProxy": "Iniciar com o proxy do sistema desativado"
       },
       "notifications": {
         "tunMode": {
@@ -471,6 +473,13 @@
         "actions": "Ações",
         "noBackups": "Nenhum backup disponível",
         "rowsPerPage": "Linhas por página"
+      },
+      "folder": {
+        "title": "Pasta de backup",
+        "hint": "Mudar a pasta não move os backups existentes.",
+        "change": "Alterar…",
+        "open": "Abrir",
+        "useDefault": "Usar padrão"
       }
     },
     "misc": {
@@ -488,14 +497,22 @@
         "autoDelayDetection": "Detecção Automática de Atraso",
         "autoDelayDetectionInterval": "Intervalo da Detecção Automática de Atraso",
         "defaultLatencyTest": "Teste de Latência Padrão",
-        "defaultLatencyTimeout": "Tempo Limite de Latência Padrão"
+        "defaultLatencyTimeout": "Tempo Limite de Latência Padrão",
+        "latencyConcurrency": "Nós testados ao mesmo tempo",
+        "speedTest": "Teste de velocidade dos nós",
+        "enableSpeedTest": "Mostrar teste de velocidade nos nós",
+        "speedTestUrl": "Arquivo do teste de velocidade",
+        "trafficHistory": "Registrar histórico de tráfego"
       },
       "tooltips": {
         "autoCloseConnections": "Encerra as conexões estabelecidas quando a seleção do grupo de proxy ou o modo de proxy muda",
         "autoSwitchSelectorGroup": "No modo de regras, ao escolher um nó em um grupo que o tráfego das regras não alcança, o primeiro grupo select que o contém também muda para esse grupo",
         "enableBuiltinEnhanced": "Tratamento de compatibilidade para o arquivo de configuração",
         "autoDelayDetection": "Testa periodicamente a latência do nó atual em segundo plano",
-        "defaultLatencyTest": "Usado apenas para testes de requisição do cliente HTTP e não afeta o arquivo de configuração"
+        "defaultLatencyTest": "Usado apenas para testes de requisição do cliente HTTP e não afeta o arquivo de configuração",
+        "latencyConcurrency": "Quanto maior, mais rápido. Diminua se nós bons expirarem ao testar um grupo inteiro.",
+        "enableSpeedTest": "Adiciona um botão a cada nó na página Proxies. Cada teste baixa até 50 MB por esse nó.",
+        "speedTestUrl": "Endereço de um arquivo grande para baixar. Deixe vazio para usar o padrão."
       },
       "options": {
         "proxyLayoutColumns": {
@@ -704,7 +721,8 @@
     },
     "hotkey": {
       "toggles": {
-        "enableGlobal": "Ativar Atalho Global"
+        "enableGlobal": "Ativar Atalho Global",
+        "notification": "Notificar ao usar um atalho"
       },
       "title": "Configurações de Atalhos",
       "functions": {
@@ -735,6 +753,43 @@
     },
     "sniffer": {
       "title": "Sniffer"
+    },
+    "directApps": {
+      "listTitle": "Sempre conectar diretamente",
+      "description": "Com o TUN ativo, o tráfego desses aplicativos ainda passa pelo adaptador virtual, mas nunca vai para um proxy.",
+      "applying": "Aplicando...",
+      "globalMode": "As regras não são usadas no modo Global, então esta lista só terá efeito quando você sair dele.",
+      "empty": "Nenhum aplicativo adicionado.",
+      "anyCopy": "Qualquer cópia",
+      "thisFile": "Exatamente este arquivo",
+      "addTitle": "Adicionar um aplicativo",
+      "fromRunning": "Adicionar dos aplicativos em execução",
+      "hideRunning": "Ocultar aplicativos em execução",
+      "browse": "Procurar...",
+      "add": "Adicionar",
+      "added": "Adicionado",
+      "runningHint": "Os aplicativos aparecem quando se conectam com esta lista aberta. Use o seu por um momento e atualize.",
+      "search": "Pesquisar",
+      "messages": {
+        "invalid": "Digite um nome de arquivo ou caminho completo, sem vírgulas"
+      }
+    },
+    "networkRules": {
+      "title": "Regras de rede",
+      "name": "Nome da rede",
+      "other": "Qualquer outra rede",
+      "pause": "Pausar proxy",
+      "current": "Rede atual",
+      "unavailable": "Detecção de rede indisponível",
+      "offline": "Nenhuma rede conectada",
+      "addCurrent": "Adicionar regra para esta rede",
+      "add": "Adicionar regra",
+      "paused": "Uma regra de rede pausou o proxy.",
+      "resume": "Retomar agora",
+      "order": "Vale a primeira correspondência. “Qualquer outra rede” é verificada por último.",
+      "deleted": "Perfil excluído",
+      "up": "Mover para cima",
+      "down": "Mover para baixo"
     }
   },
   "feedback": {

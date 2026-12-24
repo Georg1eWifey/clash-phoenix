@@ -14,7 +14,8 @@
       "source": "Nguồn",
       "destination": "Đích",
       "destinationPort": "Cổng đích",
-      "type": "Loại"
+      "type": "Loại",
+      "sniffHost": "Máy chủ phát hiện được"
     },
     "order": {
       "default": "Mặc định",
@@ -66,5 +67,27 @@
     "invalidDomain": "Hãy nhập tên miền hiện tại hoặc tên miền cha có ít nhất hai nhãn.",
     "matchingDomain": "Tên miền khớp",
     "invalidIp": "Hãy nhập IP/độ dài tiền tố hợp lệ: 0–32 cho IPv4 hoặc 0–128 cho IPv6."
+  },
+  "usage": {
+    "title": "Mức dùng",
+    "all": "Tất cả",
+    "apps": "Ứng dụng",
+    "sites": "Trang web",
+    "clear": "Xóa lịch sử",
+    "confirm": "Xóa toàn bộ lịch sử lưu lượng?",
+    "direct": "Chỉ trực tiếp",
+    "proxied": "Chỉ qua proxy",
+    "lookupOff": "Tra cứu tiến trình đang tắt trong cấu hình.",
+    "today": "Hôm nay",
+    "week": "7 ngày",
+    "month": "30 ngày",
+    "off": "Đang tắt ghi",
+    "start": "Bắt đầu ghi",
+    "stop": "Dừng ghi",
+    "other": "Khác",
+    "total": "Tổng",
+    "unknownApp": "Ứng dụng không rõ",
+    "privacy": "Lịch sử liệt kê các trang và ứng dụng đã dùng, lưu trên máy này 30 ngày.",
+    "sampling": "Có thể bỏ sót các kết nối rất ngắn."
   }
 }

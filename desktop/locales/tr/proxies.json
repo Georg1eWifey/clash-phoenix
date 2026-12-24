@@ -25,8 +25,9 @@
     },
     "labels": {
       "proxyCount": "Vekil Sayısı",
-      "delayCheckReset": "Sabit iptali için gecikme kontrolü",
-      "nodeCount": "{{count}} düğüm"
+      "nodeCount": "{{count}} düğüm",
+      "pinned": "Sabit",
+      "pinnedTo": "Sabit: {{name}}"
     },
     "tooltips": {
       "locate": "konum",
@@ -37,7 +38,12 @@
       "delayCheckUrl": "Gecikme kontrol URL'si",
       "showBasic": "Temel Vekil",
       "showDetail": "Vekil detayı",
-      "filter": "Filtre"
+      "filter": "Filtre",
+      "unpin": "Bu grubu tek bir düğüme sabitlediniz. Yeniden kendisi seçsin diye tıklayın.",
+      "checkNow": "Bu düğümü şimdi test et",
+      "delayCheckShown": "Gecikme kontrolü (yalnızca görünen düğümler)",
+      "speedTest": "İndirme hızını test et",
+      "stopSpeedTest": "Hız testini durdur"
     },
     "placeholders": {
       "delayCheckUrl": "Gecikme kontrol URL'si"

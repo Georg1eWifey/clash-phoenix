@@ -27,7 +27,9 @@
       },
       "fields": {
         "autoLaunch": "Otomatik Başlat",
-        "silentStart": "Sessiz Başlatma"
+        "silentStart": "Sessiz Başlatma",
+        "directApps": "Vekilsiz Uygulamalar",
+        "startWithoutProxy": "Sistem vekili kapalı başlat"
       },
       "notifications": {
         "tunMode": {
@@ -471,6 +473,13 @@
         "actions": "İşlemler",
         "noBackups": "Kullanılabilir yedek yok",
         "rowsPerPage": "Sayfa başına satır"
+      },
+      "folder": {
+        "title": "Yedek klasörü",
+        "hint": "Klasörü değiştirmek mevcut yedekleri taşımaz.",
+        "change": "Değiştir…",
+        "open": "Aç",
+        "useDefault": "Varsayılanı kullan"
       }
     },
     "misc": {
@@ -488,14 +497,22 @@
         "autoDelayDetection": "Otomatik Gecikme Tespiti",
         "autoDelayDetectionInterval": "Otomatik Gecikme Tespiti Aralığı",
         "defaultLatencyTest": "Varsayılan Gecikme Testi",
-        "defaultLatencyTimeout": "Varsayılan Gecikme Zaman Aşımı"
+        "defaultLatencyTimeout": "Varsayılan Gecikme Zaman Aşımı",
+        "latencyConcurrency": "Aynı anda test edilen düğüm",
+        "speedTest": "Düğüm Hız Testi",
+        "enableSpeedTest": "Düğümlerde hız testini göster",
+        "speedTestUrl": "Hız Testi Dosyası",
+        "trafficHistory": "Trafik geçmişini kaydet"
       },
       "tooltips": {
         "autoCloseConnections": "Vekil grup seçimi veya vekil modu değiştiğinde kurulan bağlantıları sonlandır",
         "autoSwitchSelectorGroup": "Kural modunda, kural trafiğinin ulaşmadığı bir grupta düğüm seçildiğinde, bu grubu içeren ilk select grubu da o gruba geçer",
         "enableBuiltinEnhanced": "Yapılandırma dosyası için uyumluluk işleme",
         "autoDelayDetection": "Arka planda mevcut düğümün gecikmesini periyodik olarak test eder",
-        "defaultLatencyTest": "Yalnızca HTTP istemci isteği testi için kullanılır ve yapılandırma dosyasında bir fark yaratmaz"
+        "defaultLatencyTest": "Yalnızca HTTP istemci isteği testi için kullanılır ve yapılandırma dosyasında bir fark yaratmaz",
+        "latencyConcurrency": "Yüksek değer daha hızlıdır. Tüm grubu test ederken iyi düğümler zaman aşımına uğrarsa düşürün.",
+        "enableSpeedTest": "Vekil'ler sayfasındaki her düğüme bir düğme ekler. Bir test, o düğüm üzerinden 50 MB'a kadar indirir.",
+        "speedTestUrl": "İndirilecek büyük bir dosyanın adresi. Varsayılan için boş bırakın."
       },
       "options": {
         "proxyLayoutColumns": {
@@ -704,7 +721,8 @@
     },
     "hotkey": {
       "toggles": {
-        "enableGlobal": "Küresel Kısayol Tuşunu Etkinleştir"
+        "enableGlobal": "Küresel Kısayol Tuşunu Etkinleştir",
+        "notification": "Kısayol kullanılınca bildir"
       },
       "title": "Kısayol Tuşu Ayarı",
       "functions": {
@@ -735,6 +753,43 @@
     },
     "sniffer": {
       "title": "Sniffer"
+    },
+    "directApps": {
+      "listTitle": "Her zaman doğrudan bağlan",
+      "description": "TUN açıkken bu uygulamaların trafiği sanal bağdaştırıcıdan geçer ama hiçbir zaman vekile gönderilmez.",
+      "applying": "Uygulanıyor...",
+      "globalMode": "Küresel modda kurallar kullanılmaz; bu liste o moddan çıkana kadar etkisizdir.",
+      "empty": "Eklenmiş uygulama yok.",
+      "anyCopy": "Herhangi bir kopya",
+      "thisFile": "Yalnızca bu dosya",
+      "addTitle": "Uygulama ekle",
+      "fromRunning": "Çalışan uygulamalardan ekle",
+      "hideRunning": "Çalışan uygulamaları gizle",
+      "browse": "Gözat...",
+      "add": "Ekle",
+      "added": "Eklendi",
+      "runningHint": "Uygulamalar, bu liste açıkken bağlandıklarında görünür. Uygulamanızı kısa süre kullanıp yenileyin.",
+      "search": "Ara",
+      "messages": {
+        "invalid": "Virgül kullanmadan dosya adı veya tam yol girin"
+      }
+    },
+    "networkRules": {
+      "title": "Ağ Kuralları",
+      "name": "Ağ adı",
+      "other": "Diğer tüm ağlar",
+      "pause": "Vekili duraklat",
+      "current": "Geçerli ağ",
+      "unavailable": "Ağ algılanamıyor",
+      "offline": "Bağlı ağ yok",
+      "addCurrent": "Bu ağ için kural ekle",
+      "add": "Kural ekle",
+      "paused": "Bir ağ kuralı vekili duraklattı.",
+      "resume": "Şimdi sürdür",
+      "order": "İlk eşleşen geçerlidir. Diğer tüm ağlar en son denetlenir.",
+      "deleted": "Profil silindi",
+      "up": "Yukarı taşı",
+      "down": "Aşağı taşı"
     }
   },
   "feedback": {

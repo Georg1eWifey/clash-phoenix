@@ -25,8 +25,9 @@
     },
     "labels": {
       "proxyCount": "Quantidade de proxies",
-      "delayCheckReset": "Teste de latência para cancelar a fixação",
-      "nodeCount": "{{count}} nós"
+      "nodeCount": "{{count}} nós",
+      "pinned": "Fixado",
+      "pinnedTo": "Fixado: {{name}}"
     },
     "tooltips": {
       "locate": "localizar",
@@ -37,7 +38,12 @@
       "delayCheckUrl": "URL do teste de latência",
       "showBasic": "Proxy básico",
       "showDetail": "Proxy detalhado",
-      "filter": "Filtro"
+      "filter": "Filtro",
+      "unpin": "Você fixou este grupo em um nó. Clique para que ele volte a escolher sozinho.",
+      "checkNow": "Testar este nó agora",
+      "delayCheckShown": "Teste de latência (somente os nós exibidos)",
+      "speedTest": "Testar velocidade de download",
+      "stopSpeedTest": "Parar o teste de velocidade"
     },
     "placeholders": {
       "delayCheckUrl": "URL do teste de latência"

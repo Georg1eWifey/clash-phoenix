@@ -139,6 +139,10 @@ impl Settings {
         verge_import::open(summary, false, window, cx);
     }
 
+    pub(super) fn suspend(&self, cx: &mut Context<Self>) {
+        self.network.update(cx, |network, _| network.suspend());
+    }
+
     // Workspace calls this once on navigation, including the first visit.
     pub(super) fn refresh(&self, cx: &mut Context<Self>) {
         self.preferences.update(cx, Preferences::refresh);

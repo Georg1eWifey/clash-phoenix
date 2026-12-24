@@ -58,7 +58,9 @@
       "notices": {
         "forceRefreshCompleted": "Force refresh completed",
         "discardedKeys": "Ekstensi menulis {{keys}} yang dikelola oleh Pengaturan, sehingga nilai tersebut diabaikan",
-        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}"
+        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}",
+        "savedWhileOff": "Disimpan. Berlaku saat dinyalakan.",
+        "retiredKeys": "{{keys}} di ekstensi Anda tidak berfungsi lagi. Gunakan Ubah Aturan, Ubah Proksi, atau Ubah Grup Proksi pada profil."
       },
       "tooltips": {
         "forceRefreshStaleData": "Data profil tidak tersedia; klik untuk menyegarkan paksa"
@@ -96,7 +98,8 @@
     "more": {
       "global": {
         "merge": "Global Extend Config",
-        "script": "Global Extend Script"
+        "script": "Global Extend Script",
+        "off": "Mati"
       },
       "chips": {
         "merge": "Merge",
@@ -227,7 +230,8 @@
       },
       "errors": {
         "savedNotApplied": "Tersimpan, tetapi belum diterapkan: {{message}}"
-      }
+      },
+      "changedElsewhere": "Ini diubah di tempat lain setelah Anda membukanya. Buka kembali editor untuk melanjutkan dari versi baru."
     },
     "confirmDelete": {
       "title": "Konfirmasi penghapusan",

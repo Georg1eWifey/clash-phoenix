@@ -4,6 +4,11 @@
   },
   "actions": {
     "showDescending": "Önce en yeni",
-    "showAscending": "Önce en eski"
+    "showAscending": "Önce en eski",
+    "copyShown": "Görünen tüm günlükleri kopyala",
+    "save": "Görünen günlükleri dosyaya kaydet"
+  },
+  "feedback": {
+    "saved": "Günlükler kaydedildi"
   }
 }
