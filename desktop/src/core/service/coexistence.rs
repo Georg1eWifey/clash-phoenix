@@ -19,8 +19,8 @@ use anyhow::{Context as _, Result, bail};
 use clash_verge_service_ipc::{
     OwnerCredentials, OwnerSessionProof, RuntimeFileRequest, SESSION_TOKEN_HEX_LEN, ServiceErrorCode,
 };
+use phoenix_config_render::runtime_bundle::GEO_ASSETS;
 use phoenix_logging::{Type, logging};
-use phoenix_runtime_bundle::GEO_ASSETS;
 use std::{path::Path, time::Duration};
 
 /// A working Service answers these at once, so silence means it needs the repair being asked for.

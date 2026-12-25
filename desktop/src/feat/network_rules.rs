@@ -6,7 +6,6 @@ mod linux;
 mod windows;
 
 use crate::{
-    cmd,
     config::{Config, IProfiles, NetworkRule, profiles::PROFILE_WRITE_LOCK},
     core::{
         CoreManager,
@@ -227,9 +226,9 @@ async fn switch_profile(network: &str, uid: &str, rules: &[NetworkRule]) -> Resu
         logging!(warn, Type::Config, "Network rule references a deleted profile");
         return Ok(());
     };
-    let outcome = cmd::patch_profiles_config_locked(&write, Some(&uid.into()))
+    let outcome = super::profile_switch::switch_profile_locked(&write, &uid.into())
         .await
-        .map_err(|e| RetryError::Stop(e.into()))?;
+        .map_err(RetryError::Stop)?;
     drop(write);
     match outcome {
         ValidationOutcome::Busy => Err(RetryError::Retry(anyhow!(ConfigUpdateBusy))),

@@ -109,9 +109,19 @@ pub async fn entry_lightweight_mode() -> bool {
     let entered = begin_lightweight_mode();
     if entered {
         COUNTDOWN.disarm();
+        refresh_lightweight_tray_state().await;
     }
-    refresh_lightweight_tray_state().await;
     entered
+}
+
+/// [`entry_lightweight_mode`] for a button, which has to say why nothing happened.
+pub async fn request_lightweight_mode() -> Result<()> {
+    anyhow::ensure!(
+        super::tray::has_main_tray(),
+        "Lightweight mode needs a working system tray"
+    );
+    entry_lightweight_mode().await;
+    Ok(())
 }
 
 fn begin_lightweight_mode() -> bool {
@@ -134,7 +144,6 @@ pub async fn exit_lightweight_mode() -> bool {
             Type::Lightweight,
             "轻量模式不在退出条件（可能已退出或正在退出），跳过调用"
         );
-        refresh_lightweight_tray_state().await;
         return false;
     }
     record_state_and_log(LightweightState::Exiting);
@@ -191,6 +200,7 @@ fn enter_lightweight_on_timeout(generation: u64) {
         Type::Timer,
         "Lightweight mode timer expired, entering lightweight mode"
     );
-    begin_lightweight_mode();
-    AsyncHandler::spawn(refresh_lightweight_tray_state);
+    if begin_lightweight_mode() {
+        AsyncHandler::spawn(refresh_lightweight_tray_state);
+    }
 }

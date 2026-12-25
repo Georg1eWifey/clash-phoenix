@@ -9,7 +9,6 @@
     },
     "batch": {
       "actions": {
-        "delete": "删除选中订阅",
         "selectAll": "全选",
         "deselectAll": "取消全选",
         "done": "完成"
@@ -45,8 +44,6 @@
       "notifications": {
         "importRetry": "订阅导入失败，尝试使用 Clash 代理导入",
         "importFail": "使用 Clash 代理导入订阅失败",
-        "importNeedsRefresh": "订阅已导入，但可能需要手动刷新",
-        "importSuccess": "订阅已成功导入，如未显示请重启应用",
         "profileSwitched": "订阅已切换",
         "profileReactivated": "订阅已激活",
         "switchBusy": "正在切换订阅，请稍后重试",
@@ -56,9 +53,7 @@
         "updateAllSuccess": "已更新订阅：{{count}}"
       },
       "notices": {
-        "forceRefreshCompleted": "数据已强制刷新",
         "discardedKeys": "扩展配置或脚本写入了由应用设置接管的字段 {{keys}}，这些值已被丢弃",
-        "emergencyRefreshFailed": "紧急刷新失败: {{message}}",
         "savedWhileOff": "已保存，开启后生效。",
         "retiredKeys": "扩展配置中的 {{keys}} 已不再生效，请改用订阅上的「编辑规则」「编辑节点」或「编辑代理组」。"
       },
@@ -143,7 +138,6 @@
         "local": "本地"
       },
       "errors": {
-        "typeRequired": "请选择订阅类型",
         "urlRequired": "请输入订阅链接",
         "uidMissing": "缺少订阅标识",
         "saveFailed": "保存订阅失败",
@@ -216,9 +210,6 @@
     "editor": {
       "actions": {
         "format": "格式化文档"
-      },
-      "messages": {
-        "readOnly": "无法在只读模式下编辑"
       },
       "enhance": {
         "globalMerge": "对所有订阅生效，在应用设置之后合并；后续的全局脚本、订阅扩展配置和订阅脚本仍可修改结果。",

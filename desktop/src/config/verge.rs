@@ -428,9 +428,7 @@ impl IVerge {
         );
 
         let config_draft = Config::verge().await;
-        config_draft.edit_draft(|d| {
-            *d = updated_config;
-        });
+        config_draft.replace_draft(updated_config);
         config_draft.apply();
     }
 

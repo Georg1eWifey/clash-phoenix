@@ -2,119 +2,81 @@ use gpui::{
     ClipboardItem, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _,
 };
-use gpui_component::{ActiveTheme as _, Disableable as _};
-
-use crate::ui::kit::{self, tr};
+use gpui_component::{ActiveTheme as _, button::ButtonVariants as _};
 
 use super::NetworkSettings;
-use super::widgets::{
-    Tone, banner, card_title, ghost_button, mono_badge, segmented_frame, segmented_item, setting_row, status_pill,
+use super::widgets::{card_title, mono_badge, segments, setting, status_pill};
+use crate::ui::{
+    kit::{self, Tone},
+    locale::t,
 };
 
-#[derive(Default)]
-pub(super) struct State {
-    ipv6: bool,
-}
-
-fn copyable(id: (&'static str, usize), text: String, cx: &Context<NetworkSettings>) -> impl IntoElement {
+fn copyable(id: gpui::SharedString, text: String, cx: &Context<NetworkSettings>) -> impl IntoElement + use<> {
     div()
         .id(id)
         .cursor_pointer()
         .child(mono_badge(text.clone(), cx))
         .on_click(move |_, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-            kit::notice(tr("shared.feedback.notifications.common.copySuccess", "Copy Success"));
+            kit::notice(t!("shared.feedback.notifications.common.copySuccess"));
         })
 }
 
 impl NetworkSettings {
     pub(super) fn render_interfaces(&self, cx: &Context<Self>) -> Div {
-        let ipv6 = self.interfaces.ipv6;
-        let families = segmented_frame(cx)
-            .child(
-                segmented_item(("interfaces-family", 0usize), "IPv4", !ipv6, false).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.interfaces.ipv6 = false;
-                        cx.notify();
-                    },
-                )),
-            )
-            .child(
-                segmented_item(("interfaces-family", 1usize), "IPv6", ipv6, false).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.interfaces.ipv6 = true;
-                        cx.notify();
-                    },
-                )),
-            );
-        let header = card_title(
-            tr("settings.modals.networkInterface.title", "Network Interface"),
-            Some("Click an address to copy it.".into()),
-            Some(
-                kit::row()
-                    .child(families)
-                    .child(
-                        ghost_button("interfaces-refresh", tr("shared.actions.refresh", "Refresh"))
-                            .loading(self.loading)
-                            .disabled(self.loading)
-                            .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
-                    )
-                    .into_any_element(),
-            ),
+        let ipv6 = self.interfaces_ipv6;
+        let families = segments(
+            "interfaces-family",
+            [(false, "IPv4"), (true, "IPv6")].map(|(family, name)| (family, name.into(), family == ipv6, false)),
+            |view, family, _| view.interfaces_ipv6 = *family,
             cx,
         );
-        let mut card = kit::card(cx).child(header);
-        if !self.snap.hostname.is_empty() {
-            card = card.child(setting_row(
-                "Hostname",
-                None,
-                mono_badge(self.snap.hostname.clone(), cx),
+        let refresh = kit::button("interfaces-refresh", t!("shared.actions.refresh"))
+            .ghost()
+            .when(self.load.busy(), kit::loading_button)
+            .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
+        let snap = &self.snap;
+        let error = snap.interfaces_error.clone();
+        let interfaces = snap.interfaces.iter().enumerate().map(|(index, interface)| {
+            let addresses: Vec<_> = interface
+                .addr
+                .iter()
+                .map(|address| address.ip())
+                .filter(|address| address.is_ipv6() == ipv6)
+                .enumerate()
+                .map(|(ip, address)| copyable(format!("interface-{index}-{ip}").into(), address.to_string(), cx))
+                .collect();
+            let mac = interface.mac_addr.as_ref().filter(|mac| !mac.is_empty()).map(|mac| {
+                let label = t!("settings.modals.networkInterface.fields.macAddress");
+                status_pill(format!("{label} {mac}"), Tone::Neutral, cx)
+            });
+            kit::column()
+                .gap_1()
+                .py_2()
+                .border_t_1()
+                .border_color(cx.theme().border)
+                .child(
+                    kit::row()
+                        .child(div().text_sm().child(interface.name.clone()))
+                        .children(mac),
+                )
+                .when(addresses.is_empty(), |item| item.child(kit::muted("No addresses", cx)))
+                .child(kit::row().flex_wrap().gap_1().children(addresses))
+        });
+        kit::card(cx)
+            .child(card_title(
+                t!("settings.modals.networkInterface.title"),
+                Some("Click an address to copy it.".into()),
+                Some(kit::row().child(families).child(refresh).into_any_element()),
                 cx,
-            ));
-        }
-        if let Some(error) = &self.snap.interfaces_error {
-            card = card.child(banner(Tone::Danger, None, error.clone(), None, cx));
-        }
-        if self.snap.interfaces.is_empty() {
-            return card.child(kit::muted("No network interfaces found.", cx));
-        }
-        let mut index = 0usize;
-        let items: Vec<Div> = self
-            .snap
-            .interfaces
-            .iter()
-            .map(|interface| {
-                let addresses: Vec<_> = interface
-                    .addr
-                    .iter()
-                    .map(|address| address.ip())
-                    .filter(|address| address.is_ipv6() == ipv6)
-                    .map(|ip| {
-                        index += 1;
-                        copyable(("interfaces-ip", index), ip.to_string(), cx)
-                    })
-                    .collect();
-                let mut item = kit::column()
-                    .gap_1()
-                    .py_2()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .child(
-                        kit::row()
-                            .child(div().text_sm().child(interface.name.clone()))
-                            .when_some(interface.mac_addr.clone().filter(|mac| !mac.is_empty()), |row, mac| {
-                                let label = tr("settings.modals.networkInterface.fields.macAddress", "MAC Address");
-                                row.child(status_pill(format!("{label} {mac}"), Tone::Neutral, cx))
-                            }),
-                    );
-                item = if addresses.is_empty() {
-                    item.child(kit::muted("No addresses", cx))
-                } else {
-                    item.child(kit::row().flex_wrap().gap_1().children(addresses))
-                };
-                item
+            ))
+            .when(!snap.hostname.is_empty(), |card| {
+                card.child(setting("Hostname", None, mono_badge(snap.hostname.clone(), cx), cx))
             })
-            .collect();
-        card.children(items)
+            .children(error.map(|error| kit::banner(Tone::Error, None, error, None, cx)))
+            .when(snap.interfaces.is_empty(), |card| {
+                card.child(kit::muted("No network interfaces found.", cx))
+            })
+            .children(interfaces)
     }
 }

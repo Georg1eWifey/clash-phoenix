@@ -9,7 +9,6 @@
     },
     "batch": {
       "actions": {
-        "delete": "Excluir perfis selecionados",
         "selectAll": "Selecionar tudo",
         "deselectAll": "Desmarcar tudo",
         "done": "Concluído"
@@ -45,8 +44,6 @@
       "notifications": {
         "importRetry": "Falha na importação, tentando novamente com o proxy Clash...",
         "importFail": "Falha na importação mesmo com o proxy Clash",
-        "importNeedsRefresh": "Perfil importado, mas pode precisar de atualização manual",
-        "importSuccess": "Perfil importado com sucesso, reinicie se não aparecer",
         "profileSwitched": "Perfil trocado",
         "profileReactivated": "Perfil reativado",
         "switchBusy": "A troca de perfil já está em andamento",
@@ -56,9 +53,7 @@
         "updateAllSuccess": "Perfis atualizados: {{count}}"
       },
       "notices": {
-        "forceRefreshCompleted": "Atualização forçada concluída",
         "discardedKeys": "As extensões gravaram {{keys}}, que são gerenciados pelas Configurações, então esses valores foram descartados",
-        "emergencyRefreshFailed": "Falha na atualização de emergência: {{message}}",
         "savedWhileOff": "Salvo. Terá efeito quando você ativar.",
         "retiredKeys": "{{keys}} nas suas extensões não faz mais nada. Use Editar regras, Editar proxies ou Editar grupos de proxy no perfil."
       },
@@ -143,7 +138,6 @@
         "local": "Local"
       },
       "errors": {
-        "typeRequired": "Selecione um tipo de perfil",
         "urlRequired": "Insira a URL da assinatura",
         "uidMissing": "O identificador do perfil está ausente",
         "saveFailed": "Falha ao salvar o perfil",
@@ -216,9 +210,6 @@
     "editor": {
       "actions": {
         "format": "Formatar documento"
-      },
-      "messages": {
-        "readOnly": "Não é possível editar em um editor somente leitura"
       },
       "enhance": {
         "globalMerge": "Aplica-se a todos os perfis, após as configurações do app. O script global, a configuração do perfil e o script do perfil ainda podem alterar o resultado.",

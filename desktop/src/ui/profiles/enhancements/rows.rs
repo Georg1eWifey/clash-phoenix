@@ -1,3 +1,5 @@
+use crate::ui::locale::t;
+use crate::ui::style;
 use std::ops::Range;
 
 use gpui::{
@@ -8,12 +10,9 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, input::Input, tooltip::Tooltip};
 use serde_yaml_ng::Value;
 
-use super::super::{
-    cards::DragPreview,
-    dialogs::{compact_icon_button, focus_ring},
-};
+use super::super::{cards::DragPreview, dialogs::focus_ring};
 use super::{ActiveView, ProfilesPage, RuleEdit, SequenceEditorState, SequenceKind, item_key};
-use crate::ui::kit::{self, tr};
+use crate::ui::kit;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Section {
@@ -93,7 +92,7 @@ impl SequenceEditorState {
         };
         if alt && let Some(cursor) = current {
             let (source, target) = (self.visible_rows[cursor], self.visible_rows[next]);
-            if self.saving || source.section != target.section || source.section == Section::Original {
+            if self.doc.session.save.busy() || source.section != target.section || source.section == Section::Original {
                 return true;
             }
             self.move_row(source, target);
@@ -104,7 +103,7 @@ impl SequenceEditorState {
     }
 
     fn move_row(&mut self, source: Row, target: Row) {
-        if self.saving || source.section != target.section || source.index == target.index {
+        if self.doc.session.save.busy() || source.section != target.section || source.index == target.index {
             return;
         }
         let Some(list) = self.editable_section(source.section) else {
@@ -118,7 +117,7 @@ impl SequenceEditorState {
     }
 
     fn remove_or_restore(&mut self, row: Row) {
-        if self.saving {
+        if self.doc.session.save.busy() {
             return;
         }
         if let Some(list) = self.editable_section(row.section) {
@@ -139,7 +138,7 @@ impl SequenceEditorState {
     }
 
     fn move_rule_across(&mut self, row: Row) {
-        if self.saving || self.target.kind != SequenceKind::Rules || row.section == Section::Original {
+        if self.doc.session.save.busy() || self.target.kind != SequenceKind::Rules || row.section == Section::Original {
             return;
         }
         let (from, to) = if row.section == Section::Prepend {
@@ -212,11 +211,11 @@ pub(super) fn render_sequence_list_panel(seq: &SequenceEditorState, cx: &Context
                         .flex_shrink_0()
                         .px(px(8.))
                         .h(px(26.))
-                        .rounded(px(6.))
+                        .rounded(px(style::RADIUS_SM))
                         .bg(theme.muted)
                         .flex()
                         .items_center()
-                        .text_size(px(12.))
+                        .text_size(px(style::TEXT_SM))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.muted_foreground)
                         .child(count_text),
@@ -230,13 +229,14 @@ pub(super) fn render_sequence_list_panel(seq: &SequenceEditorState, cx: &Context
                     .child(
                         kit::row()
                             .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(Input::new(&seq.note_input).small().disabled(seq.saving)),
+                                div().flex_1().min_w_0().child(
+                                    Input::new(&seq.note_input)
+                                        .small()
+                                        .disabled(seq.doc.session.save.busy()),
+                                ),
                             )
                             .child(
-                                kit::button("finish-note", tr("shared.actions.close", "Close")).on_click(cx.listener(
+                                kit::button("finish-note", t!("shared.actions.close")).on_click(cx.listener(
                                     |this, _, _, cx| {
                                         if let ActiveView::SequenceEditor(seq) = &mut this.active_view {
                                             seq.note_rule = None;
@@ -261,7 +261,7 @@ pub(super) fn render_sequence_list_panel(seq: &SequenceEditorState, cx: &Context
                 .flex_1()
                 .min_h_0()
                 .w_full()
-                .rounded(px(8.))
+                .rounded(px(style::RADIUS_MD))
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                     let modifiers = event.keystroke.modifiers;
                     if modifiers.control || modifiers.platform || modifiers.shift {
@@ -305,21 +305,21 @@ fn render_row(seq: &SequenceEditorState, row: Row, item: &Value, focused: bool, 
         (
             theme.danger.opacity(0.10),
             theme.danger.opacity(0.30),
-            Some(tr("profiles.modals.sequenceEditor.badges.deleted", "Deleted")),
+            Some(t!("profiles.modals.sequenceEditor.badges.deleted").to_string()),
             theme.danger,
         )
     } else if row.section == Section::Prepend {
         (
             theme.success.opacity(0.10),
             theme.success.opacity(0.30),
-            Some(tr("profiles.modals.sequenceEditor.badges.prepended", "Prepend")),
+            Some(t!("profiles.modals.sequenceEditor.badges.prepended").to_string()),
             theme.success,
         )
     } else if row.section == Section::Append {
         (
             theme.info.opacity(0.10),
             theme.info.opacity(0.30),
-            Some(tr("profiles.modals.sequenceEditor.badges.appended", "Append")),
+            Some(t!("profiles.modals.sequenceEditor.badges.appended").to_string()),
             theme.info,
         )
     } else {
@@ -391,7 +391,7 @@ fn render_row(seq: &SequenceEditorState, row: Row, item: &Value, focused: bool, 
                             .flex_1()
                             .truncate()
                             .text_color(theme.muted_foreground)
-                            .text_size(px(12.))
+                            .text_size(px(style::TEXT_SM))
                             .child(policy.to_owned()),
                     )
                 }),
@@ -421,7 +421,7 @@ fn render_row(seq: &SequenceEditorState, row: Row, item: &Value, focused: bool, 
         .gap(px(4.))
         .px(px(12.))
         .h(px(height))
-        .rounded(px(8.))
+        .rounded(px(style::RADIUS_MD))
         .border_1()
         .border_color(if focused { theme.ring } else { border_color })
         .bg(surface_bg)
@@ -431,13 +431,13 @@ fn render_row(seq: &SequenceEditorState, row: Row, item: &Value, focused: bool, 
         let note_rule = key.clone();
         card = card
             .child(
-                compact_icon_button(
+                kit::icon_button(
                     SharedString::from(format!("{id}-note")),
-                    "EditRounded",
-                    tr("rules.page.note", "Rule note"),
-                    if note.is_some() { theme.primary } else { icon_color },
+                    kit::ButtonIcon::Compact("EditRounded", if note.is_some() { theme.primary } else { icon_color }),
+                    t!("rules.page.note"),
+                    cx,
                 )
-                .disabled(seq.saving)
+                .disabled(seq.doc.session.save.busy())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let ActiveView::SequenceEditor(seq) = &mut this.active_view {
                         let initial = seq.metadata.notes.get(note_rule.trim()).cloned().unwrap_or_default();
@@ -452,7 +452,7 @@ fn render_row(seq: &SequenceEditorState, row: Row, item: &Value, focused: bool, 
             .child(crate::ui::rules::rule_switch(
                 SharedString::from(format!("{id}-enabled")),
                 !disabled,
-                !seq.saving && !deleted,
+                !seq.doc.session.save.busy() && !deleted,
                 cx,
                 cx.listener(move |this, enabled: &bool, _, cx| {
                     if let ActiveView::SequenceEditor(seq) = &mut this.active_view {
@@ -476,46 +476,52 @@ fn render_row(seq: &SequenceEditorState, row: Row, item: &Value, focused: bool, 
             let (icon, hint) = if row.section == Section::Prepend {
                 (
                     "VerticalAlignBottomRounded",
-                    tr("rules.modals.editor.form.actions.appendRule", "Append Rule"),
+                    t!("rules.modals.editor.form.actions.appendRule"),
                 )
             } else {
                 (
                     "VerticalAlignTopRounded",
-                    tr("rules.modals.editor.form.actions.prependRule", "Prepend Rule"),
+                    t!("rules.modals.editor.form.actions.prependRule"),
                 )
             };
             card = card.child(
-                compact_icon_button(SharedString::from(format!("{id}-move")), icon, hint, icon_color)
-                    .size(px(30.))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let ActiveView::SequenceEditor(seq) = &mut this.active_view {
-                            seq.move_rule_across(row);
-                            cx.notify();
-                        }
-                    })),
+                kit::icon_button(
+                    SharedString::from(format!("{id}-move")),
+                    kit::ButtonIcon::Compact(icon, icon_color),
+                    hint,
+                    cx,
+                )
+                .size(px(30.))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let ActiveView::SequenceEditor(seq) = &mut this.active_view {
+                        seq.move_rule_across(row);
+                        cx.notify();
+                    }
+                })),
             );
         }
     }
 
     let (icon, hint, del_color) = if deleted {
-        ("UndoRounded", tr("shared.actions.undo", "Undo"), theme.primary)
+        ("UndoRounded", t!("shared.actions.undo"), theme.primary)
     } else {
-        (
-            "DeleteOutlineRounded",
-            tr("shared.actions.delete", "Delete"),
-            theme.danger,
-        )
+        ("DeleteOutlineRounded", t!("shared.actions.delete"), theme.danger)
     };
     div().w_full().h(px(height + 6.)).pb(px(6.)).child(
         card.child(
-            compact_icon_button(SharedString::from(format!("{id}-delete")), icon, hint, del_color)
-                .size(px(30.))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if let ActiveView::SequenceEditor(seq) = &mut this.active_view {
-                        seq.remove_or_restore(row);
-                        cx.notify();
-                    }
-                })),
+            kit::icon_button(
+                SharedString::from(format!("{id}-delete")),
+                kit::ButtonIcon::Compact(icon, del_color),
+                hint,
+                cx,
+            )
+            .size(px(30.))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let ActiveView::SequenceEditor(seq) = &mut this.active_view {
+                    seq.remove_or_restore(row);
+                    cx.notify();
+                }
+            })),
         ),
     )
 }

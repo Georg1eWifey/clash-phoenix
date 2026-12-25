@@ -11,6 +11,7 @@ pub mod profiles;
 pub(crate) mod rules;
 pub mod runtime;
 pub(crate) mod snapshot;
+pub(crate) mod transaction;
 mod verge;
 
 pub(crate) use self::config::Config;

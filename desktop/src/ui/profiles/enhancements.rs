@@ -1,7 +1,9 @@
+use crate::ui::locale::t;
+use crate::ui::style;
 mod groups;
 mod rows;
 
-use phoenix_subscription::share_links;
+use phoenix_profile::subscription::share_links;
 
 use self::groups::{GroupForm, render_groups_builder};
 use self::rows::render_sequence_list_panel;
@@ -15,23 +17,21 @@ use gpui::{
     div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Editor, EditorState, Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_component::input::{Editor, Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::spinner::Spinner;
 use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 
-use super::actions::notify_saved;
 use super::dialogs;
-use super::format::{describe_failure, validate_ip_cidr, validate_network, validate_port, validate_positive_integer};
+use super::format::{validate_ip_cidr, validate_network, validate_port, validate_positive_integer};
+use super::session::Document;
 use super::{ActiveView, ProfilesPage};
-use crate::cmd;
 use crate::config::Config;
-use crate::core::validate::ValidationOutcome;
-use crate::ui::kit::{self, tr};
+use crate::feat;
+use crate::ui::kit;
 use gpui::prelude::FluentBuilder as _;
 
 const BUILTIN_POLICIES: [&str; 4] = ["DIRECT", "REJECT", "REJECT-DROP", "PASS"];
@@ -297,11 +297,11 @@ pub(super) enum SequenceKind {
 }
 
 impl SequenceKind {
-    pub(super) fn title(self) -> String {
+    pub(super) fn title(self) -> gpui::SharedString {
         match self {
-            Self::Rules => tr("rules.modals.editor.title", "Edit Rules"),
-            Self::Proxies => tr("profiles.modals.proxiesEditor.title", "Edit Proxies"),
-            Self::Groups => tr("profiles.modals.groupsEditor.title", "Edit Proxy Groups"),
+            Self::Rules => t!("rules.modals.editor.title"),
+            Self::Proxies => t!("profiles.modals.proxiesEditor.title"),
+            Self::Groups => t!("profiles.modals.groupsEditor.title"),
         }
     }
 }
@@ -345,21 +345,11 @@ enum SequenceTab {
 }
 
 pub(super) struct SequenceEditorState {
-    pub(super) session_id: u64,
+    pub(super) doc: Document,
     pub(super) target: SequenceTarget,
     pub(super) visual_mode: bool,
     compact_tab: SequenceTab,
-    pub(super) loading: bool,
-    /// False until the file was read. Saving before that would replace it with an empty draft.
-    loaded: bool,
-    pub(super) saving: bool,
-    pub(super) dirty: bool,
-    pub(super) saved_yaml: String,
     saved_parts: Option<SequenceParts>,
-    pub(super) pending_editor_text: Option<String>,
-    pub(super) error_banner: Option<String>,
-    pub(super) confirm_discard: bool,
-    pub(super) yaml_editor: Entity<EditorState>,
     search: Entity<Search>,
     filter: Filter,
     pub(super) prepend: Vec<Value>,
@@ -397,10 +387,11 @@ pub(super) struct SequenceEditorState {
 }
 
 impl SequenceEditorState {
-    pub(super) fn sync_pending(&mut self, window: &mut Window, cx: &mut Context<ProfilesPage>) {
-        if let Some(text) = self.pending_editor_text.take() {
-            self.yaml_editor
-                .update(cx, |state, cx| state.set_value(text, window, cx));
+    pub(super) fn content(&self, cx: &Context<ProfilesPage>) -> anyhow::Result<String> {
+        if self.visual_mode {
+            self.serialize_visual_yaml()
+        } else {
+            Ok(self.doc.editor.read(cx).value().to_string())
         }
     }
 
@@ -409,7 +400,7 @@ impl SequenceEditorState {
     }
 
     fn recompute_visual_dirty(&mut self) {
-        self.dirty = match &self.saved_parts {
+        self.doc.session.changed(match &self.saved_parts {
             Some(saved) => {
                 self.prepend != saved.prepend
                     || self.append != saved.append
@@ -418,7 +409,7 @@ impl SequenceEditorState {
                     || self.extra != saved.extra
             }
             None => true,
-        };
+        });
     }
 
     /// Group options follow the visual list, so added groups are offered and deleted ones are not.
@@ -463,12 +454,11 @@ impl SequenceEditorState {
             self.rebuild_policies();
         }
         self.recompute_visual_dirty();
-        self.confirm_discard = false;
-        self.error_banner = None;
+        self.doc.session.error = None;
     }
 
     fn edit_rule(&mut self, rule: &str, edit: RuleEdit) {
-        if self.saving {
+        if self.doc.session.save.busy() {
             return;
         }
         if let RuleEdit::Enabled(enabled) = &edit {
@@ -483,8 +473,7 @@ impl SequenceEditorState {
             self.rebuild_visible_rows();
         }
         self.recompute_visual_dirty();
-        self.confirm_discard = false;
-        self.error_banner = None;
+        self.doc.session.error = None;
     }
 }
 
@@ -547,11 +536,7 @@ struct SequenceParts {
 
 fn parse_sequence_yaml(raw: &str) -> Result<SequenceParts, String> {
     let describe = |err: serde_yaml_ng::Error| {
-        tr(
-            "profiles.modals.sequenceEditor.errors.invalidYaml",
-            "This is not valid YAML: {{message}}",
-        )
-        .replace("{{message}}", &err.to_string())
+        t!("profiles.modals.sequenceEditor.errors.invalidYaml").replace("{{message}}", &err.to_string())
     };
     if raw.trim().is_empty() {
         return Ok(SequenceParts::default());
@@ -580,7 +565,7 @@ fn item_name(value: &Value) -> Option<&str> {
 
 fn policy_label(name: &str) -> String {
     if BUILTIN_POLICIES.contains(&name) {
-        tr(&format!("proxies.components.enums.policies.{name}"), name)
+        crate::ui::locale::tr_dynamic(&format!("proxies.components.enums.policies.{name}")).to_string()
     } else {
         name.to_owned()
     }
@@ -634,14 +619,14 @@ async fn read_optional_yaml(uid: Option<&str>) -> Value {
     let Some(uid) = uid.filter(|u| !u.is_empty()) else {
         return Value::Null;
     };
-    let Ok(text) = cmd::read_profile_file(uid.to_owned()).await else {
+    let Ok(text) = feat::read_profile_file(uid).await else {
         return Value::Null;
     };
     serde_yaml_ng::from_str::<Value>(&text).unwrap_or(Value::Null)
 }
 
 async fn load_sequence_bundle(target: SequenceTarget) -> anyhow::Result<SequenceLoadBundle> {
-    let raw_yaml = cmd::read_profile_file(target.companion_uid.clone()).await?;
+    let raw_yaml = feat::read_profile_file(&target.companion_uid).await?;
     let parsed = parse_sequence_yaml(&raw_yaml);
     let verge = Config::verge().await.latest_arc();
 
@@ -678,7 +663,7 @@ async fn load_sequence_bundle(target: SequenceTarget) -> anyhow::Result<Sequence
         names
     };
     let interfaces = if target.kind == SequenceKind::Groups {
-        tokio::task::spawn_blocking(cmd::get_network_interfaces).await?
+        tokio::task::spawn_blocking(crate::core::sysinfo::list_network_interfaces).await?
     } else {
         Vec::new()
     };
@@ -697,39 +682,15 @@ async fn load_sequence_bundle(target: SequenceTarget) -> anyhow::Result<Sequence
 
 impl ProfilesPage {
     pub(super) fn open_sequence_editor(&mut self, target: SequenceTarget, window: &mut Window, cx: &mut Context<Self>) {
-        self.editor_session_seq = self.editor_session_seq.wrapping_add(1);
-        let session_id = self.editor_session_seq;
-
-        let yaml_editor = cx.new(|cx| {
-            EditorState::new(window, cx)
-                .language("yaml")
-                .line_number(true)
-                .searchable(true)
-                .soft_wrap(false)
-        });
         let search = cx.new(|cx| Search::new(window, cx));
         let rule_content_input = cx.new(|cx| InputState::new(window, cx).placeholder(RULE_TYPES[0].example));
         let proxy_yaml_input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder(tr(
-                    "profiles.modals.proxiesEditor.placeholders.linksOrYaml",
-                    "Share links, one per line or Base64 encoded, or Mihomo YAML",
-                ))
+                .placeholder(t!("profiles.modals.proxiesEditor.placeholders.linksOrYaml"))
                 .auto_grow(6, 12)
         });
         let (group, mut subscriptions) = GroupForm::new(window, cx);
 
-        let sub_yaml = cx.subscribe_in(&yaml_editor, window, |this, state, event: &InputEvent, _, cx| {
-            if matches!(event, InputEvent::Change)
-                && let ActiveView::SequenceEditor(seq) = &mut this.active_view
-                && !seq.visual_mode
-            {
-                let current = state.read(cx).value();
-                seq.dirty = current.as_ref() != seq.saved_yaml;
-                seq.confirm_discard = false;
-                cx.notify();
-            }
-        });
         let sub_filter = cx.subscribe(&search, |this, _, filter: &Filter, cx| {
             if let ActiveView::SequenceEditor(seq) = &mut this.active_view {
                 seq.filter = filter.clone();
@@ -746,7 +707,7 @@ impl ProfilesPage {
                 }
             },
         );
-        let note_input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("rules.page.note", "Rule note")));
+        let note_input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("rules.page.note")));
         let sub_note = cx.subscribe(&note_input, |this, input, event: &InputEvent, cx| {
             if let ActiveView::SequenceEditor(seq) = &mut this.active_view
                 && let Some(rule) = seq.note_rule.clone()
@@ -759,23 +720,14 @@ impl ProfilesPage {
                 cx.notify();
             }
         });
-        subscriptions.extend([sub_yaml, sub_filter, sub_rule_enter, sub_note]);
+        subscriptions.extend([sub_filter, sub_rule_enter, sub_note]);
 
         self.active_view = ActiveView::SequenceEditor(Box::new(SequenceEditorState {
-            session_id,
-            target: target.clone(),
+            doc: Document::new("yaml", window, cx),
+            target,
             visual_mode: true,
             compact_tab: SequenceTab::List,
-            loading: true,
-            loaded: false,
-            saving: false,
-            dirty: false,
-            saved_yaml: String::new(),
             saved_parts: None,
-            pending_editor_text: None,
-            error_banner: None,
-            confirm_discard: false,
-            yaml_editor,
             search,
             filter: Filter::All,
             prepend: Vec::new(),
@@ -808,194 +760,69 @@ impl ProfilesPage {
             group,
             _subscriptions: subscriptions,
         }));
-        cx.notify();
-
-        self.load_sequence_editor_data(session_id, target, cx);
+        self.reload_sequence_editor(cx);
     }
-
-    pub(super) fn reload_sequence_editor(&mut self, cx: &mut Context<Self>) {
-        let (session_id, target) = match &mut self.active_view {
-            ActiveView::SequenceEditor(seq) if !seq.saving => {
-                seq.loading = true;
-                seq.error_banner = None;
-                seq.confirm_discard = false;
-                (seq.session_id, seq.target.clone())
-            }
-            _ => return,
+    fn reload_sequence_editor(&mut self, cx: &mut Context<Self>) {
+        let ActiveView::SequenceEditor(seq) = &mut self.active_view else {
+            return;
         };
-        cx.notify();
-        self.load_sequence_editor_data(session_id, target, cx);
-    }
-
-    fn load_sequence_editor_data(&self, session_id: u64, target: SequenceTarget, cx: &Context<Self>) {
-        kit::run(
-            cx,
-            async move { load_sequence_bundle(target).await },
-            move |this, result, _cx| {
-                let ActiveView::SequenceEditor(seq) = &mut this.active_view else {
-                    return;
-                };
-                if seq.session_id != session_id {
-                    return;
+        seq.doc
+            .load(cx, load_sequence_bundle(seq.target.clone()), |view, bundle| {
+                if let ActiveView::SequenceEditor(seq) = view {
+                    seq.original_items = bundle.original_items;
+                    seq.base_policies = bundle.base_policies;
+                    seq.rule_set_options = bundle.rule_set_options;
+                    seq.rule_sub_rule = bundle.sub_rule_options.first().cloned().unwrap_or_default();
+                    seq.sub_rule_options = bundle.sub_rule_options;
+                    seq.provider_options = bundle.provider_options;
+                    seq.interfaces = bundle.interfaces;
+                    // A file the visual editor cannot read opens as text, with the reason shown.
+                    let (parts, error) = match bundle.parsed {
+                        Ok(parts) => (Some(parts), None),
+                        Err(error) => (None, Some(error)),
+                    };
+                    seq.visual_mode = parts.is_some();
+                    seq.doc.session.error = error;
+                    seq.saved_parts.clone_from(&parts);
+                    seq.apply_parts(parts.unwrap_or_default());
                 }
-                seq.loading = false;
-                match result {
-                    Ok(bundle) => {
-                        seq.loaded = true;
-                        seq.saved_yaml.clone_from(&bundle.raw_yaml);
-                        seq.pending_editor_text = Some(bundle.raw_yaml);
-                        seq.original_items = bundle.original_items;
-                        seq.base_policies = bundle.base_policies;
-                        seq.rule_set_options = bundle.rule_set_options;
-                        seq.rule_sub_rule = bundle.sub_rule_options.first().cloned().unwrap_or_default();
-                        seq.sub_rule_options = bundle.sub_rule_options;
-                        seq.provider_options = bundle.provider_options;
-                        seq.interfaces = bundle.interfaces;
-                        seq.dirty = false;
-                        // A file the visual editor cannot read opens as text, with the reason shown.
-                        let (parts, error) = match bundle.parsed {
-                            Ok(parts) => (Some(parts), None),
-                            Err(error) => (None, Some(error)),
-                        };
-                        seq.visual_mode = parts.is_some();
-                        seq.error_banner = error;
-                        seq.saved_parts.clone_from(&parts);
-                        seq.apply_parts(parts.unwrap_or_default());
-                    }
-                    Err(err) => seq.error_banner = Some(describe_failure(&err)),
-                }
-            },
-        );
+                bundle.raw_yaml
+            });
     }
 
     pub(super) fn toggle_sequence_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let ActiveView::SequenceEditor(seq) = &mut self.active_view else {
             return;
         };
-        if !seq.loaded || seq.loading || seq.saving {
+        if !seq.doc.loaded() || seq.doc.session.load.busy() || seq.doc.session.save.busy() {
             return;
         }
         if seq.visual_mode {
             seq.note_rule = None;
             match seq.serialize_visual_yaml() {
                 Ok(yaml) => {
-                    seq.yaml_editor.update(cx, |ed, cx| ed.set_value(yaml, window, cx));
+                    seq.doc.editor.update(cx, |ed, cx| ed.set_value(yaml, window, cx));
                     seq.visual_mode = false;
-                    seq.error_banner = None;
+                    seq.doc.session.error = None;
                 }
                 Err(err) => {
-                    seq.error_banner = Some(err.to_string());
+                    seq.doc.session.error = Some(err.to_string());
                 }
             }
         } else {
-            let raw = seq.yaml_editor.read(cx).value().to_string();
+            let raw = seq.doc.editor.read(cx).value().to_string();
             match parse_sequence_yaml(&raw) {
                 Ok(parts) => {
                     seq.apply_parts(parts);
                     seq.visual_mode = true;
                     seq.recompute_visual_dirty();
-                    seq.error_banner = None;
+                    seq.doc.session.error = None;
                 }
                 Err(err) => {
-                    seq.error_banner = Some(err);
+                    seq.doc.session.error = Some(err);
                 }
             }
         }
-        cx.notify();
-    }
-
-    pub(super) fn save_sequence_editor(&mut self, cx: &mut Context<Self>) {
-        let (session_id, companion_uid, original, yaml_content) = match &mut self.active_view {
-            ActiveView::SequenceEditor(seq) if seq.loaded && !seq.loading && !seq.saving && seq.dirty => {
-                let yaml = if seq.visual_mode {
-                    match seq.serialize_visual_yaml() {
-                        Ok(text) => text,
-                        Err(err) => {
-                            seq.error_banner = Some(err.to_string());
-                            cx.notify();
-                            return;
-                        }
-                    }
-                } else {
-                    seq.yaml_editor.read(cx).value().to_string()
-                };
-                seq.saving = true;
-                seq.error_banner = None;
-                seq.confirm_discard = false;
-                (
-                    seq.session_id,
-                    seq.target.companion_uid.clone(),
-                    seq.saved_yaml.clone(),
-                    yaml,
-                )
-            }
-            _ => return,
-        };
-        cx.notify();
-
-        let saved_copy = yaml_content.clone();
-        let changed = tr(
-            "profiles.modals.editor.changedElsewhere",
-            "This was changed somewhere else after you opened it. Reopen the editor to continue from the new version.",
-        );
-        kit::run(
-            cx,
-            async move {
-                let outcome = cmd::save_edited_profile_file(companion_uid, yaml_content, &original, changed).await?;
-                let discarded = if outcome.is_valid() {
-                    cmd::take_discarded_keys_notice()
-                } else {
-                    None
-                };
-                Ok((outcome, discarded))
-            },
-            move |this, result, cx| {
-                let mut saved_ok = false;
-                if let ActiveView::SequenceEditor(seq) = &mut this.active_view
-                    && seq.session_id == session_id
-                {
-                    seq.saving = false;
-                    match &result {
-                        Ok((ValidationOutcome::Valid, _)) => {
-                            seq.saved_parts = parse_sequence_yaml(&saved_copy).ok();
-                            seq.saved_yaml = saved_copy;
-                            seq.dirty = false;
-                            seq.error_banner = None;
-                            seq.confirm_discard = false;
-                            saved_ok = true;
-                        }
-                        Ok((outcome, _)) => {
-                            seq.error_banner = Some(outcome.to_string());
-                        }
-                        Err(err) => {
-                            seq.error_banner = Some(describe_failure(err));
-                        }
-                    }
-                }
-                // The editor cannot close while saving, so its banner reports any failure.
-                if let Ok((ValidationOutcome::Valid, discarded)) = result {
-                    if saved_ok {
-                        this.force_close_editor(cx);
-                    }
-                    notify_saved(discarded);
-                    this.refresh(cx);
-                }
-            },
-        );
-    }
-
-    pub(super) fn request_close_sequence_editor(&mut self, cx: &mut Context<Self>) {
-        if let ActiveView::SequenceEditor(seq) = &mut self.active_view {
-            if seq.saving {
-                return;
-            }
-            if seq.dirty {
-                seq.confirm_discard = true;
-                cx.notify();
-                return;
-            }
-        }
-        self.active_view = ActiveView::List;
         cx.notify();
     }
 
@@ -1003,17 +830,14 @@ impl ProfilesPage {
         let ActiveView::SequenceEditor(seq) = &mut self.active_view else {
             return;
         };
-        if seq.saving {
+        if seq.doc.session.save.busy() {
             return;
         }
         let spec = RULE_TYPES.get(seq.rule_type_idx).copied().unwrap_or(RULE_TYPES[0]);
         let content = seq.rule_content_input.read(cx).value().trim().to_owned();
 
         if spec.requires_condition && content.is_empty() {
-            seq.error_banner = Some(tr(
-                "rules.modals.editor.form.validation.conditionRequired",
-                "Rule Condition Required",
-            ));
+            seq.doc.session.error = Some(t!("rules.modals.editor.form.validation.conditionRequired").to_string());
             cx.notify();
             return;
         }
@@ -1031,7 +855,7 @@ impl ProfilesPage {
             &seq.rule_policy
         };
         if (spec.requires_condition && !valid) || policy.is_empty() {
-            seq.error_banner = Some(tr("rules.modals.editor.form.validation.invalidRule", "Invalid Rule"));
+            seq.doc.session.error = Some(t!("rules.modals.editor.form.validation.invalidRule").to_string());
             cx.notify();
             return;
         }
@@ -1066,14 +890,14 @@ impl ProfilesPage {
         let ActiveView::SequenceEditor(seq) = &mut self.active_view else {
             return;
         };
-        if seq.saving {
+        if seq.doc.session.save.busy() {
             return;
         }
         let raw = seq.proxy_yaml_input.read(cx).value();
         let (proxies, failed) = match parse_proxies(&raw) {
             Ok(parsed) => parsed,
             Err(message) => {
-                seq.error_banner = Some(message);
+                seq.doc.session.error = Some(message);
                 cx.notify();
                 return;
             }
@@ -1103,15 +927,14 @@ impl ProfilesPage {
             seq.mark_visual_changed();
         }
         if duplicates + failed > 0 {
-            seq.error_banner = Some(
-                tr(
-                    "profiles.modals.proxiesEditor.errors.skipped",
-                    "Added {{added}}. Skipped {{duplicates}} with a name already in use and {{failed}} that could not be read.",
-                )
-                .replace("{{added}}", &count.to_string())
-                .replace("{{duplicates}}", &duplicates.to_string())
-                .replace("{{failed}}", &failed.to_string()),
-            );
+            seq.doc.session.error = Some(crate::ui::format::template(
+                &t!("profiles.modals.proxiesEditor.errors.skipped"),
+                &[
+                    ("{{added}}", &count.to_string()),
+                    ("{{duplicates}}", &duplicates.to_string()),
+                    ("{{failed}}", &failed.to_string()),
+                ],
+            ));
         }
         cx.notify();
     }
@@ -1119,12 +942,7 @@ impl ProfilesPage {
 
 /// Reads share links or YAML. Returns the proxies and how many links could not be read.
 fn parse_proxies(raw: &str) -> Result<(Vec<Value>, usize), String> {
-    let invalid = || {
-        tr(
-            "profiles.modals.proxiesEditor.errors.invalid",
-            "Paste share links, or YAML proxies that each have a name",
-        )
-    };
+    let invalid = || t!("profiles.modals.proxiesEditor.errors.invalid").to_string();
     if let Some(links) = share_links::parse(raw) {
         return Ok((links.proxies.into_iter().map(Value::Mapping).collect(), links.failed));
     }
@@ -1149,15 +967,15 @@ fn parse_proxies(raw: &str) -> Result<(Vec<Value>, usize), String> {
 pub(super) fn render_sequence_editor(seq: &SequenceEditorState, window: &Window, cx: &Context<ProfilesPage>) -> Div {
     let theme = cx.theme();
     let mode_label = if seq.visual_mode {
-        tr("shared.editorModes.advanced", "Advanced")
+        t!("shared.editorModes.advanced")
     } else {
-        tr("shared.editorModes.visualization", "Visualization")
+        t!("shared.editorModes.visualization")
     };
-    let locked = seq.loading || seq.saving || !seq.loaded;
+    let locked = seq.doc.session.load.busy() || seq.doc.session.save.busy() || !seq.doc.loaded();
     let header_extra = kit::row()
         .gap(px(8.))
         .flex_shrink_0()
-        .when(seq.dirty, |row| row.child(dialogs::unsaved_badge(cx)))
+        .when(seq.doc.session.dirty, |row| row.child(dialogs::unsaved_badge(cx)))
         .child(
             dialogs::outline_button("seq-toggle-mode", mode_label, cx)
                 .h(px(28.))
@@ -1165,46 +983,46 @@ pub(super) fn render_sequence_editor(seq: &SequenceEditorState, window: &Window,
                 .disabled(locked)
                 .on_click(cx.listener(|this, _, window, cx| this.toggle_sequence_mode(window, cx))),
         );
-    let header = dialogs::header_with_extra(seq.target.kind.title(), header_extra, !seq.saving, cx);
+    let header = dialogs::header_with_extra(seq.target.kind.title(), header_extra, !seq.doc.session.save.busy(), cx);
     let mut body = kit::column().gap(px(10.)).flex_1().min_h_0().px(px(16.)).py(px(12.));
-    if let Some(error) = &seq.error_banner {
-        let retry = (!seq.loaded).then(|| {
-            dialogs::compact_icon_button(
+    if let Some(error) = &seq.doc.session.error {
+        let retry = (!seq.doc.loaded()).then(|| {
+            kit::icon_button(
                 "seq-reload",
-                "RefreshRounded",
-                tr("shared.actions.retry", "Retry"),
-                theme.danger,
+                kit::ButtonIcon::Compact("RefreshRounded", theme.danger),
+                t!("shared.actions.retry"),
+                cx,
             )
-            .disabled(seq.loading)
+            .disabled(seq.doc.session.load.busy())
             .on_click(cx.listener(|this, _, _, cx| this.reload_sequence_editor(cx)))
         });
         body = body.child(dialogs::error_banner(error, retry, cx));
     }
-    body = body.child(if seq.loading {
+    body = body.child(if seq.doc.session.load.busy() {
         div()
             .flex_1()
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(8.))
+            .rounded(px(style::RADIUS_MD))
             .border_1()
             .border_color(theme.border)
-            .child(Spinner::new())
-    } else if !seq.loaded {
+            .child(kit::spinner(theme.foreground))
+    } else if !seq.doc.loaded() {
         div().flex_1()
     } else if !seq.visual_mode {
         div()
             .flex_1()
             .min_h_0()
             .w_full()
-            .rounded(px(8.))
+            .rounded(px(style::RADIUS_MD))
             .border_1()
             .border_color(theme.border)
             .overflow_hidden()
             .child(
-                Editor::new(&seq.yaml_editor)
+                Editor::new(&seq.doc.editor)
                     .bordered(false)
-                    .readonly(seq.saving)
+                    .readonly(seq.doc.session.save.busy())
                     .size_full()
                     .text_size(px(13.5)),
             )
@@ -1213,20 +1031,22 @@ pub(super) fn render_sequence_editor(seq: &SequenceEditorState, window: &Window,
     });
     dialogs::editor_surface(cx)
         .child(header)
-        .when(seq.confirm_discard, |root| root.child(dialogs::confirm_discard(cx)))
+        .when(seq.doc.session.confirm_discard, |root| {
+            root.child(dialogs::confirm_discard(cx))
+        })
         .child(body)
         .child(
             dialogs::actions(cx)
                 .child(
-                    dialogs::outline_button("seq-cancel", tr("shared.actions.cancel", "Cancel"), cx)
-                        .disabled(seq.saving)
+                    dialogs::outline_button("seq-cancel", t!("shared.actions.cancel"), cx)
+                        .disabled(seq.doc.session.save.busy())
                         .on_click(cx.listener(|this, _, _, cx| this.dismiss_dialog(cx))),
                 )
                 .child(
-                    dialogs::primary_button("seq-save", tr("shared.actions.save", "Save"))
-                        .loading(seq.saving)
-                        .disabled(locked || !seq.dirty)
-                        .on_click(cx.listener(|this, _, _, cx| this.save_sequence_editor(cx))),
+                    dialogs::primary_button("seq-save", t!("shared.actions.save"))
+                        .disabled(locked || !seq.doc.session.dirty)
+                        .when(seq.doc.session.save.busy(), kit::loading_button)
+                        .on_click(cx.listener(|this, _, _, cx| this.save_active_dialog(cx))),
                 ),
         )
 }
@@ -1245,9 +1065,13 @@ fn render_visual_split(seq: &SequenceEditorState, window: &Window, cx: &Context<
             (
                 SequenceTab::List,
                 "seq-tab-list",
-                format!("{} ({total})", tr("shared.actions.listView", "List View")),
+                format!("{} ({total})", t!("shared.actions.listView")),
             ),
-            (SequenceTab::Builder, "seq-tab-builder", tr("shared.actions.new", "New")),
+            (
+                SequenceTab::Builder,
+                "seq-tab-builder",
+                t!("shared.actions.new").to_string(),
+            ),
         ] {
             tabs = tabs.child(
                 dialogs::segment(id, seq.compact_tab == tab, cx)
@@ -1315,23 +1139,27 @@ fn render_visual_split(seq: &SequenceEditorState, window: &Window, cx: &Context<
         )
 }
 
-fn labeled_block(label: String, child: impl gpui::IntoElement, cx: &Context<ProfilesPage>) -> Div {
+fn labeled_block(
+    label: impl Into<gpui::SharedString>,
+    child: impl gpui::IntoElement,
+    cx: &Context<ProfilesPage>,
+) -> Div {
     div()
         .flex()
         .flex_col()
         .gap_1()
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(px(style::TEXT_SM))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(cx.theme().muted_foreground)
-                .child(label),
+                .child(label.into()),
         )
         .child(child)
 }
 
 fn rule_type_label(name: &str) -> String {
-    tr(&format!("rules.modals.editor.ruleTypes.{name}"), name)
+    crate::ui::locale::tr_dynamic(&format!("rules.modals.editor.ruleTypes.{name}")).to_string()
 }
 
 fn render_rules_builder(seq: &SequenceEditorState, cx: &Context<ProfilesPage>) -> Div {
@@ -1355,7 +1183,7 @@ fn render_rules_builder(seq: &SequenceEditorState, cx: &Context<ProfilesPage>) -
                             let _ = view.update(cx, |this, cx| {
                                 if let ActiveView::SequenceEditor(seq) = &mut this.active_view {
                                     seq.rule_type_idx = idx;
-                                    seq.error_banner = None;
+                                    seq.doc.session.error = None;
                                     cx.notify();
                                 }
                             });
@@ -1378,9 +1206,9 @@ fn render_rules_builder(seq: &SequenceEditorState, cx: &Context<ProfilesPage>) -
         .dropdown_caret(true)
         .disabled(policies.is_empty())
         .label(if current_policy.is_empty() {
-            tr("shared.statuses.empty", "Empty")
+            t!("shared.statuses.empty")
         } else {
-            policy_label(&current_policy)
+            policy_label(&current_policy).into()
         })
         .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
             let mut menu = menu.scrollable(true).max_h(px(280.));
@@ -1407,18 +1235,14 @@ fn render_rules_builder(seq: &SequenceEditorState, cx: &Context<ProfilesPage>) -
         });
 
     let mut form = div().flex().flex_col().gap_2p5().child(labeled_block(
-        tr("rules.modals.editor.form.labels.type", "Rule Type"),
+        t!("rules.modals.editor.form.labels.type"),
         type_picker,
         cx,
     ));
 
     if spec.requires_condition {
         form = form.child(labeled_block(
-            format!(
-                "{} ({})",
-                tr("rules.modals.editor.form.labels.content", "Rule Content"),
-                spec.example
-            ),
+            format!("{} ({})", t!("rules.modals.editor.form.labels.content"), spec.example),
             Input::new(&seq.rule_content_input).small(),
             cx,
         ));
@@ -1447,7 +1271,7 @@ fn render_rules_builder(seq: &SequenceEditorState, cx: &Context<ProfilesPage>) -
     }
 
     form = form.child(labeled_block(
-        tr("rules.modals.editor.form.labels.proxyPolicy", "Proxy Policy"),
+        t!("rules.modals.editor.form.labels.proxyPolicy"),
         policy_picker,
         cx,
     ));
@@ -1461,8 +1285,8 @@ fn render_rules_builder(seq: &SequenceEditorState, cx: &Context<ProfilesPage>) -
                 .py_0p5()
                 .child(
                     div()
-                        .text_size(px(13.))
-                        .child(tr("rules.modals.editor.form.toggles.noResolve", "No Resolve")),
+                        .text_size(px(style::TEXT_MD))
+                        .child(t!("rules.modals.editor.form.toggles.noResolve")),
                 )
                 .child(
                     Switch::new("rule-no-resolve")
@@ -1486,22 +1310,16 @@ fn render_rules_builder(seq: &SequenceEditorState, cx: &Context<ProfilesPage>) -
             .gap_2()
             .pt_1()
             .child(
-                kit::button(
-                    "rule-prepend-btn",
-                    tr("rules.modals.editor.form.actions.prependRule", "Prepend Rule"),
-                )
-                .primary()
-                .icon(IconName::ArrowUp)
-                .on_click(cx.listener(|this, _, window, cx| this.add_rule_entry(true, window, cx))),
+                kit::button("rule-prepend-btn", t!("rules.modals.editor.form.actions.prependRule"))
+                    .primary()
+                    .icon(IconName::ArrowUp)
+                    .on_click(cx.listener(|this, _, window, cx| this.add_rule_entry(true, window, cx))),
             )
             .child(
-                kit::button(
-                    "rule-append-btn",
-                    tr("rules.modals.editor.form.actions.appendRule", "Append Rule"),
-                )
-                .outline()
-                .icon(IconName::ArrowDown)
-                .on_click(cx.listener(|this, _, window, cx| this.add_rule_entry(false, window, cx))),
+                kit::button("rule-append-btn", t!("rules.modals.editor.form.actions.appendRule"))
+                    .outline()
+                    .icon(IconName::ArrowDown)
+                    .on_click(cx.listener(|this, _, window, cx| this.add_rule_entry(false, window, cx))),
             ),
     )
 }
@@ -1512,18 +1330,15 @@ fn render_proxies_builder(seq: &SequenceEditorState, cx: &Context<ProfilesPage>)
         .flex_col()
         .gap_2p5()
         .child(labeled_block(
-            tr("profiles.modals.proxiesEditor.fields.proxies", "Share links or YAML"),
+            t!("profiles.modals.proxiesEditor.fields.proxies"),
             Textarea::new(&seq.proxy_yaml_input).small().h(px(220.)),
             cx,
         ))
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(px(style::TEXT_SM))
                 .text_color(cx.theme().muted_foreground)
-                .child(tr(
-                    "profiles.modals.proxiesEditor.placeholders.multiUri",
-                    "Use newlines for multiple uri(Base64 encoding supported)",
-                )),
+                .child(t!("profiles.modals.proxiesEditor.placeholders.multiUri")),
         )
         .child(
             div()
@@ -1533,22 +1348,16 @@ fn render_proxies_builder(seq: &SequenceEditorState, cx: &Context<ProfilesPage>)
                 .gap_2()
                 .pt_1()
                 .child(
-                    kit::button(
-                        "proxy-prepend-btn",
-                        tr("profiles.modals.proxiesEditor.actions.prepend", "Prepend Proxy"),
-                    )
-                    .primary()
-                    .icon(IconName::ArrowUp)
-                    .on_click(cx.listener(|this, _, window, cx| this.add_proxy_entries(true, window, cx))),
+                    kit::button("proxy-prepend-btn", t!("profiles.modals.proxiesEditor.actions.prepend"))
+                        .primary()
+                        .icon(IconName::ArrowUp)
+                        .on_click(cx.listener(|this, _, window, cx| this.add_proxy_entries(true, window, cx))),
                 )
                 .child(
-                    kit::button(
-                        "proxy-append-btn",
-                        tr("profiles.modals.proxiesEditor.actions.append", "Append Proxy"),
-                    )
-                    .outline()
-                    .icon(IconName::ArrowDown)
-                    .on_click(cx.listener(|this, _, window, cx| this.add_proxy_entries(false, window, cx))),
+                    kit::button("proxy-append-btn", t!("profiles.modals.proxiesEditor.actions.append"))
+                        .outline()
+                        .icon(IconName::ArrowDown)
+                        .on_click(cx.listener(|this, _, window, cx| this.add_proxy_entries(false, window, cx))),
                 ),
         )
 }

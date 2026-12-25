@@ -1,10 +1,12 @@
 use super::{
-    kit::{button, column, empty, error, icon_button, material, notice, page, row, run, scroll_frame, tr},
+    kit::{button, column, empty, error, icon_button, material, notice, page, row, run, scroll_frame},
+    locale::t,
     search::{Filter, Search},
     state::Preference,
     streams::receive,
+    style,
 };
-use crate::cmd;
+use crate::core::CoreManager;
 use gpui::{
     AppContext as _, ClipboardItem, Context, Entity, FocusHandle, FontWeight, HighlightStyle, Hsla,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, ScrollStrategy, SharedString,
@@ -146,12 +148,12 @@ impl LogThreshold {
         }
     }
 
-    fn label(self) -> String {
+    fn label(self) -> SharedString {
         match self {
-            Self::All => tr("shared.filters.logLevels.all", "ALL"),
-            Self::Info => format!("{}+", tr("shared.filters.logLevels.info", "INFO")),
-            Self::Warn => format!("{}+", tr("shared.filters.logLevels.warn", "WARN")),
-            Self::Error => format!("{}+", tr("shared.filters.logLevels.error", "ERROR")),
+            Self::All => t!("shared.filters.logLevels.all"),
+            Self::Info => format!("{}+", t!("shared.filters.logLevels.info")).into(),
+            Self::Warn => format!("{}+", t!("shared.filters.logLevels.warn")).into(),
+            Self::Error => format!("{}+", t!("shared.filters.logLevels.error")).into(),
         }
     }
 }
@@ -669,6 +671,7 @@ impl Logs {
         let search = cx.new(|cx| Search::new(window, cx));
         cx.subscribe(&search, |view, _, filter: &Filter, cx| {
             view.filter = filter.clone();
+            view.filter.highlight_pattern();
             view.buffer.refilter(view.threshold, &view.filter);
             view.unseen = 0;
             cx.notify();
@@ -757,7 +760,7 @@ impl Logs {
         run(
             cx,
             async {
-                let lines = cmd::get_clash_logs().await?;
+                let lines = CoreManager::global().get_clash_logs().await.unwrap_or_default();
                 Ok(lines
                     .into_iter()
                     .rev()
@@ -928,7 +931,7 @@ impl Logs {
             |view, result, _| {
                 view.saving = false;
                 match result {
-                    Ok(true) => notice(tr("logs.feedback.saved", "Logs saved")),
+                    Ok(true) => notice(t!("logs.feedback.saved")),
                     Ok(false) => {}
                     Err(err) => error(err),
                 }
@@ -958,7 +961,7 @@ impl Logs {
                 && let Some(entry) = self.selected_id.and_then(|id| self.buffer.find_by_id(id))
             {
                 cx.write_to_clipboard(ClipboardItem::new_string(entry.full_line()));
-                notice(tr("shared.feedback.notifications.copied", "Copied to clipboard"));
+                notice(t!("shared.feedback.notifications.copied"));
                 cx.stop_propagation();
             }
             return;
@@ -1051,7 +1054,7 @@ impl Logs {
         let accent = theme.primary;
         let border_color = theme.foreground.opacity(0.04);
         let copy_line = entry.full_line();
-        let copy_label = tr("shared.actions.copy", "Copy");
+        let copy_label = t!("shared.actions.copy");
         let list_focus = self.list_focus.clone();
 
         let message = if self.filter.is_active() {
@@ -1063,7 +1066,7 @@ impl Logs {
                     background_color: Some(theme.primary.opacity(0.24)),
                     ..Default::default()
                 };
-                let highlights = ranges.into_iter().map(|range| (range, style)).collect::<Vec<_>>();
+                let highlights = ranges.into_iter().map(|range| (range, style));
                 StyledText::new(entry.text.clone())
                     .with_highlights(highlights)
                     .into_any_element()
@@ -1080,7 +1083,7 @@ impl Logs {
                 .h(px(ROW_HEIGHT))
                 .px(px(12.))
                 .gap(px(10.))
-                .text_size(px(13.))
+                .text_size(px(style::TEXT_MD))
                 .bg(base_bg)
                 .border_b_1()
                 .border_color(border_color)
@@ -1091,7 +1094,7 @@ impl Logs {
                     div()
                         .w(px(60.))
                         .flex_shrink_0()
-                        .text_size(px(12.))
+                        .text_size(px(style::TEXT_SM))
                         .text_color(theme.muted_foreground)
                         .child(entry.time.clone()),
                 )
@@ -1106,18 +1109,16 @@ impl Logs {
                     let owner = owner.clone();
                     menu.item(PopupMenuItem::new(copy_label.clone()).on_click(move |_, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                        notice(tr("shared.feedback.notifications.copied", "Copied to clipboard"));
+                        notice(t!("shared.feedback.notifications.copied"));
                     }))
                     .item(
-                        PopupMenuItem::new(tr("logs.actions.copyShown", "Copy all shown logs")).on_click(
-                            move |_, _, cx| {
-                                let shown = owner.read_with(cx, |view, _| view.buffer.visible_text(view.newest));
-                                if let Ok(text) = shown {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(text));
-                                    notice(tr("shared.feedback.notifications.copied", "Copied to clipboard"));
-                                }
-                            },
-                        ),
+                        PopupMenuItem::new(t!("logs.actions.copyShown")).on_click(move |_, _, cx| {
+                            let shown = owner.read_with(cx, |view, _| view.buffer.visible_text(view.newest));
+                            if let Ok(text) = shown {
+                                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                                notice(t!("shared.feedback.notifications.copied"));
+                            }
+                        }),
                     )
                 })
                 .into_any_element(),
@@ -1134,17 +1135,13 @@ impl Logs {
                 .justify_center()
                 .text_color(color)
                 .child(material("ErrorOutlineRounded", 44., color.opacity(0.85)))
+                .child(div().text_size(px(14.)).child(t!("shared.validation.invalidRegex")))
                 .child(
-                    div()
-                        .text_size(px(14.))
-                        .child(tr("shared.validation.invalidRegex", "Invalid regular expression")),
-                )
-                .child(
-                    button("clear-log-filter", tr("shared.placeholders.resetInput", "Clear Input")).on_click(
-                        cx.listener(|view, _, window, cx| {
+                    button("clear-log-filter", t!("shared.placeholders.resetInput")).on_click(cx.listener(
+                        |view, _, window, cx| {
                             view.search.update(cx, |search, cx| search.clear(window, cx));
-                        }),
-                    ),
+                        },
+                    )),
                 )
                 .into_any_element();
         }
@@ -1157,14 +1154,14 @@ impl Logs {
                 .justify_center()
                 .text_color(color)
                 .child(material("SearchOffRounded", 44., color.opacity(0.75)))
-                .child(div().text_size(px(14.)).child(tr("shared.statuses.empty", "Empty")))
+                .child(div().text_size(px(14.)).child(t!("shared.statuses.empty")))
                 .child(
-                    button("reset-log-filters", tr("shared.placeholders.resetInput", "Clear Input")).on_click(
-                        cx.listener(|view, _, window, cx| {
+                    button("reset-log-filters", t!("shared.placeholders.resetInput")).on_click(cx.listener(
+                        |view, _, window, cx| {
                             view.set_threshold(LogThreshold::All, cx);
                             view.search.update(cx, |search, cx| search.clear(window, cx));
-                        }),
-                    ),
+                        },
+                    )),
                 )
                 .into_any_element();
         }
@@ -1202,32 +1199,24 @@ impl Logs {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(12.))
+                            .text_size(px(style::TEXT_SM))
                             .text_color(theme.muted_foreground)
                             .child(timestamp),
                     )
                     .child(
-                        icon_button(
-                            "log-detail-copy",
-                            "ContentCopyRounded",
-                            tr("shared.actions.copy", "Copy"),
-                            cx,
-                        )
-                        .on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
-                            notice(tr("shared.feedback.notifications.copied", "Copied to clipboard"));
-                        }),
+                        icon_button("log-detail-copy", "ContentCopyRounded", t!("shared.actions.copy"), cx).on_click(
+                            move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
+                                notice(t!("shared.feedback.notifications.copied"));
+                            },
+                        ),
                     )
                     .child(
-                        icon_button(
-                            "log-detail-close",
-                            "CloseRounded",
-                            tr("shared.actions.close", "Close"),
-                            cx,
-                        )
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.select_entry(None, cx);
-                        })),
+                        icon_button("log-detail-close", "CloseRounded", t!("shared.actions.close"), cx).on_click(
+                            cx.listener(|view, _, _, cx| {
+                                view.select_entry(None, cx);
+                            }),
+                        ),
                     ),
             )
             .child(
@@ -1236,7 +1225,7 @@ impl Logs {
                         .bordered(false)
                         .readonly(true)
                         .size_full()
-                        .text_size(px(13.)),
+                        .text_size(px(style::TEXT_MD)),
                 ),
             )
     }
@@ -1266,14 +1255,14 @@ impl Render for Logs {
             .px(px(10.))
             .border_1()
             .border_color(theme.input)
-            .rounded(px(6.))
+            .rounded(px(style::RADIUS_SM))
             .bg(theme.background)
             .child(
                 row()
                     .flex_1()
                     .justify_between()
                     .gap(px(4.))
-                    .text_size(px(13.))
+                    .text_size(px(style::TEXT_MD))
                     .child(selected_threshold.label())
                     .child(material("ArrowDropDown", 20., theme.muted_foreground)),
             )
@@ -1312,9 +1301,9 @@ impl Render for Logs {
                         "PauseCircleOutlineRounded"
                     },
                     if self.paused {
-                        tr("shared.actions.resume", "Resume")
+                        t!("shared.actions.resume")
                     } else {
-                        tr("shared.actions.pause", "Pause")
+                        t!("shared.actions.pause")
                     },
                     cx,
                 )
@@ -1328,9 +1317,9 @@ impl Render for Logs {
                     "order",
                     "SwapVertRounded",
                     if self.newest {
-                        tr("logs.actions.showAscending", "Oldest first")
+                        t!("logs.actions.showAscending")
                     } else {
-                        tr("logs.actions.showDescending", "Newest first")
+                        t!("logs.actions.showDescending")
                     },
                     cx,
                 )
@@ -1344,24 +1333,19 @@ impl Render for Logs {
                 })),
             )
             .child(
-                icon_button(
-                    "save-logs",
-                    "SaveOutlined",
-                    tr("logs.actions.save", "Save shown logs to a file"),
-                    cx,
-                )
-                .disabled(self.saving || self.buffer.visible.is_empty())
-                .on_click(cx.listener(|view, _, _, cx| view.save_shown(cx))),
+                icon_button("save-logs", "SaveOutlined", t!("logs.actions.save"), cx)
+                    .disabled(self.saving || self.buffer.visible.is_empty())
+                    .on_click(cx.listener(|view, _, _, cx| view.save_shown(cx))),
             )
             .child(
                 icon_button(
                     "open-logs-dir",
                     "OpenInNewRounded",
-                    tr("proxies.page.empty.actions.openLogs", "Open Logs Folder"),
+                    t!("proxies.page.empty.actions.openLogs"),
                     cx,
                 )
                 .on_click(cx.listener(|_, _, _, cx| {
-                    run(cx, async { Ok(cmd::open_logs_dir()?) }, |_, result, _| {
+                    run(cx, async { crate::feat::open_logs_dir() }, |_, result, _| {
                         if let Err(err) = result {
                             error(err);
                         }
@@ -1369,8 +1353,8 @@ impl Render for Logs {
                 })),
             )
             .child(
-                icon_button("clear", "DeleteOutlineRounded", tr("shared.actions.clear", "Clear"), cx).on_click(
-                    cx.listener(|view, _, _, cx| {
+                icon_button("clear", "DeleteOutlineRounded", t!("shared.actions.clear"), cx).on_click(cx.listener(
+                    |view, _, _, cx| {
                         view.cleared = Some(Cleared {
                             time: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
                             last: view
@@ -1384,8 +1368,8 @@ impl Render for Logs {
                         view.unseen = 0;
                         view.following = true;
                         cx.notify();
-                    }),
-                ),
+                    },
+                )),
             );
 
         let list_area = div()
@@ -1505,7 +1489,7 @@ impl Render for Logs {
                 col.child(self.render_detail(entry, window, cx))
             });
 
-        page(tr("logs.page.title", "Logs"), actions, body, cx)
+        page(t!("logs.page.title"), actions, body, cx)
     }
 }
 

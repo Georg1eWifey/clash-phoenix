@@ -1,174 +1,83 @@
-use gpui::{App, ClipboardItem, Context, Div, IntoElement as _, ParentElement as _, Styled as _, Window, div, px};
-use gpui_component::{
-    Disableable as _, Sizable as _,
-    input::{Editor, EditorState, Input, Textarea, TextareaState},
-    switch::Switch,
-};
+use gpui::{Context, Div, IntoElement as _, ParentElement as _, SharedString, Styled as _, Window};
+use gpui_component::{Disableable as _, Sizable as _, button::ButtonVariants as _, switch::Switch};
 
-use crate::config::IVerge;
-use crate::core::handle::Handle;
-use crate::ui::{
-    kit::{self, tr},
-    preferences::interaction::mark,
-};
-
-use super::fields::{self, Draft, Field, Queue};
-use super::model::{SysproxyDraft, build_host_options, compute_sysproxy_indicator, default_pac};
+use super::form::{Editable, SectionForm, TextInput};
+use super::model::{SysproxyDraft, build_host_options, compute_sysproxy_indicator, default_pac, proxy_server};
 use super::validation::{
-    DEFAULT_BYPASS, bypass_separator, format_proxy_host_for_save, is_valid_bypass, is_valid_proxy_host,
-    normalize_bypass, split_delimited_list,
+    DEFAULT_BYPASS, DEFAULT_PROXY_HOST, bypass_separator, format_proxy_host_for_save, is_valid_bypass,
+    is_valid_proxy_host, normalize_bypass, split_delimited_list,
 };
-use super::widgets::{Tone, card_title, chip_wrap, field_block, ghost_button, mono_badge, setting_row, status_pill};
-use super::{NetworkSettings, SaveState, Snapshot};
+use super::widgets::{active_pill, card_title, chip_wrap, copy_button, field_block, mono_badge, reset_button, setting};
+use super::{NetworkSettings, Snapshot};
+use crate::config::IVerge;
+use crate::ui::{kit, locale::t, preferences::interaction::mark};
 
 pub(super) struct State {
-    host: Field,
-    duration: Field,
-    bypass: Field<TextareaState>,
-    pac: Field<EditorState>,
-    use_pac: Draft<bool>,
-    guard: Draft<bool>,
-    default_bypass: Draft<bool>,
-    bypass_check: Draft<bool>,
-    saving: bool,
-    /// Requested switch position while the write is in flight.
-    pub(super) toggling: Option<bool>,
+    pub(super) form: SectionForm<SysproxyDraft>,
+    host: TextInput,
+    duration: TextInput,
+    bypass: TextInput,
+    pac: TextInput,
 }
 
 impl State {
-    pub(super) fn new(queue: &Queue, window: &mut Window, cx: &mut Context<NetworkSettings>) -> Self {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<NetworkSettings>) -> Self {
+        let mut form = SectionForm::new("sysproxy", SysproxyDraft::default(), |view| &mut view.sysproxy.form);
         Self {
-            host: fields::input(queue, "127.0.0.1", window, cx),
-            duration: fields::input(queue, "30", window, cx),
-            bypass: fields::textarea(queue, "localhost", 3, window, cx),
-            pac: fields::editor(queue, "javascript", window, cx),
-            use_pac: Draft::default(),
-            guard: Draft::default(),
-            default_bypass: Draft::default(),
-            bypass_check: Draft::default(),
-            saving: false,
-            toggling: None,
+            host: form.line(DEFAULT_PROXY_HOST, |proxy| &mut proxy.proxy_host, window, cx),
+            duration: form.line("30", |proxy| &mut proxy.guard_duration, window, cx),
+            bypass: form.area("localhost", 3, |proxy| &mut proxy.bypass, window, cx),
+            pac: form.code("javascript", |proxy| &mut proxy.pac_content, window, cx),
+            form,
         }
-    }
-
-    pub(super) fn apply(&mut self, snap: &Snapshot, cx: &App) {
-        let draft = SysproxyDraft::from_verge(&snap.verge);
-        self.host.sync(draft.proxy_host, cx);
-        self.duration.sync(draft.guard_duration, cx);
-        self.bypass.sync(draft.bypass, cx);
-        self.pac.sync(draft.pac_content, cx);
-        self.use_pac.sync(draft.use_pac);
-        self.guard.sync(draft.enable_guard);
-        self.default_bypass.sync(draft.use_default_bypass);
-        self.bypass_check.sync(draft.enable_bypass_check);
-    }
-
-    fn read(&self, cx: &App) -> SysproxyDraft {
-        SysproxyDraft {
-            proxy_host: self.host.trimmed(cx),
-            use_pac: self.use_pac.value,
-            enable_guard: self.guard.value,
-            guard_duration: self.duration.trimmed(cx),
-            use_default_bypass: self.default_bypass.value,
-            enable_bypass_check: self.bypass_check.value,
-            bypass: self.bypass.value(cx),
-            pac_content: self.pac.value(cx),
-        }
-    }
-
-    /// Show a draft in the controls without touching the persisted baseline.
-    fn show(&mut self, draft: SysproxyDraft, cx: &App) {
-        self.host.set(draft.proxy_host, cx);
-        self.duration.set(draft.guard_duration, cx);
-        self.bypass.set(draft.bypass, cx);
-        self.pac.set(draft.pac_content, cx);
-        self.use_pac.value = draft.use_pac;
-        self.guard.value = draft.enable_guard;
-        self.default_bypass.value = draft.use_default_bypass;
-        self.bypass_check.value = draft.enable_bypass_check;
-    }
-
-    /// A custom list starts from the defaults, which an empty one would silently fall back to.
-    fn use_default_bypass(&mut self, enabled: bool, cx: &App) {
-        self.default_bypass.value = enabled;
-        let bypass = self.bypass.trimmed(cx);
-        if !enabled && bypass.is_empty() {
-            self.bypass.set(DEFAULT_BYPASS, cx);
-        } else if enabled && bypass == DEFAULT_BYPASS {
-            self.bypass.reset(cx);
-        }
-    }
-
-    pub(super) fn save_state(&self, cx: &App) -> SaveState {
-        SaveState {
-            id: "sysproxy-save",
-            dirty: self.dirty(cx),
-            busy: self.saving,
-            error: invalid(&self.read(cx)),
-            discard: |this, cx| this.sysproxy.discard(cx),
-            save: NetworkSettings::save_sysproxy,
-        }
-    }
-
-    fn dirty(&self, cx: &App) -> bool {
-        self.host.dirty(cx)
-            || self.duration.dirty(cx)
-            || self.bypass.dirty(cx)
-            || self.pac.dirty(cx)
-            || self.use_pac.dirty()
-            || self.guard.dirty()
-            || self.default_bypass.dirty()
-            || self.bypass_check.dirty()
-    }
-
-    fn discard(&mut self, cx: &App) {
-        for field in [&self.host, &self.duration] {
-            field.reset(cx);
-        }
-        self.bypass.reset(cx);
-        self.pac.reset(cx);
-        self.use_pac.reset();
-        self.guard.reset();
-        self.default_bypass.reset();
-        self.bypass_check.reset();
     }
 }
 
-/// Validation failure for a draft, as a translated message.
-fn invalid(draft: &SysproxyDraft) -> Option<String> {
-    if !draft.guard_duration.parse::<u64>().is_ok_and(|duration| duration >= 1) {
-        return Some(tr(
-            "settings.modals.sysproxy.messages.durationTooShort",
-            "Proxy Daemon Duration Cannot be Less than 1 Second",
-        ));
+/// A custom list starts from the defaults, which an empty one would silently fall back to.
+fn set_default_bypass(proxy: &mut SysproxyDraft, on: bool, saved: &str) {
+    proxy.use_default_bypass = on;
+    let bypass = proxy.bypass.trim();
+    if !on && bypass.is_empty() {
+        DEFAULT_BYPASS.clone_into(&mut proxy.bypass);
+    } else if on && bypass == DEFAULT_BYPASS {
+        saved.clone_into(&mut proxy.bypass);
     }
-    if draft.enable_bypass_check
-        && !draft.use_pac
-        && !draft.use_default_bypass
-        && !is_valid_bypass(&normalize_bypass(&draft.bypass))
-    {
-        return Some(tr(
-            "settings.modals.sysproxy.messages.invalidBypass",
-            "Invalid Bypass Format",
-        ));
-    }
-    (!is_valid_proxy_host(&draft.proxy_host)).then(|| {
-        tr(
-            "settings.modals.sysproxy.messages.invalidProxyHost",
-            "Invalid Proxy Host Format",
-        )
-    })
 }
 
-fn copy_button(id: &'static str, text: Option<String>) -> gpui_component::button::Button {
-    ghost_button(id, tr("shared.actions.copy", "Copy"))
-        .disabled(text.is_none())
-        .on_click(move |_, _, cx| {
-            if let Some(text) = &text {
-                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                kit::notice(tr("shared.feedback.notifications.common.copySuccess", "Copy Success"));
-            }
-        })
+impl Editable for SysproxyDraft {
+    fn load(snap: &Snapshot) -> Self {
+        Self::from_verge(&snap.verge)
+    }
+
+    fn invalid(&self, _: &Self) -> Option<SharedString> {
+        if !self.guard_duration.parse::<u64>().is_ok_and(|duration| duration >= 1) {
+            return Some(t!("settings.modals.sysproxy.messages.durationTooShort"));
+        }
+        let custom_bypass = self.enable_bypass_check && !self.use_pac && !self.use_default_bypass;
+        if custom_bypass && !is_valid_bypass(&normalize_bypass(&self.bypass)) {
+            return Some(t!("settings.modals.sysproxy.messages.invalidBypass"));
+        }
+        (!is_valid_proxy_host(&self.proxy_host)).then(|| t!("settings.modals.sysproxy.messages.invalidProxyHost"))
+    }
+
+    fn save(view: &mut NetworkSettings, cx: &mut Context<NetworkSettings>) {
+        let form = &mut view.sysproxy.form;
+        let verge = &view.snap.verge;
+        let duration = form.value().guard_duration.parse().unwrap_or(1);
+        let Some(patch) = form.value().build_verge_patch(verge, duration) else {
+            // The edit reads the same once normalized, such as a duration of `030`.
+            form.show(Self::from_verge(verge));
+            return cx.notify();
+        };
+        // Saving normalizes the host, bypass list and script; show what a reload reads back.
+        let mut stored = IVerge::clone(verge);
+        stored.patch_config(&patch);
+        form.write_as(
+            Self::from_verge(&stored),
+            async move { Ok(crate::feat::patch_verge_config(patch).await?) },
+            cx,
+        );
+    }
 }
 
 impl NetworkSettings {
@@ -184,331 +93,197 @@ impl NetworkSettings {
     }
 
     pub(super) fn render_sysproxy(&self, cx: &Context<Self>) -> Div {
-        let state = &self.sysproxy;
-        let snap = &self.snap;
-        let draft = state.read(cx);
-        let saving = state.saving;
-        let mixed_port = snap.mixed_port();
+        kit::column()
+            .child(self.sysproxy_status(cx))
+            .child(self.sysproxy_options(cx))
+            .child(if self.sysproxy.form.value().use_pac {
+                self.pac_card(cx)
+            } else {
+                self.bypass_card(cx)
+            })
+    }
+
+    fn sysproxy_status(&self, cx: &Context<Self>) -> Div {
+        let draft = self.sysproxy.form.value();
         let active = self.system_proxy_active();
-        let enabled = state.toggling.unwrap_or(active);
-        let host = if draft.proxy_host.is_empty() {
-            "127.0.0.1".to_owned()
+        let (label, address) = if draft.use_pac {
+            let url = self.snap.embedded_port.map(crate::utils::server::pac_url);
+            (t!("settings.modals.sysproxy.fields.pacUrl"), url.unwrap_or_default())
         } else {
-            format_proxy_host_for_save(&draft.proxy_host)
+            let current = self.snap.sys_proxy.as_ref().filter(|proxy| proxy.enable);
+            let address = current.map_or_else(
+                || {
+                    let host = if draft.proxy_host.is_empty() {
+                        DEFAULT_PROXY_HOST.to_owned()
+                    } else {
+                        format_proxy_host_for_save(&draft.proxy_host)
+                    };
+                    format!("{host}:{}", self.snap.mixed_port())
+                },
+                proxy_server,
+            );
+            (t!("settings.modals.sysproxy.fields.serverAddr"), address)
         };
-
-        let address = if draft.use_pac {
-            let url = snap.embedded_port.map(crate::utils::server::pac_url);
-            setting_row(
-                tr("settings.modals.sysproxy.fields.pacUrl", "PAC URL:"),
-                None,
-                kit::row()
-                    .child(mono_badge(url.clone().unwrap_or_else(|| "-".into()), cx))
-                    .child(copy_button("sysproxy-copy", url)),
-                cx,
-            )
-        } else {
-            let server = snap
-                .sys_proxy
-                .as_ref()
-                .filter(|proxy| proxy.enable && !proxy.server.is_empty())
-                .map_or_else(|| format!("{host}:{mixed_port}"), |proxy| proxy.server.clone());
-            setting_row(
-                tr("settings.modals.sysproxy.fields.serverAddr", "Server Addr:"),
-                None,
-                kit::row()
-                    .child(mono_badge(server.clone(), cx))
-                    .child(copy_button("sysproxy-copy", Some(server))),
-                cx,
-            )
-        };
-
-        let status = kit::card(cx)
+        let shown = if address.is_empty() { "-" } else { &address };
+        let copied = t!("shared.feedback.notifications.common.copySuccess");
+        let toggle = Switch::new("sysproxy-enable")
+            .checked(self.switching[0].unwrap_or(active))
+            .disabled(self.switching[0].is_some())
+            .on_click(cx.listener(|this, on: &bool, _, cx| this.toggle_system(false, *on, cx)));
+        kit::card(cx)
             .child(card_title(
-                tr("settings.modals.sysproxy.fieldsets.currentStatus", "Current Status"),
+                t!("settings.modals.sysproxy.fieldsets.currentStatus"),
                 None,
-                Some(
-                    status_pill(
-                        if active {
-                            tr("shared.statuses.enabled", "Enabled")
-                        } else {
-                            tr("shared.statuses.disabled", "Disabled")
-                        },
-                        if active { Tone::Success } else { Tone::Neutral },
-                        cx,
-                    )
-                    .into_any_element(),
-                ),
+                Some(active_pill(active, cx).into_any_element()),
                 cx,
             ))
-            .child(setting_row(
-                tr("settings.sections.system.toggles.systemProxy", "System Proxy"),
-                Some(
-                    tr(
-                        "settings.sections.proxyControl.tooltips.systemProxy",
-                        "Enable to modify the operating system's proxy settings.",
-                    )
-                    .into(),
-                ),
-                Switch::new("sysproxy-enable")
-                    .checked(enabled)
-                    .disabled(state.toggling.is_some())
-                    .on_click(cx.listener(|this, checked: &bool, _, cx| this.toggle_system_proxy(*checked, cx))),
+            .child(setting(
+                t!("settings.sections.system.toggles.systemProxy"),
+                Some(t!("settings.sections.proxyControl.tooltips.systemProxy")),
+                toggle,
                 cx,
             ))
-            .child(address);
+            .child(setting(
+                label,
+                None,
+                kit::row()
+                    .child(mono_badge(shown.to_owned(), cx))
+                    .child(copy_button("sysproxy-copy", address, copied)),
+                cx,
+            ))
+    }
 
-        let picks = build_host_options(&snap.interfaces, &snap.hostname)
+    fn sysproxy_options(&self, cx: &Context<Self>) -> Div {
+        let state = &self.sysproxy;
+        let (form, draft) = (&state.form, state.form.value());
+        let saving = form.busy();
+        let picks = build_host_options(&self.snap.interfaces, &self.snap.hostname)
             .into_iter()
             .enumerate()
             .map(|(index, option)| {
-                let selected = option == draft.proxy_host;
-                ghost_button(("sysproxy-host", index), option.clone())
+                kit::button(("sysproxy-host", index), option.clone())
+                    .ghost()
                     .xsmall()
-                    .disabled(saving || selected)
+                    .disabled(saving || option == draft.proxy_host)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.sysproxy.host.set(option.clone(), cx);
+                        this.sysproxy.form.edit(|proxy| proxy.proxy_host.clone_from(&option));
                         cx.notify();
                     }))
             });
-
-        let options = kit::card(cx)
+        kit::card(cx)
             .child(field_block(
-                tr("settings.modals.sysproxy.fields.proxyHost", "Proxy Host"),
+                t!("settings.modals.sysproxy.fields.proxyHost"),
                 None,
                 kit::column()
                     .gap_2()
-                    .child(
-                        div()
-                            .w(px(280.))
-                            .max_w_full()
-                            .child(Input::new(&state.host.input).small().disabled(saving)),
-                    )
-                    .child(div().flex().flex_wrap().gap_1().children(picks)),
+                    .child(state.host.sized(280., saving))
+                    .child(kit::row().flex_wrap().gap_1().children(picks)),
                 cx,
             ))
-            .child(Self::flag_row(
-                "sysproxy-pac",
-                tr("settings.modals.sysproxy.fields.usePacMode", "Use PAC Mode"),
+            .child(setting(
+                t!("settings.modals.sysproxy.fields.usePacMode"),
                 None,
-                state.use_pac.value,
-                saving,
-                |this| &mut this.sysproxy.use_pac,
+                form.switch("sysproxy-pac", draft.use_pac, false, |proxy, on| proxy.use_pac = on, cx),
                 cx,
             ))
-            .child(Self::flag_row(
-                "sysproxy-guard",
-                tr("settings.modals.sysproxy.fields.proxyGuard", "Proxy Guard"),
-                Some(tr(
-                    "settings.modals.sysproxy.tooltips.proxyGuard",
-                    "Enable to prevent other software from modifying the operating system's proxy settings",
-                )),
-                state.guard.value,
-                saving,
-                |this| &mut this.sysproxy.guard,
-                cx,
-            ))
-            .child(setting_row(
-                tr("settings.modals.sysproxy.fields.guardDuration", "Guard Duration"),
-                None,
-                kit::row()
-                    .child(
-                        div()
-                            .w(px(90.))
-                            .child(Input::new(&state.duration.input).small().disabled(saving)),
-                    )
-                    .child(kit::muted(tr("shared.units.seconds", "seconds"), cx)),
-                cx,
-            ));
-
-        let detail = if draft.use_pac {
-            let title = tr("settings.modals.sysproxy.fields.pacScriptContent", "PAC Script Content");
-            let heading = card_title(
-                title.clone(),
-                Some("%proxy_host% and %mixed-port% are substituted.".into()),
-                Some(
-                    ghost_button(
-                        "sysproxy-pac-reset",
-                        tr("shared.actions.resetToDefault", "Reset to Default"),
-                    )
-                    .disabled(saving)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.sysproxy.pac.set(default_pac(), cx);
-                        cx.notify();
-                    }))
-                    .into_any_element(),
+            .child(setting(
+                t!("settings.modals.sysproxy.fields.proxyGuard"),
+                Some(t!("settings.modals.sysproxy.tooltips.proxyGuard")),
+                form.switch(
+                    "sysproxy-guard",
+                    draft.enable_guard,
+                    false,
+                    |proxy, on| proxy.enable_guard = on,
+                    cx,
                 ),
                 cx,
-            );
-            kit::card(cx)
-                .child(mark(heading, &title, cx))
-                .child(Editor::new(&state.pac.input).small().h(px(220.)).disabled(saving))
-        } else {
-            let title = tr("settings.modals.sysproxy.fields.proxyBypass", "Proxy Bypass Settings");
-            let mut card = kit::card(cx)
-                .child(mark(card_title(title.clone(), None, None, cx), &title, cx))
-                .child(setting_row(
-                    tr(
-                        "settings.modals.sysproxy.fields.alwaysUseDefaultBypass",
-                        "Always use Default Bypass",
-                    ),
-                    None,
-                    Switch::new("sysproxy-default-bypass")
-                        .checked(state.default_bypass.value)
-                        .disabled(saving)
-                        .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                            this.sysproxy.use_default_bypass(*checked, cx);
-                            cx.notify();
-                        })),
-                    cx,
-                ))
-                .child(Self::flag_row(
-                    "sysproxy-bypass-check",
-                    tr(
-                        "settings.modals.sysproxy.fields.enableBypassCheck",
-                        "Validate Proxy Bypass Format",
-                    ),
-                    None,
-                    state.bypass_check.value,
-                    saving,
-                    |this| &mut this.sysproxy.bypass_check,
-                    cx,
-                ));
-            if !draft.use_default_bypass {
-                card = card.child(field_block(
-                    title,
-                    Some(format!("Separator: '{}'", bypass_separator()).into()),
-                    kit::column()
-                        .gap_2()
-                        .child(Textarea::new(&state.bypass.input).small().h(px(76.)).disabled(saving))
-                        .child(
-                            kit::row().child(
-                                ghost_button(
-                                    "sysproxy-bypass-reset",
-                                    tr("shared.actions.resetToDefault", "Reset to Default"),
-                                )
-                                .disabled(saving)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.sysproxy.bypass.set(DEFAULT_BYPASS, cx);
-                                    cx.notify();
-                                })),
-                            ),
-                        ),
-                    cx,
-                ));
-            }
-            card.child(kit::muted(tr("settings.modals.sysproxy.fields.bypass", "Bypass:"), cx))
-                .child(chip_wrap(
-                    &split_delimited_list(if draft.use_default_bypass {
-                        DEFAULT_BYPASS
-                    } else {
-                        &draft.bypass
-                    }),
-                    cx,
-                ))
-        };
-
-        kit::column().child(status).child(options).child(detail)
+            ))
+            .child(setting(
+                t!("settings.modals.sysproxy.fields.guardDuration"),
+                None,
+                kit::row()
+                    .child(state.duration.sized(90., saving))
+                    .child(kit::muted(t!("shared.units.seconds"), cx)),
+                cx,
+            ))
     }
 
-    /// A switch bound to a section draft.
-    pub(super) fn flag_row(
-        id: &'static str,
-        label: String,
-        description: Option<String>,
-        checked: bool,
-        disabled: bool,
-        draft: fn(&mut Self) -> &mut Draft<bool>,
-        cx: &Context<Self>,
-    ) -> Div {
-        setting_row(
-            label,
-            description.map(Into::into),
-            Switch::new(id)
-                .checked(checked)
-                .disabled(disabled)
-                .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-                    draft(this).value = *checked;
+    fn pac_card(&self, cx: &Context<Self>) -> Div {
+        let saving = self.sysproxy.form.busy();
+        let title = t!("settings.modals.sysproxy.fields.pacScriptContent");
+        let reset = reset_button("sysproxy-pac-reset")
+            .disabled(saving)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.sysproxy.form.edit(|proxy| proxy.pac_content = default_pac());
+                cx.notify();
+            }));
+        let heading = card_title(
+            title.clone(),
+            Some("%proxy_host% and %mixed-port% are substituted.".into()),
+            Some(reset.into_any_element()),
+            cx,
+        );
+        kit::card(cx)
+            .child(mark(heading, &title, cx))
+            .child(self.sysproxy.pac.sized(220., saving))
+    }
+
+    fn bypass_card(&self, cx: &Context<Self>) -> Div {
+        let (form, draft) = (&self.sysproxy.form, self.sysproxy.form.value());
+        let title = t!("settings.modals.sysproxy.fields.proxyBypass");
+        let saved = form.saved().bypass.clone();
+        let custom = (!draft.use_default_bypass).then(|| {
+            let reset = reset_button("sysproxy-bypass-reset")
+                .disabled(form.busy())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.sysproxy
+                        .form
+                        .edit(|proxy| DEFAULT_BYPASS.clone_into(&mut proxy.bypass));
                     cx.notify();
-                })),
-            cx,
-        )
-    }
-
-    pub(super) fn toggle_system_proxy(&mut self, enable: bool, cx: &mut Context<Self>) {
-        if self.sysproxy.toggling.is_some() {
-            return;
-        }
-        // Enabling needs a running core; disabling only writes OS state and must stay available.
-        if enable && !self.snap.core_running() {
-            kit::error(tr(
-                "settings.feedback.errors.sysproxy.coreNotReady",
-                "The system proxy could not be enabled because the core is not running.",
-            ));
-            return;
-        }
-        let close_connections = !enable && self.snap.verge.auto_close_connection.unwrap_or(false);
-        self.sysproxy.toggling = Some(enable);
-        kit::run(
-            cx,
-            async move {
-                crate::cmd::patch_verge_config(IVerge {
-                    enable_system_proxy: Some(enable),
-                    ..IVerge::default()
-                })
-                .await?;
-                if close_connections {
-                    let _ = Handle::mihomo().close_all_connections().await;
-                }
-                Ok(())
-            },
-            |this, result, cx| {
-                this.sysproxy.toggling = None;
-                if let Err(err) = result {
-                    kit::error(err);
-                }
-                this.refresh(cx);
-            },
-        );
-        cx.notify();
-    }
-
-    fn save_sysproxy(&mut self, cx: &mut Context<Self>) {
-        let draft = self.sysproxy.read(cx);
-        if let Some(error) = invalid(&draft) {
-            kit::error(error);
-            return;
-        }
-        let duration = draft.guard_duration.parse().unwrap_or(1);
-        let Some(patch) = draft.build_verge_patch(&self.snap.verge, duration) else {
-            // The edit reads the same once normalized, such as a duration of `030`.
-            self.sysproxy.show(SysproxyDraft::from_verge(&self.snap.verge), cx);
-            cx.notify();
-            return;
+                }));
+            field_block(
+                title.clone(),
+                Some(format!("Separator: '{}'", bypass_separator()).into()),
+                kit::column()
+                    .gap_2()
+                    .child(self.sysproxy.bypass.sized(76., form.busy()))
+                    .child(kit::row().child(reset)),
+                cx,
+            )
+        });
+        let entries = if draft.use_default_bypass {
+            DEFAULT_BYPASS
+        } else {
+            &draft.bypass
         };
-        // Saving normalizes the host, bypass list and script; show what a reload reads back.
-        let mut stored = IVerge::clone(&self.snap.verge);
-        stored.patch_config(&patch);
-        let stored = SysproxyDraft::from_verge(&stored);
-        self.sysproxy.saving = true;
-        kit::run(
-            cx,
-            async move { Ok(crate::cmd::patch_verge_config(patch).await?) },
-            move |this, result, cx| {
-                this.sysproxy.saving = false;
-                match result {
-                    Ok(()) => {
-                        this.sysproxy.show(stored, cx);
-                        kit::notice(tr(
-                            "shared.feedback.notifications.common.saveSuccess",
-                            "Saved Successfully",
-                        ));
-                    }
-                    Err(err) => kit::error(err),
-                }
-                this.refresh(cx);
-            },
-        );
-        cx.notify();
+        kit::card(cx)
+            .child(mark(card_title(title.clone(), None, None, cx), &title, cx))
+            .child(setting(
+                t!("settings.modals.sysproxy.fields.alwaysUseDefaultBypass"),
+                None,
+                form.switch(
+                    "sysproxy-default-bypass",
+                    draft.use_default_bypass,
+                    false,
+                    move |proxy, on| set_default_bypass(proxy, on, &saved),
+                    cx,
+                ),
+                cx,
+            ))
+            .child(setting(
+                t!("settings.modals.sysproxy.fields.enableBypassCheck"),
+                None,
+                form.switch(
+                    "sysproxy-bypass-check",
+                    draft.enable_bypass_check,
+                    false,
+                    |proxy, on| proxy.enable_bypass_check = on,
+                    cx,
+                ),
+                cx,
+            ))
+            .children(custom)
+            .child(kit::muted(t!("settings.modals.sysproxy.fields.bypass"), cx))
+            .child(chip_wrap(split_delimited_list(entries), cx))
     }
 }

@@ -85,9 +85,7 @@
         "unknown": "Unknown"
       },
       "errors": {
-        "load": "IP мәгълүматын алу мөмкин булмады",
-        "loadWithDetails": "IP мәгълүматын алып булмады: {{message}}",
-        "noServices": "IP ачыклау хезмәтләре юк"
+        "load": "IP мәгълүматын алу мөмкин булмады"
       }
     },
     "currentProxy": {
@@ -135,12 +133,10 @@
       "patterns": {
         "minutes": "{{time}} Minutes"
       },
-      "unknownTime": "Билгесез вакыт",
       "chartStyles": {
         "smooth": "Шома",
         "linear": "Сызыклы"
-      },
-      "diagnostics": "Нокталар: {{points}} | Кысылган: {{compressed}} | FPS: {{fps}}"
+      }
     },
     "clashMode": {
       "errors": {

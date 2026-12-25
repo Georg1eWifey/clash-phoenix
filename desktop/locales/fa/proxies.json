@@ -20,11 +20,9 @@
       }
     },
     "rules": {
-      "title": "Proxy Rules",
-      "select": "Select Rules"
+      "title": "Proxy Rules"
     },
     "labels": {
-      "proxyCount": "Proxy Count",
       "nodeCount": "{{count}} نود",
       "pinned": "سنجاق‌شده",
       "pinnedTo": "سنجاق‌شده: {{name}}"
@@ -38,7 +36,6 @@
       "delayCheckUrl": "آدرس بررسی تأخیر",
       "showBasic": "پراکسی پایه",
       "showDetail": "جزئیات پراکسی",
-      "filter": "فیلتر",
       "unpin": "این گروه را روی یک گره ثابت کرده‌اید. کلیک کنید تا دوباره خودش انتخاب کند.",
       "checkNow": "همین حالا این گره را بررسی کن",
       "delayCheckShown": "بررسی تأخیر (فقط گره‌های نمایش‌داده‌شده)",
@@ -68,7 +65,6 @@
         "description": "هیچ گروه یا گره پروکسی برای نمایش وجود ندارد. بررسی کنید که اشتراک فعال دارای گروه‌ها و گره‌های معتبر باشد، یا هسته را دوباره راه‌اندازی کرده و گزارش‌ها را ببینید."
       },
       "actions": {
-        "openProfiles": "رفتن به پروفایل‌ها",
         "restartCore": "راه‌اندازی مجدد هسته",
         "openLogs": "باز کردن پوشه گزارش‌ها"
       }
@@ -85,7 +81,6 @@
       "keepDisabled": "غیرفعال بماند",
       "empty": "Chain proxy will significantly reduce network speed. If you do not have a clear business need, or do not understand this configuration, keep it disabled.",
       "instruction": "Click nodes in order to add to proxy chain",
-      "minimumNodes": "Chain proxy requires at least 2 nodes",
       "minimumNodesHint": "Chain proxy requires at least 2 nodes. Please add one more node.",
       "unavailable": "زنجیره در دسترس نیست. گره‌های مفقود را جایگزین کنید.",
       "duplicateNode": "Proxy node already exists in chain",

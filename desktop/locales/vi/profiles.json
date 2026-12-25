@@ -9,7 +9,6 @@
     },
     "batch": {
       "actions": {
-        "delete": "Xoá các cấu hình đã chọn",
         "selectAll": "Chọn tất cả",
         "deselectAll": "Bỏ chọn tất cả",
         "done": "Xong"
@@ -45,8 +44,6 @@
       "notifications": {
         "importRetry": "Nhập thất bại, đang thử lại qua proxy Clash...",
         "importFail": "Nhập thất bại kể cả khi dùng proxy Clash",
-        "importNeedsRefresh": "Đã nhập cấu hình nhưng có thể cần làm mới thủ công",
-        "importSuccess": "Đã nhập cấu hình thành công, hãy khởi động lại nếu chưa thấy",
         "profileSwitched": "Đã chuyển cấu hình",
         "profileReactivated": "Đã kích hoạt lại cấu hình",
         "switchBusy": "Đang trong quá trình chuyển cấu hình",
@@ -56,9 +53,7 @@
         "updateAllSuccess": "Đã cập nhật cấu hình: {{count}}"
       },
       "notices": {
-        "forceRefreshCompleted": "Đã làm mới cưỡng bức xong",
         "discardedKeys": "Tiện ích mở rộng đã ghi {{keys}} — những mục do phần Cài đặt quản lý — nên các giá trị đó đã bị bỏ qua",
-        "emergencyRefreshFailed": "Làm mới khẩn cấp thất bại: {{message}}",
         "savedWhileOff": "Đã lưu. Có hiệu lực khi bạn bật lên.",
         "retiredKeys": "{{keys}} trong phần mở rộng không còn tác dụng. Hãy dùng Sửa quy tắc, Sửa proxy hoặc Sửa nhóm proxy trên cấu hình."
       },
@@ -143,7 +138,6 @@
         "local": "Cục bộ"
       },
       "errors": {
-        "typeRequired": "Hãy chọn loại cấu hình",
         "urlRequired": "Hãy nhập URL đăng ký",
         "uidMissing": "Thiếu mã định danh của cấu hình",
         "saveFailed": "Không lưu được cấu hình",
@@ -216,9 +210,6 @@
     "editor": {
       "actions": {
         "format": "Định dạng tài liệu"
-      },
-      "messages": {
-        "readOnly": "Không thể sửa trong chế độ chỉ đọc"
       },
       "enhance": {
         "globalMerge": "Áp dụng cho mọi cấu hình, sau phần cài đặt ứng dụng. Script toàn cục, cấu hình và script của profile vẫn có thể thay đổi kết quả.",

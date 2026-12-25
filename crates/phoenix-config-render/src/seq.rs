@@ -60,11 +60,13 @@ pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping 
         Vec::new()
     };
 
+    let deleted: HashSet<&str> = delete.iter().map(String::as_str).collect();
+
     let mut updated_items = match config.remove(field) {
         Some(Value::Sequence(items)) => items,
         _ => Sequence::new(),
     };
-    if !delete.is_empty() {
+    if !deleted.is_empty() {
         updated_items.retain(|item| {
             let name = match item {
                 Value::String(name) => Some(name),
@@ -74,14 +76,14 @@ pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping 
                 },
                 _ => None,
             };
-            name.is_none_or(|name| !delete.contains(name))
+            name.is_none_or(|name| !deleted.contains(name.as_str()))
         });
     }
     updated_items.splice(..0, prepend);
     updated_items.extend(append);
     config.insert(Value::String(field.into()), Value::Sequence(updated_items));
 
-    if field != "proxies" || (added_proxy_names.is_empty() && delete.is_empty()) {
+    if field != "proxies" || (added_proxy_names.is_empty() && deleted.is_empty()) {
         return config;
     }
 
@@ -111,8 +113,8 @@ pub(crate) fn use_seq(seq: SeqMap, mut config: Mapping, field: &str) -> Mapping 
         };
         let mut group_proxies = match group_map.remove("proxies") {
             Some(Value::Sequence(mut proxies)) => {
-                if !delete.is_empty() {
-                    proxies.retain(|member| !matches!(member, Value::String(name) if delete.contains(name)));
+                if !deleted.is_empty() {
+                    proxies.retain(|member| !matches!(member, Value::String(name) if deleted.contains(name.as_str())));
                 }
                 Some(proxies)
             }

@@ -7,13 +7,11 @@
     "delete": "Excluir",
     "edit": "Editar",
     "new": "Novo",
-    "enable": "Ativar",
     "upgrade": "Atualizar versão",
     "restart": "Reiniciar",
     "resetToDefault": "Restaurar padrão",
     "refresh": "Atualizar",
     "retry": "Tentar novamente",
-    "refreshPage": "Recarregar página",
     "showDetails": "Mostrar detalhes",
     "hideDetails": "Ocultar detalhes",
     "listView": "Visualização em lista",
@@ -32,7 +30,6 @@
   "labels": {
     "updateAt": "Atualizado em",
     "timeout": "Tempo limite",
-    "icon": "Ícone",
     "name": "Nome",
     "readOnly": "Somente leitura",
     "expireTime": "Expira em",
@@ -40,7 +37,6 @@
     "usedTotal": "Usado / Total",
     "from": "De",
     "password": "Senha",
-    "retryAttempts": "Tentativas",
     "downloaded": "Baixado",
     "uploaded": "Enviado",
     "unsaved": "Não salvo"
@@ -48,7 +44,6 @@
   "statuses": {
     "enabled": "Ativado",
     "disabled": "Desativado",
-    "saving": "Salvando...",
     "empty": "Vazio",
     "loading": "Carregando...",
     "unsaved": "Alterações não salvas",
@@ -86,19 +81,7 @@
   },
   "feedback": {
     "errors": {
-      "unexpected": "Algo deu errado",
-      "label": "Erro",
-      "unknown": "Erro desconhecido",
-      "details": "Detalhes do erro",
-      "stack": "Pilha de erros",
-      "trafficUnavailable": "Dados de tráfego indisponíveis",
-      "operationFailed": "A operação falhou",
-      "trafficStats": "Erro nas estatísticas de tráfego",
-      "trafficStatsDescription": "O componente de estatísticas de tráfego encontrou um erro e foi desativado para evitar falhas."
-    },
-    "notices": {
-      "raw": "{{message}}",
-      "prefixedRaw": "{{prefix}} {{message}}"
+      "label": "Erro"
     },
     "notifications": {
       "importSuccess": "Perfil importado com sucesso",
@@ -110,8 +93,7 @@
       "common": {
         "copySuccess": "Copiado com sucesso",
         "saveSuccess": "Configuração salva com sucesso",
-        "saveFailed": "Falha ao salvar a configuração",
-        "refreshFailed": "Falha ao atualizar; exibindo o último valor carregado"
+        "saveFailed": "Falha ao salvar a configuração"
       }
     },
     "validation": {
@@ -140,7 +122,6 @@
   "filters": {
     "logLevels": {
       "all": "ALL",
-      "debug": "DEBUG",
       "info": "INFO",
       "warn": "WARN",
       "error": "ERROR"

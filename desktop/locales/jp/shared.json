@@ -7,13 +7,11 @@
     "delete": "削除",
     "edit": "編集",
     "new": "新規作成",
-    "enable": "有効にする",
     "upgrade": "コアをアップグレード",
     "restart": "コアを再起動",
     "resetToDefault": "デフォルト値にリセット",
     "refresh": "更新",
     "retry": "Retry",
-    "refreshPage": "Refresh Page",
     "showDetails": "Show Details",
     "hideDetails": "Hide Details",
     "listView": "リストビュー",
@@ -32,7 +30,6 @@
   "labels": {
     "updateAt": "更新日時",
     "timeout": "Timeout",
-    "icon": "アイコン",
     "name": "名前",
     "readOnly": "読み取り専用",
     "expireTime": "有効期限",
@@ -40,7 +37,6 @@
     "usedTotal": "使用済み / 合計",
     "from": "から",
     "password": "パスワード",
-    "retryAttempts": "Retry attempts",
     "downloaded": "ダウンロード量",
     "uploaded": "アップロード量",
     "unsaved": "未保存"
@@ -48,7 +44,6 @@
   "statuses": {
     "enabled": "有効",
     "disabled": "無効",
-    "saving": "Saving...",
     "empty": "空っぽ",
     "loading": "読み込み中...",
     "unsaved": "未保存の変更",
@@ -86,19 +81,7 @@
   },
   "feedback": {
     "errors": {
-      "unexpected": "問題が発生しました",
-      "label": "エラー",
-      "unknown": "不明なエラー",
-      "details": "エラーの詳細",
-      "stack": "エラースタック",
-      "trafficUnavailable": "トラフィックデータを利用できません",
-      "operationFailed": "操作に失敗しました",
-      "trafficStats": "Traffic Statistics Error",
-      "trafficStatsDescription": "The traffic statistics component encountered an error and has been disabled to prevent crashes."
-    },
-    "notices": {
-      "raw": "{{message}}",
-      "prefixedRaw": "{{prefix}} {{message}}"
+      "label": "エラー"
     },
     "notifications": {
       "importSuccess": "プロファイルのインポートに成功しました。",
@@ -110,8 +93,7 @@
       "common": {
         "copySuccess": "コピー成功",
         "saveSuccess": "設定を保存しました",
-        "saveFailed": "Failed to save configuration",
-        "refreshFailed": "更新に失敗しました"
+        "saveFailed": "Failed to save configuration"
       }
     },
     "validation": {
@@ -140,7 +122,6 @@
   "filters": {
     "logLevels": {
       "all": "ALL",
-      "debug": "DEBUG",
       "info": "INFO",
       "warn": "WARN",
       "error": "ERROR"

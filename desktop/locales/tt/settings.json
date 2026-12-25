@@ -4,7 +4,6 @@
       "manual": "Документация",
       "github": "GitHub репозиториясе"
     },
-    "actionsGroupLabel": "Көйләү сылтамалары",
     "title": "Көйләүләр",
     "sections": {
       "navigation": "Навигация",
@@ -54,9 +53,7 @@
         "tunMode": "Tun режимы (виртуаль челтәр адаптеры)"
       },
       "messages": {
-        "installedCheckProxy": "Хезмәт урнаштырылды, ядро хезмәт аша эшли. Система проксие тоткычын тикшерегез; үзгәреш эшләмәгән булса, кабатлагыз.",
-        "installedCoreNotOnService": "Хезмәт урнаштырылды, әмма ядро хезмәт аша эшләми. Ядро халәтен тикшереп кабат карагыз.",
-        "installedProxyRestored": "Хезмәт урнаштырылды, үзәк аның аша эшли, һәм система прокси үзгәрешегез кулланылды."
+        "installedCoreNotOnService": "Хезмәт урнаштырылды, әмма ядро хезмәт аша эшләми. Ядро халәтен тикшереп кабат карагыз."
       }
     },
     "externalController": {
@@ -66,17 +63,9 @@
         "address": "Тышкы контроллер адресы",
         "secret": "Серсүз"
       },
-      "placeholders": {
-        "address": "Required",
-        "secret": "Тавсия ителә"
-      },
-      "tooltips": {
-        "copy": "Copy to clipboard"
-      },
       "messages": {
         "addressRequired": "Controller address cannot be empty",
         "secretRequired": "Secret cannot be empty",
-        "copyFailed": "Failed to copy",
         "controllerCopied": "Controller address copied to clipboard",
         "secretCopied": "Secret copied to clipboard"
       }
@@ -92,9 +81,6 @@
       },
       "actions": {
         "add": "Add"
-      },
-      "messages": {
-        "alwaysIncluded": "Always included origins: {{urls}}"
       },
       "tooltips": {
         "open": "External Cors Settings"
@@ -265,7 +251,6 @@
       "layout": {
         "title": "Расположение көйләүләре",
         "fields": {
-          "preferSystemTitlebar": "Prefer System Titlebar",
           "trafficGraph": "Трафик графигы",
           "memoryUsage": "Хәтер куллану",
           "proxyGroupIcon": "Прокси төркеме иконкасы",
@@ -280,13 +265,11 @@
           "commonTrayIcon": "Гомуми трей иконкасы",
           "systemProxyTrayIcon": "Системалы прокси иконкасы",
           "tunTrayIcon": "Tun (виртуаль адаптер) иконкасы",
-          "enableTrayIcon": "Enable Tray Icon",
           "enableTraySpeed": "Трей скоростьне үстерү",
           "pauseRenderTrafficStatsOnBlur": "Фокус югалганда трафик статистикасын сызуны туктатып тору"
         },
         "tooltips": {
-          "hoverNavigator": "Курсорны китергәндә тиешле прокси төркеменә автоматик күчү",
-          "hoverNavigatorDelay": "Курсор китергәндә прокси төркемен алыштыру алдыннан тоткарлык, миллисекундта"
+          "hoverNavigator": "Курсорны китергәндә тиешле прокси төркеменә автоматик күчү"
         },
         "options": {
           "icon": {
@@ -330,9 +313,7 @@
         "saved": "Port settings saved",
         "saveFailed": "Failed to save port settings",
         "automaticFallback": "Port {{oldPort}} was in use, so this session runs on {{newPort}}. Your setting is unchanged and {{oldPort}} is retried on the next start.",
-        "automaticFallbackFailed": "Automatic mixed proxy port fallback failed: {{error}}",
-        "portTooLow": "Порт 1000 дән ким булмаска тиеш",
-        "portTooHigh": "Порт 65535 тән артмаска тиеш"
+        "automaticFallbackFailed": "Automatic mixed proxy port fallback failed: {{error}}"
       }
     },
     "clashCore": {
@@ -360,9 +341,6 @@
       },
       "fields": {
         "delay": "Җиңел режимга автоматик керү тоткарлыгы"
-      },
-      "messages": {
-        "autoEnterHint": "Тәрәзә ябылгач, җиңел режим {{n}} минуттан соң автоматик кабыначак"
       }
     },
     "vergeImport": {
@@ -393,7 +371,6 @@
         "webdav": "WebDAV backup"
       },
       "actions": {
-        "selectTarget": "Select backup target",
         "backup": "Резерв копия",
         "export": "Export",
         "exportBackup": "Export Backup",
@@ -405,8 +382,7 @@
       },
       "fields": {
         "webdavUrl": "WebDAV сервер URL-ы (http(s)://)",
-        "username": "Кулланучы исеме",
-        "info": "Backups are stored locally in the application data directory. Use the list below to restore or delete backups."
+        "username": "Кулланучы исеме"
       },
       "messages": {
         "webdavUrlRequired": "WebDAV адресы буш булырга тиеш түгел",
@@ -436,11 +412,7 @@
         "scheduleHelper": "Create local backups in the background at the configured interval.",
         "intervalLabel": "Backup frequency",
         "changeLabel": "Backup on critical changes",
-        "changeHelper": "Automatically backup when Global Extend Config/Script changes.",
-        "options": {
-          "hours": "Every {{n}} hours",
-          "days": "Every {{n}} days"
-        }
+        "changeHelper": "Automatically backup when Global Extend Config/Script changes."
       },
       "manual": {
         "title": "Manual backup",
@@ -466,13 +438,6 @@
         "acceptInvalidCerts": "Дөрес булмаган сертификатларга рөхсәт итү",
         "acceptInvalidCertsHelper": "Бары тик үзегез ышанган сервер өчен, мәсәлән, үзе имзаланган сертификатлы өй серверы өчен.",
         "certificateRejected": "Сервер сертификатын тикшереп булмады. Бу үзе имзаланган сертификатлы үз серверыгыз булса, «Дөрес булмаган сертификатларга рөхсәт итү» көйләүен кабызыгыз һәм саклагыз."
-      },
-      "table": {
-        "filename": "Файл исеме",
-        "backupTime": "Резерв копия вакыты",
-        "actions": "Гамәлләр",
-        "noBackups": "Резерв копияләр юк",
-        "rowsPerPage": "Rows per page"
       },
       "folder": {
         "title": "Резерв папкасы",
@@ -530,16 +495,6 @@
       "actions": {
         "goToRelease": "Релизлар битенә күчү",
         "update": "Яңарту"
-      },
-      "messages": {
-        "available": "Яңа версия бар"
-      },
-      "alerts": {
-        "note": "Искәрмә",
-        "tip": "Киңәш",
-        "important": "Мөһим",
-        "warning": "Кисәтү",
-        "caution": "Игътибар"
       }
     },
     "sysproxy": {
@@ -548,7 +503,6 @@
         "currentStatus": "Агымдагы системалы прокси"
       },
       "fields": {
-        "enableStatus": "Активлаштыру статусы",
         "serverAddr": "Сервер адресы",
         "pacUrl": "PAC адресы",
         "proxyHost": "Прокси хосты",
@@ -698,7 +652,6 @@
         "configError": "DNS configuration error:"
       },
       "errors": {
-        "invalid": "Invalid configuration",
         "invalidYaml": "Invalid YAML format"
       }
     },
@@ -747,7 +700,6 @@
     "networkInterface": {
       "title": "Челтәр интерфейсы",
       "fields": {
-        "ipAddress": "IP адресы",
         "macAddress": "MAC адресы"
       }
     },
@@ -795,28 +747,19 @@
   "feedback": {
     "errors": {
       "clash": {
-        "configUpdateFailed": "Ядро көйләүләрен яңартып булмады",
-        "modeUpdateFailed": "Прокси режимын үзгәртеп булмады",
         "restartFailed": "Ядрону яңадан башлап булмады",
         "startFailed": "Ядрону башлап булмады",
-        "serviceCoreStopped": "Хезмәт эшләткән ядро көтмәгәндә туктады",
-        "stopFailed": "Ядрону туктатып булмады"
+        "serviceCoreStopped": "Хезмәт эшләткән ядро көтмәгәндә туктады"
       },
       "clashService": {
         "installFailed": "Хезмәтне урнаштырып булмады",
         "uninstallFailed": "Хезмәтне бетереп булмады",
         "reinstallFailed": "Хезмәтне яңадан урнаштырып булмады",
         "repairFailed": "Хезмәтне төзәтеп булмады",
-        "sidecarFailed": "Sidecar белән дәвам итеп булмады",
-        "coreAlreadyRunning": "Төшне башлап булмый: төш процессы инде эшли. Тиешле кушымтаны ябыгыз яки калган процессны тәмамлагыз һәм яңадан сынап карагыз. Проблема хәл ителмәсә, санакны яңадан кабызыгыз."
+        "sidecarFailed": "Sidecar белән дәвам итеп булмады"
       },
       "sysproxy": {
-        "privilegeRequired": "Система проксиен көйләп булмый: хокуклар җитмәгәнгә күрә macOS бу үзгәрешне кире какты. Clash Phoenix хезмәтен урнаштырыгыз; әгәр сез администратор булсагыз, Система көйләнмәләре → Шәхсилек вә иминлек бүлегенең өстәмә параметрларында, система дәрәҗәсендәге көйләнмәләр өчен администратор паролен таләп итүне сүндерә аласыз.",
-        "directFallback": "Система проксиен көйләү уңышсыз булды; трафик туры тоташуга кайтарылды.",
-        "guardStopped": "Система проксие сакчысы берничә тапкыр рәттән уңышсыз булганнан соң туктады. Система проксие бүтән автоматик рәвештә саклап торылмый.",
-        "sidecarWhileServiceReady": "Система проксиен көйләп булмады: Clash Phoenix хезмәте әзер, әмма ядро һаман Sidecar буларак эшли. Хезмәт режимына күчәр өчен ядрону яңадан эшләтегез.",
-        "coreNotReady": "Система проксиен кабызып булмады: ядро эшләми. Ядрону җибәрегез (яки Clash Phoenix хезмәтен урнаштырыгыз/төзәтегез) һәм тагын бер тапкыр карагыз.",
-        "systemCallFailed": "Система проксиен язып булмады: Windows система чакыруы уңышсыз тәмамланды. Гадәттә бу вакытлыча, тагын бер тапкыр карагыз."
+        "coreNotReady": "Система проксиен кабызып булмады: ядро эшләми. Ядрону җибәрегез (яки Clash Phoenix хезмәтен урнаштырыгыз/төзәтегез) һәм тагын бер тапкыр карагыз."
       }
     },
     "notifications": {
@@ -833,9 +776,6 @@
         "appDataNotOwned": "Хезмәт төшне эшләтеп җибәрүдән баш тартты, чөнки дисктагы кушымта мәгълүматлары папкасының хуҗасы сезнең хисап язмасы түгел (өй папкасы тышкы дискта булганда еш очрый). Хезмәтне төзәтү моны хәл итмәячәк. Бу боерыкны терминалда башкарыгыз, аннары кушымтаны яңадан җибәрегез:",
         "installSuccess": "Сервис уңышлы урнаштырылды",
         "permissionFallback": "{{reason}} Sidecar режимына күчелде; TUN өчен администратор хокуклары кирәк. Күрсәтмәләр буенча төзәтеп, хезмәтне яңадан урнаштырыгыз яки хезмәтне урнаштырмыйча кушымтаны администратор булып эшләтегез.",
-        "permissionWritableReason": "Гади хисап язмалары төш файлларын яки өске папканы үзгәртә ала, шуңа күрә хезмәт төшне югары хокуклар белән эшләтүдән баш тартты.",
-        "permissionRejectedReason": "Хезмәт төш файлларын һәм папкаларын югары хокуклар белән имин эшләтеп булачагын раслый алмады.",
-        "permissionRepairGuide": "Төзәтү күрсәтмәләрен карау",
         "sidecarFallback": "Хезмәт төшне эшләтеп җибәрә алмады. Эш Sidecar режимында дәвам итә; хезмәт һаман да эшләми.",
         "uninstallSuccess": "Сервис уңышлы салдырылды"
       },
@@ -847,7 +787,6 @@
   },
   "statuses": {
     "clash": {
-      "stopping": "Stopping Core...",
       "restarting": "Restarting Core..."
     },
     "clashService": {
@@ -859,7 +798,6 @@
     "placeholder": "Көйләүләрне эзләү",
     "clear": "Эзләүне чистарту",
     "back": "Нәтиҗәләргә кайту",
-    "results": "Эзләү нәтиҗәләре",
     "empty": "Көйләүләр табылмады"
   }
 }

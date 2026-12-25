@@ -7,13 +7,11 @@
     "delete": "Hapus",
     "edit": "Ubah",
     "new": "Baru",
-    "enable": "Aktifkan",
     "upgrade": "Tingkatkan",
     "restart": "Mulai Ulang",
     "resetToDefault": "Setel Ulang ke Default",
     "refresh": "Segarkan",
     "retry": "Retry",
-    "refreshPage": "Refresh Page",
     "showDetails": "Show Details",
     "hideDetails": "Hide Details",
     "listView": "Tampilan Daftar",
@@ -32,7 +30,6 @@
   "labels": {
     "updateAt": "Diperbarui Pada",
     "timeout": "Timeout",
-    "icon": "Ikon",
     "name": "Nama",
     "readOnly": "Hanya Baca",
     "expireTime": "Waktu Kedaluwarsa",
@@ -40,7 +37,6 @@
     "usedTotal": "Digunakan / Total",
     "from": "Dari",
     "password": "Kata Sandi",
-    "retryAttempts": "Retry attempts",
     "downloaded": "Diunduh",
     "uploaded": "Diunggah",
     "unsaved": "Belum disimpan"
@@ -48,7 +44,6 @@
   "statuses": {
     "enabled": "Diaktifkan",
     "disabled": "Dinonaktifkan",
-    "saving": "Saving...",
     "empty": "Kosong",
     "loading": "Memuat...",
     "unsaved": "Perubahan belum disimpan",
@@ -86,19 +81,7 @@
   },
   "feedback": {
     "errors": {
-      "unexpected": "Terjadi kesalahan",
-      "label": "Kesalahan",
-      "unknown": "Kesalahan tidak diketahui",
-      "details": "Detail kesalahan",
-      "stack": "Tumpukan kesalahan",
-      "trafficUnavailable": "Data lalu lintas tidak tersedia",
-      "operationFailed": "Operasi gagal",
-      "trafficStats": "Traffic Statistics Error",
-      "trafficStatsDescription": "The traffic statistics component encountered an error and has been disabled to prevent crashes."
-    },
-    "notices": {
-      "raw": "{{message}}",
-      "prefixedRaw": "{{prefix}} {{message}}"
+      "label": "Kesalahan"
     },
     "notifications": {
       "importSuccess": "Profil Berhasil Diimpor",
@@ -110,8 +93,7 @@
       "common": {
         "copySuccess": "Salin Berhasil",
         "saveSuccess": "Configuration saved successfully",
-        "saveFailed": "Failed to save configuration",
-        "refreshFailed": "Penyegaran gagal"
+        "saveFailed": "Failed to save configuration"
       }
     },
     "validation": {
@@ -140,7 +122,6 @@
   "filters": {
     "logLevels": {
       "all": "ALL",
-      "debug": "DEBUG",
       "info": "INFO",
       "warn": "WARN",
       "error": "ERROR"

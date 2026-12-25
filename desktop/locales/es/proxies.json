@@ -20,11 +20,9 @@
       }
     },
     "rules": {
-      "title": "Proxy Rules",
-      "select": "Select Rules"
+      "title": "Proxy Rules"
     },
     "labels": {
-      "proxyCount": "Número de nodos",
       "nodeCount": "{{count}} nodos",
       "pinned": "Fijado",
       "pinnedTo": "Fijado: {{name}}"
@@ -38,7 +36,6 @@
       "delayCheckUrl": "URL de prueba de latencia",
       "showBasic": "Ocultar detalles del nodo",
       "showDetail": "Mostrar detalles del nodo",
-      "filter": "Filtrar nodos",
       "unpin": "Fijaste este grupo a un nodo. Haz clic para que vuelva a elegir solo.",
       "checkNow": "Probar este nodo ahora",
       "delayCheckShown": "Prueba de latencia (solo los nodos mostrados)",
@@ -68,7 +65,6 @@
         "description": "No hay grupos ni nodos de proxy para mostrar. Comprueba que la suscripción activa contenga grupos y nodos válidos, o reinicia el núcleo y revisa los registros."
       },
       "actions": {
-        "openProfiles": "Ir a Perfiles",
         "restartCore": "Reiniciar núcleo",
         "openLogs": "Abrir carpeta de registros"
       }
@@ -85,7 +81,6 @@
       "keepDisabled": "Mantener desactivado",
       "empty": "Chain proxy will significantly reduce network speed. If you do not have a clear business need, or do not understand this configuration, keep it disabled.",
       "instruction": "Click nodes in order to add to proxy chain",
-      "minimumNodes": "Chain proxy requires at least 2 nodes",
       "minimumNodesHint": "Chain proxy requires at least 2 nodes. Please add one more node.",
       "unavailable": "Cadena no disponible. Sustituye los nodos que faltan.",
       "duplicateNode": "Proxy node already exists in chain",

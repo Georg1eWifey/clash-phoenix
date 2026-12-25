@@ -3,21 +3,22 @@
 
 use super::{
     Snapshot,
-    kit::{button, column, error, notice, row, run, tr},
-    style::icon,
+    kit::{self, button, column, error, notice, row, run},
+    locale::t,
+    style::{self, icon},
 };
-use crate::{cmd, desktop};
+use crate::{core::CoreManager, desktop, feat};
 use gpui::{
     App, AppContext as _, Context, Entity, FontWeight, Global, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
     prelude::FluentBuilder as _, px,
 };
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Sizable as _,
+    ActiveTheme as _, Sizable as _,
     button::{Button, ButtonVariants as _},
 };
 
-const TEXT_SIZE: gpui::Pixels = px(13.);
+const TEXT_SIZE: gpui::Pixels = px(style::TEXT_MD);
 
 #[derive(Default)]
 pub(super) struct Problem {
@@ -65,7 +66,7 @@ impl Problem {
                 state
                     .service_unavailable_reason
                     .clone()
-                    .unwrap_or_else(|| tr("layout.components.serviceMigration.title", "Service needs attention"))
+                    .unwrap_or_else(|| t!("layout.components.serviceMigration.title").to_string())
             })
         });
         self.text.take_if(|_| !snapshot.ready);
@@ -85,16 +86,15 @@ impl Problem {
             return;
         }
         self.retrying = true;
-        run(cx, async { Ok(cmd::retry_core_start().await?) }, |view, result, _| {
+        run(cx, async { Ok(feat::retry_core_start().await?) }, |view, result, _| {
             view.retrying = false;
             match result {
-                Ok(()) => notice(tr(
-                    "settings.feedback.notifications.clash.restartSuccess",
-                    "Clash Core Restarted",
-                )),
+                Ok(()) => notice(t!("settings.feedback.notifications.clash.restartSuccess")),
                 // The strip shows a recorded failure. Any other would go unseen.
                 Err(err)
-                    if cmd::get_core_startup_error().is_some_and(|failure| failure.detail() == err.to_string()) =>
+                    if CoreManager::global()
+                        .get_startup_error()
+                        .is_some_and(|failure| failure.detail() == err.to_string()) =>
                 {
                     view.failed_at = Some(chrono::Local::now().format("%H:%M:%S").to_string());
                 }
@@ -119,11 +119,11 @@ impl Render for Problem {
 
         let danger = cx.theme().danger;
         let title = self.stopped.then(|| match &self.failed_at {
-            Some(time) => format!(
+            Some(time) => SharedString::from(format!(
                 "{}  ·  {time}",
-                tr("settings.feedback.errors.clash.startFailed", "Failed to start the core")
-            ),
-            None => tr("home.components.systemInfo.badges.notRunning", "Core Not Running"),
+                t!("settings.feedback.errors.clash.startFailed")
+            )),
+            None => t!("home.components.systemInfo.badges.notRunning"),
         });
         let message = column()
             .flex_1()
@@ -148,9 +148,9 @@ impl Render for Problem {
             )
             .when(long, |d| {
                 let label = if self.expanded {
-                    tr("shared.actions.hideDetails", "Hide Details")
+                    t!("shared.actions.hideDetails")
                 } else {
-                    tr("shared.actions.showDetails", "Show Details")
+                    t!("shared.actions.showDetails")
                 };
                 d.child(
                     row().child(
@@ -170,17 +170,13 @@ impl Render for Problem {
             .flex_shrink_0()
             .when(self.stopped, |d| {
                 d.child(
-                    button("retry-core", tr("shared.actions.retry", "Retry"))
+                    button("retry-core", t!("shared.actions.retry"))
                         .primary()
-                        .loading(self.retrying)
-                        .disabled(self.retrying)
+                        .when(self.retrying, kit::loading_button)
                         .on_click(cx.listener(|view, _, _, cx| view.retry(cx))),
                 )
             })
-            .child(
-                button("repair", tr("settings.page.title", "Settings"))
-                    .on_click(|_, _, _| desktop::open_core_settings()),
-            );
+            .child(button("repair", t!("settings.page.title")).on_click(|_, _, _| desktop::open_core_settings()));
         let lead = row()
             .flex_1()
             .min_w_0()

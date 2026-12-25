@@ -16,12 +16,13 @@ use super::{
     backups::{Backups, Section as Backup},
     caption,
     core_settings::{CoreSettings, Section as Core, UpdateAvailable},
-    kit::{self, tr},
+    kit,
+    locale::t,
     network_settings::{NetworkSettings, Section as Network},
     preferences::{Preferences, Section as Preference},
-    verge_import,
+    style, verge_import,
 };
-use crate::{cmd, feat::ClashVergeSummary};
+use crate::feat::{self, ClashVergeSummary};
 use gpui_component::select::{Select, SelectDelegate, SelectItem, SelectState};
 use search::Search;
 
@@ -79,18 +80,24 @@ pub(super) fn destinations(query: &str) -> impl Iterator<Item = (&'static str, S
         .map(|entry| (entry.key, entry.title, entry.path))
 }
 
+fn notify_grid(active: Option<Panel>, notify: impl FnOnce()) {
+    if active.is_none() {
+        notify();
+    }
+}
+
 impl Settings {
     pub(super) fn focus_search(&self, window: &mut Window, cx: &mut Context<Self>) {
         cx.focus_view(&self.search.input, window);
     }
 
-    pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(proxy_source: super::ProxySource, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let preferences = cx.new(|cx| Preferences::new(window, cx));
-        let network = cx.new(|cx| NetworkSettings::new(window, cx));
+        let network = cx.new(|cx| NetworkSettings::new(proxy_source, window, cx));
         let core = cx.new(CoreSettings::new);
-        cx.observe(&preferences, |_, _, cx| cx.notify()).detach();
-        cx.observe(&network, |_, _, cx| cx.notify()).detach();
-        cx.observe(&core, |_, _, cx| cx.notify()).detach();
+        cx.observe(&preferences, Self::editor_changed).detach();
+        cx.observe(&network, Self::editor_changed).detach();
+        cx.observe(&core, Self::editor_changed).detach();
         cx.subscribe_in(&core, window, |this, _, _: &UpdateAvailable, window, cx| {
             if this.active.is_none() {
                 this.open(Panel::Core(Core::Update), window, cx);
@@ -120,10 +127,14 @@ impl Settings {
         this
     }
 
+    fn editor_changed<T: 'static>(&mut self, _: Entity<T>, cx: &mut Context<Self>) {
+        notify_grid(self.active, || cx.notify());
+    }
+
     fn refresh_verge_source(&self, cx: &Context<Self>) {
         kit::run(
             cx,
-            async { Ok(cmd::detect_clash_verge_source().await) },
+            async { Ok(feat::detect_clash_verge_source().await) },
             |view, result, _| {
                 if let Ok(source) = result {
                     view.verge_source = source;
@@ -202,7 +213,7 @@ impl Settings {
             Panel::Core(section) => {
                 self.core.update(cx, |view, cx| view.select(section, cx));
                 let (width, height) = section.dimensions();
-                (self.core.clone().into(), section.title(), width, height)
+                (self.core.clone().into(), section.title().to_string(), width, height)
             }
             Panel::Backup(section) => {
                 let backups = match &self.backups {
@@ -217,7 +228,7 @@ impl Settings {
                     }
                 };
                 backups.update(cx, |view, cx| view.select(section, cx));
-                (backups.into(), section.title(), 600., 560.)
+                (backups.into(), section.title().to_string(), 600., 560.)
             }
             Panel::Runtime => {
                 let runtime = cx.new(|cx| RuntimeConfig::new(window, cx));
@@ -225,11 +236,8 @@ impl Settings {
                     runtime.into(),
                     format!(
                         "{} · {}",
-                        tr(
-                            "settings.components.verge.advanced.fields.runtimeConfig",
-                            "Runtime Config"
-                        ),
-                        tr("shared.labels.readOnly", "Read Only")
+                        t!("settings.components.verge.advanced.fields.runtimeConfig"),
+                        t!("shared.labels.readOnly")
                     ),
                     900.,
                     680.,
@@ -250,7 +258,7 @@ impl Settings {
                 .w(px(width).min(available.width - px(40.)))
                 .title(
                     div()
-                        .text_size(px(20.))
+                        .text_size(px(style::TEXT_TITLE))
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .child(title.clone()),
                 )
@@ -295,7 +303,7 @@ impl Render for Settings {
                 .child(self.cards(window, cx));
             kit::scroll_frame(area, &self.scroll).size_full().into_any_element()
         };
-        kit::page(tr("settings.page.title", "Settings"), actions, body, cx).on_key_down(cx.listener(Self::on_page_key))
+        kit::page(t!("settings.page.title"), actions, body, cx).on_key_down(cx.listener(Self::on_page_key))
     }
 }
 
@@ -312,17 +320,13 @@ impl RuntimeConfig {
                 .line_number(true)
                 .soft_wrap(true)
         });
-        kit::run(
-            cx,
-            async { Ok(crate::cmd::get_runtime_yaml().await?) },
-            |view, result, _| match result {
-                Ok(yaml) => view.status = Some(yaml),
-                Err(err) => view.status = Some(format!("# {err}")),
-            },
-        );
+        kit::run(cx, feat::runtime_yaml(), |view, result, _| match result {
+            Ok(yaml) => view.status = Some(yaml),
+            Err(err) => view.status = Some(format!("# {err}")),
+        });
         Self {
             editor,
-            status: Some(tr("shared.statuses.loading", "Loading...")),
+            status: Some(t!("shared.statuses.loading").to_string()),
         }
     }
 }
@@ -333,5 +337,23 @@ impl Render for RuntimeConfig {
             self.editor.update(cx, |editor, cx| editor.set_value(value, window, cx));
         }
         Editor::new(&self.editor).readonly(true).size_full()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Panel, notify_grid};
+
+    #[test]
+    fn editor_changes_only_redraw_the_visible_grid() {
+        let mut notifications = 0;
+        notify_grid(None, || notifications += 1);
+        assert_eq!(notifications, 1);
+        for _ in 0..3 {
+            notify_grid(Some(Panel::Runtime), || notifications += 1);
+        }
+        assert_eq!(notifications, 1);
+        notify_grid(None, || notifications += 1);
+        assert_eq!(notifications, 2);
     }
 }

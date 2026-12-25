@@ -10,27 +10,30 @@ use crate::{
 };
 use anyhow::{Context as _, Result, bail, ensure};
 use futures::FutureExt as _;
-use phoenix_draft::Draft;
+use parking_lot::Mutex;
 use phoenix_logging::{Type, logging};
-use phoenix_mihomo::models::{Proxies, ProxyType};
+use phoenix_mihomo::models::{Proxies, ProxyProviders, ProxyType, VehicleType};
 use phoenix_profile::RemoteProfileRefresh;
 use phoenix_profile::selected_nodes::{
-    SelectedGroup, reconcile_selected_nodes, selected_nodes_need_confirmation, unsettled_selections,
+    SelectedGroup, SelectedNodesPlan, reconcile_selected_nodes, selected_nodes_need_confirmation, unsettled_selections,
 };
+use phoenix_profile::subscription::normalize_profile_home_url;
 pub use phoenix_profile::{IProfilePreview, IProfiles};
-use phoenix_subscription::normalize_profile_home_url;
+use phoenix_task::draft::Draft;
 use phoenix_task::retry::{RetryError, RetryPolicy, retry, retry_with_state};
 use serde_yaml_ng::Mapping;
 use std::num::NonZeroUsize;
 use std::{
     collections::HashMap,
     panic::AssertUnwindSafe,
-    sync::OnceLock,
-    time::{Duration, Instant},
+    path::{Path, PathBuf},
+    sync::{Arc, OnceLock},
+    time::{Duration, SystemTime},
 };
 use tokio::{
     fs,
     sync::{oneshot, watch},
+    time::Instant,
 };
 use tristr::alias::String;
 
@@ -127,6 +130,40 @@ async fn append_item(profiles: &mut IProfiles, item: &mut PrfItem) -> Result<()>
     Ok(())
 }
 
+struct ParsedProfile {
+    path: PathBuf,
+    modified: SystemTime,
+    len: u64,
+    mapping: Arc<Mapping>,
+}
+
+/// Every render reads the current profile, so the last one parsed is the only one worth keeping.
+static LAST_PARSED: Mutex<Option<ParsedProfile>> = Mutex::new(None);
+
+async fn read_profile(cache: &Mutex<Option<ParsedProfile>>, path: &Path) -> Result<Arc<Mapping>> {
+    // Taken before the read, so a write in between is noticed on the next call.
+    let stamp = match fs::metadata(path).await {
+        Ok(metadata) => metadata.modified().ok().map(|modified| (modified, metadata.len())),
+        Err(_) => None,
+    };
+    if let Some((modified, len)) = stamp
+        && let Some(parsed) = &*cache.lock()
+        && parsed.path == path
+        && parsed.modified == modified
+        && parsed.len == len
+    {
+        return Ok(Arc::clone(&parsed.mapping));
+    }
+    let mapping = Arc::new(help::read_mapping(path).await?);
+    *cache.lock() = stamp.map(|(modified, len)| ParsedProfile {
+        path: path.to_path_buf(),
+        modified,
+        len,
+        mapping: Arc::clone(&mapping),
+    });
+    Ok(mapping)
+}
+
 pub(crate) async fn current_mapping(profiles: &IProfiles) -> Result<Mapping> {
     match (profiles.current.as_ref(), profiles.items.as_ref()) {
         (Some(current), Some(items)) => {
@@ -135,7 +172,9 @@ pub(crate) async fn current_mapping(profiles: &IProfiles) -> Result<Mapping> {
                     Some(file) => dirs::app_profiles_dir()?.join(file.as_str()),
                     None => bail!("failed to get the file field"),
                 };
-                return help::read_mapping(&file_path).await;
+                let mapping = read_profile(&LAST_PARSED, &file_path).await?;
+                // Copying a large profile is pure CPU, like parsing it.
+                return Ok(AsyncHandler::spawn_blocking(move || mapping.as_ref().clone()).await?);
             }
             bail!("failed to find the current profile \"uid:{current}\"");
         }
@@ -313,9 +352,7 @@ pub(crate) async fn save_remote_refresh(uid: &str, url: &str, refresh: RemotePro
             .file
             .get_or_insert_with(|| format!("{}.yaml", help::get_uid("R")).into());
         let path = dirs::app_profiles_dir()?.join(file.as_str());
-        fs::write(&path, refresh.body.as_bytes())
-            .await
-            .with_context(|| format!("failed to write to file \"{file}\""))?;
+        help::save_yaml_str(&path, &refresh.body, None).await?;
         save_profiles(&profiles).await?;
         Ok(profiles)
     })
@@ -469,26 +506,18 @@ async fn apply_activations(
     Some(activated_count)
 }
 
-async fn update_tray_after_activation(generation: u64) {
+/// Shows the selections the core reports now in the window and the tray.
+async fn show_activation(generation: u64) {
     if !is_activation_current(generation) {
         return;
     }
+    announce(Refresh::Clash);
+    Tray::global().request_menu_update();
     if let Err(err) = Tray::global().update_tooltip().await {
         logging!(
             warn,
             Type::Config,
             "failed to update tray tooltip after profile switch: {err:#}"
-        );
-    }
-
-    if !is_activation_current(generation) {
-        return;
-    }
-    if let Err(err) = Tray::global().update_menu().await {
-        logging!(
-            warn,
-            Type::Config,
-            "failed to update tray menu after profile switch: {err:#}"
         );
     }
 }
@@ -606,59 +635,169 @@ async fn persist_reconciled_selected(
     .await
 }
 
-/// Retries selections while provider-backed groups finish loading.
-async fn settle_pending_selections(selected: &[PrfSelected], completed: &mut HashMap<String, String>, generation: u64) {
-    let deadline = Instant::now() + SELECTED_NODES_SETTLE_DEADLINE;
+/// What a restore asks of the running core.
+trait RestoreCore: Sync {
+    fn is_current(&self) -> bool;
+    /// Whether every proxy provider has its nodes.
+    fn providers_loaded(&self) -> impl Future<Output = bool> + Send;
+    fn proxies(&self) -> impl Future<Output = Result<Proxies>> + Send;
+    /// Returns how many groups it switched, or `None` once a newer selection took over.
+    fn select(
+        &self,
+        activations: &[(String, String)],
+        completed: &mut HashMap<String, String>,
+    ) -> impl Future<Output = Option<usize>> + Send;
+    fn selections_changed(&self);
+}
+
+struct RunningCore {
+    generation: u64,
+}
+
+impl RestoreCore for RunningCore {
+    fn is_current(&self) -> bool {
+        is_activation_current(self.generation)
+    }
+
+    async fn providers_loaded(&self) -> bool {
+        let providers = handle::Handle::mihomo().get_proxy_providers();
+        tokio::time::timeout(MIHOMO_OPERATION_TIMEOUT, providers)
+            .await
+            .is_ok_and(|providers| providers.is_ok_and(|providers| have_loaded(&providers)))
+    }
+
+    async fn proxies(&self) -> Result<Proxies> {
+        fetch_proxies_with_timeout().await
+    }
+
+    async fn select(&self, activations: &[(String, String)], completed: &mut HashMap<String, String>) -> Option<usize> {
+        apply_activations(activations, completed, self.generation).await
+    }
+
+    fn selections_changed(&self) {
+        announce(Refresh::Clash);
+        Tray::global().request_menu_update();
+    }
+}
+
+/// The core lists its built-in provider as soon as it has a configuration, before the others load.
+fn have_loaded(providers: &ProxyProviders) -> bool {
+    !providers.providers.is_empty()
+        && providers
+            .providers
+            .values()
+            .all(|provider| provider.vehicle_type == VehicleType::Compatible || !provider.proxies.is_empty())
+}
+
+/// Groups a restore may still put back: not on their node yet, and not known to have lost it.
+///
+/// A group whose provider is still loading lists other nodes, or a placeholder, in the meantime.
+/// Only `providers_loaded` makes a missing node final.
+fn restorable_groups(
+    plan: &SelectedNodesPlan,
+    completed: &HashMap<String, String>,
+    snapshot: &Proxies,
+    providers_loaded: bool,
+) -> Vec<String> {
+    // The core publishes all groups of a configuration at once, and GLOBAL is always one of them.
+    let groups_loaded = snapshot.proxies.contains_key("GLOBAL");
+    let is_lost = |item: &PrfSelected| {
+        let (Some(group_name), Some(node)) = (&item.name, &item.now) else {
+            return true;
+        };
+        match selected_group(snapshot, group_name) {
+            None => groups_loaded,
+            Some(group) => {
+                providers_loaded
+                    && group
+                        .members
+                        .is_some_and(|nodes| !nodes.is_empty() && !nodes.iter().any(|member| node == member.as_str()))
+            }
+        }
+    };
+    let candidates: Vec<PrfSelected> = plan
+        .selected
+        .iter()
+        .filter(|item| !is_lost(item) && !item.name.as_ref().is_some_and(|name| completed.contains_key(name)))
+        .cloned()
+        .collect();
+    unsettled_selections(&candidates, snapshot, selected_group)
+}
+
+struct Restore<'a, C> {
+    core: &'a C,
+    selected: &'a [PrfSelected],
+    completed: &'a mut HashMap<String, String>,
+    deadline: Instant,
+    providers_loaded: bool,
+}
+
+impl<C: RestoreCore> Restore<'_, C> {
+    async fn attempt(&mut self) -> Result<(), RetryError<()>> {
+        if !self.core.is_current() {
+            return Ok(());
+        }
+        // Asked before the groups, so that a group read afterwards already has its provider's nodes.
+        if !self.providers_loaded {
+            self.providers_loaded = self.core.providers_loaded().await;
+        }
+        let snapshot = self.core.proxies().await;
+        let expired = Instant::now() >= self.deadline;
+        let Ok(snapshot) = snapshot else {
+            return if expired { Ok(()) } else { Err(RetryError::Retry(())) };
+        };
+        if !self.core.is_current() {
+            return Ok(());
+        }
+        let plan = reconcile_selected_nodes(self.selected, None, &snapshot, selected_group);
+        let pending = restorable_groups(&plan, self.completed, &snapshot, self.providers_loaded);
+        if pending.is_empty() {
+            return Ok(());
+        }
+        if expired {
+            logging!(
+                warn,
+                Type::Config,
+                "gave up putting back {} selected node(s) the core never loaded: {}",
+                pending.len(),
+                pending.iter().map(String::as_str).collect::<Vec<_>>().join(", ")
+            );
+            return Ok(());
+        }
+        match self.core.select(&plan.activations, self.completed).await {
+            None => return Ok(()),
+            Some(0) => {}
+            Some(_) => self.core.selections_changed(),
+        }
+        if restorable_groups(&plan, self.completed, &snapshot, self.providers_loaded).is_empty() {
+            Ok(())
+        } else {
+            Err(RetryError::Retry(()))
+        }
+    }
+}
+
+/// Retries selections while provider-backed groups finish loading. Never prunes a saved selection.
+async fn settle_pending_selections(
+    core: &impl RestoreCore,
+    selected: &[PrfSelected],
+    completed: &mut HashMap<String, String>,
+) {
     let attempts = NonZeroUsize::MIN.saturating_add(
         (SELECTED_NODES_SETTLE_DEADLINE.as_millis() / SELECTED_NODES_SETTLE_INTERVAL.as_millis()) as usize,
     );
+    let restore = Restore {
+        core,
+        selected,
+        completed,
+        deadline: Instant::now() + SELECTED_NODES_SETTLE_DEADLINE,
+        providers_loaded: false,
+    };
     tokio::time::sleep(SELECTED_NODES_SETTLE_INTERVAL).await;
     let _ = retry_with_state(
         RetryPolicy::fixed(attempts, SELECTED_NODES_SETTLE_INTERVAL),
-        (selected, completed, generation, deadline),
-        |state, _| {
-            Box::pin(async move {
-                let (selected, completed, generation, deadline) = state;
-                if !is_activation_current(*generation) {
-                    return Ok(());
-                }
-                let Ok(snapshot) = fetch_proxies_with_timeout().await else {
-                    return if Instant::now() >= *deadline {
-                        Ok(())
-                    } else {
-                        Err(RetryError::Retry(()))
-                    };
-                };
-                if !is_activation_current(*generation) {
-                    return Ok(());
-                }
-                let pending = unsettled_selections(selected, &snapshot, selected_group);
-                if pending.is_empty() {
-                    return Ok(());
-                }
-                if Instant::now() >= *deadline {
-                    logging!(
-                        warn,
-                        Type::Config,
-                        "gave up putting back {} selected node(s) the core never loaded: {}",
-                        pending.len(),
-                        pending.iter().map(String::as_str).collect::<Vec<_>>().join(", ")
-                    );
-                    return Ok(());
-                }
-                let plan = reconcile_selected_nodes(selected, None, &snapshot, selected_group);
-                if apply_activations(&plan.activations, completed, *generation)
-                    .await
-                    .is_none()
-                {
-                    return Ok(());
-                }
-                if is_activation_current(*generation) {
-                    announce(Refresh::Clash);
-                }
-                Err(RetryError::Retry(()))
-            })
-        },
+        restore,
+        |restore, _| Box::pin(restore.attempt()),
     )
     .await;
 }
@@ -690,9 +829,19 @@ async fn activate_selected_nodes_worker(
         return Ok(());
     }
 
-    if is_activation_current(generation) {
-        announce(Refresh::Clash);
+    if let ActivationRequest::Restore(first_pass) = request {
+        // The rest depends on providers, which must not keep the caller from enabling the system proxy.
+        let _ = first_pass.send(());
+        show_activation(generation).await;
+        if !restorable_groups(&immediate_plan, &completed_activations, &first_snapshot, false).is_empty() {
+            let core = RunningCore { generation };
+            settle_pending_selections(&core, &selected, &mut completed_activations).await;
+        }
+        return Ok(());
     }
+
+    // The configuration itself is new, and nothing else announces that after a profile switch.
+    show_activation(generation).await;
 
     let plan = if needs_confirmation {
         tokio::time::sleep(SELECTED_NODES_RECHECK_DELAY).await;
@@ -716,20 +865,13 @@ async fn activate_selected_nodes_worker(
             return Ok(());
         };
         if confirmed_activated_count > 0 && is_activation_current(generation) {
-            announce(Refresh::Clash);
+            RunningCore { generation }.selections_changed();
         }
         confirmed_plan
     } else {
         immediate_plan
     };
     if !is_activation_current(generation) {
-        return Ok(());
-    }
-
-    if let ActivationRequest::Restore(first_pass) = request {
-        // Remaining selections depend on provider loading and continue in the background.
-        let _ = first_pass.send(());
-        settle_pending_selections(&selected, &mut completed_activations, generation).await;
         return Ok(());
     }
 
@@ -846,7 +988,7 @@ async fn activate_selected_request(generation: u64, request: ActivationRequest) 
             return Ok(());
         }
         if selected.is_empty() {
-            announce(Refresh::Clash);
+            show_activation(generation).await;
             return Ok(());
         }
         activate_selected_nodes_worker(current, selected, generation, request).await
@@ -857,9 +999,8 @@ async fn activate_selected_request(generation: u64, request: ActivationRequest) 
         if let Err(err) = result {
             logging!(error, Type::Config, "failed to activate selected nodes: {err:#}");
             // The profile itself is already active even if node restoration failed.
-            announce(Refresh::Clash);
+            show_activation(generation).await;
         }
-        update_tray_after_activation(generation).await;
         logging!(debug, Type::Config, "activating selected nodes done!");
     }
 }
@@ -867,7 +1008,8 @@ async fn activate_selected_request(generation: u64, request: ActivationRequest) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use phoenix_mihomo::models::Proxy;
+    use phoenix_mihomo::models::{Proxy, ProxyProvider};
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn selected(group: &str, node: &str) -> PrfSelected {
         PrfSelected {
@@ -910,6 +1052,158 @@ mod tests {
                 })
                 .collect::<HashMap<_, _>>(),
         }
+    }
+
+    /// A core whose only provider loads by its `loads_at`th poll.
+    struct WarmingCore {
+        loads_at: usize,
+        loaded_nodes: &'static [&'static str],
+        polls: AtomicUsize,
+        changes: AtomicUsize,
+    }
+
+    impl WarmingCore {
+        fn new(loads_at: usize, loaded_nodes: &'static [&'static str]) -> Self {
+            Self {
+                loads_at,
+                loaded_nodes,
+                polls: AtomicUsize::new(0),
+                changes: AtomicUsize::new(0),
+            }
+        }
+
+        async fn restore(&self, node: &str) -> (usize, usize) {
+            settle_pending_selections(self, &[selected("Proxy", node)], &mut HashMap::new()).await;
+            (self.polls.load(Ordering::Relaxed), self.changes.load(Ordering::Relaxed))
+        }
+    }
+
+    impl RestoreCore for WarmingCore {
+        fn is_current(&self) -> bool {
+            true
+        }
+
+        async fn providers_loaded(&self) -> bool {
+            self.polls.load(Ordering::Relaxed) + 1 >= self.loads_at
+        }
+
+        async fn proxies(&self) -> Result<Proxies> {
+            let loaded = self.polls.fetch_add(1, Ordering::Relaxed) + 1 >= self.loads_at;
+            // What mihomo lists for a group whose provider has no nodes yet.
+            let nodes = if loaded { self.loaded_nodes } else { &["COMPATIBLE"] };
+            Ok(proxies(vec![
+                ("GLOBAL", &["Proxy"], Some("Proxy")),
+                ("Proxy", nodes, nodes.first().copied()),
+            ]))
+        }
+
+        async fn select(
+            &self,
+            activations: &[(String, String)],
+            completed: &mut HashMap<String, String>,
+        ) -> Option<usize> {
+            completed.extend(activations.iter().cloned());
+            Some(activations.len())
+        }
+
+        fn selections_changed(&self) {
+            self.changes.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_removed_node_is_given_up_once_its_provider_loaded() {
+        let core = WarmingCore::new(3, &["Node A", "Node B"]);
+        assert_eq!(
+            core.restore("renamed").await,
+            (3, 0),
+            "polls until the provider loads, then stops without announcing anything"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_node_that_loads_late_is_put_back_and_announced_once() {
+        let core = WarmingCore::new(5, &["Node A", "Node B"]);
+        assert_eq!(core.restore("Node B").await, (5, 1));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_provider_that_never_loads_is_retried_quietly_until_the_deadline() {
+        let started = Instant::now();
+        let (polls, changes) = WarmingCore::new(usize::MAX, &[]).restore("Node A").await;
+        assert_eq!(changes, 0);
+        assert!(polls >= 30, "gave up after {polls} polls");
+        assert!(started.elapsed() >= SELECTED_NODES_SETTLE_DEADLINE);
+    }
+
+    #[test]
+    fn only_loaded_groups_can_prove_a_selection_gone() {
+        let saved = [selected("Proxy", "gone")];
+        let pending = |snapshot: &Proxies, providers_loaded| {
+            let plan = reconcile_selected_nodes(&saved, None, snapshot, selected_group);
+            !restorable_groups(&plan, &HashMap::new(), snapshot, providers_loaded).is_empty()
+        };
+        let global = ("GLOBAL", &["DIRECT"][..], Some("DIRECT"));
+
+        assert!(pending(&proxies(vec![]), true), "the core has no configuration yet");
+        assert!(!pending(&proxies(vec![global]), false), "the group was removed");
+        assert!(pending(&proxies(vec![global, ("Proxy", &[], None)]), true));
+        let without_node = proxies(vec![global, ("Proxy", &["other"], Some("other"))]);
+        assert!(pending(&without_node, false), "its provider may still bring the node");
+        assert!(!pending(&without_node, true));
+    }
+
+    #[test]
+    fn providers_count_as_loaded_only_with_nodes() {
+        let providers = |entries: &[(VehicleType, usize)]| ProxyProviders {
+            providers: entries
+                .iter()
+                .enumerate()
+                .map(|(index, (vehicle_type, nodes))| {
+                    let provider = ProxyProvider {
+                        vehicle_type: vehicle_type.clone(),
+                        proxies: std::iter::repeat_with(Proxy::default).take(*nodes).collect(),
+                        ..ProxyProvider::default()
+                    };
+                    (index.to_string(), provider)
+                })
+                .collect(),
+        };
+
+        assert!(!have_loaded(&providers(&[])), "the core has no configuration yet");
+        assert!(have_loaded(&providers(&[(VehicleType::Compatible, 0)])));
+        assert!(!have_loaded(&providers(&[
+            (VehicleType::Compatible, 2),
+            (VehicleType::HTTP, 0)
+        ])));
+        assert!(have_loaded(&providers(&[
+            (VehicleType::Compatible, 2),
+            (VehicleType::HTTP, 1)
+        ])));
+    }
+
+    #[tokio::test]
+    async fn a_profile_is_parsed_again_only_after_it_changed() -> Result<()> {
+        let root = std::env::temp_dir().join(help::get_uid("phoenix-parsed-profile-"));
+        fs::create_dir_all(&root).await?;
+        let path = root.join("profile.yaml");
+        let cache = Mutex::new(None);
+
+        fs::write(&path, "mode: rule").await?;
+        let first = read_profile(&cache, &path).await?;
+        assert!(Arc::ptr_eq(&first, &read_profile(&cache, &path).await?));
+
+        fs::write(&path, "mode: global").await?;
+        let edited = read_profile(&cache, &path).await?;
+        assert_eq!(edited.get("mode").and_then(|mode| mode.as_str()), Some("global"));
+
+        fs::remove_file(&path).await?;
+        assert!(
+            read_profile(&cache, &path).await.is_err(),
+            "a removed file is not served"
+        );
+        fs::remove_dir_all(&root).await?;
+        Ok(())
     }
 
     #[test]

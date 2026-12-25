@@ -1,3 +1,5 @@
+use crate::ui::locale::t;
+use crate::ui::style;
 mod nodes;
 
 use gpui::{
@@ -10,14 +12,12 @@ use gpui_component::{ActiveTheme as _, Disableable as _};
 
 use super::actions::read_text_file;
 use super::dialogs;
-use super::format::{
-    default_user_agent, describe_failure, invalid_number, is_legacy_tls_error, validate_subscription_url,
-};
+use super::format::{default_user_agent, invalid_number, is_legacy_tls_error, validate_subscription_url};
 use super::{ProfilesModal, ProfilesPage};
-use crate::cmd::{self, ProfileCreate, ProfilePatch};
 use crate::config::{PrfItem, PrfOption};
 use crate::constants::profile::MIN_UPDATE_INTERVAL;
-use crate::ui::kit::{self, tr};
+use crate::feat;
+use crate::ui::kit;
 
 pub(super) enum FormMode {
     Create,
@@ -30,7 +30,7 @@ pub(super) enum FormMode {
     },
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Default, PartialEq, Eq)]
 struct ProfileFormSnapshot {
     is_remote: bool,
     name: String,
@@ -64,39 +64,88 @@ pub(super) struct ProfileFormState {
     pub(super) picked_file_data: Option<String>,
     pub(super) pending_name_fill: Option<String>,
     pub(super) pending_focus: bool,
-    pub(super) validation_error: Option<String>,
-    pub(super) confirm_discard: bool,
-    pub(super) saving: bool,
-    pub(super) picking_file: bool,
+    pub(super) session: super::session::EditorSession,
     initial: ProfileFormSnapshot,
     pub(super) _subscriptions: Vec<Subscription>,
 }
 
 impl ProfileFormState {
     fn new_create(links: String, window: &mut Window, cx: &mut Context<ProfilesPage>) -> Self {
-        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("shared.labels.name", "Name")));
-        let desc_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(tr("profiles.modals.profileForm.fields.description", "Descriptions"))
-        });
+        Self::new(
+            FormMode::Create,
+            ProfileFormSnapshot {
+                is_remote: true,
+                allow_auto_update: true,
+                ..Default::default()
+            },
+            Some(links),
+            window,
+            cx,
+        )
+    }
+
+    fn new_edit(item: &PrfItem, window: &mut Window, cx: &mut Context<ProfilesPage>) -> Option<Self> {
+        let options = item.option.as_ref();
+        let mode = FormMode::Edit {
+            uid: item.uid.as_ref()?.to_string(),
+            base_option: options.cloned().map(Box::new),
+        };
+        let initial = ProfileFormSnapshot {
+            is_remote: item.itype.as_deref() != Some("local"),
+            name: item.name.as_deref().unwrap_or_default().to_owned(),
+            desc: item.desc.as_deref().unwrap_or_default().to_owned(),
+            url: item.url.as_deref().unwrap_or_default().to_owned(),
+            user_agent: options
+                .and_then(|o| o.user_agent.as_deref())
+                .unwrap_or_default()
+                .to_owned(),
+            timeout: options
+                .and_then(|o| o.timeout_seconds)
+                .map_or_default(|n| n.to_string()),
+            interval: options
+                .and_then(|o| o.update_interval)
+                .map_or_default(|n| n.to_string()),
+            with_proxy: options.and_then(|o| o.with_proxy).unwrap_or(false),
+            self_proxy: options.and_then(|o| o.self_proxy).unwrap_or(false),
+            danger_accept_invalid_certs: options.and_then(|o| o.danger_accept_invalid_certs).unwrap_or(false),
+            allow_auto_update: options.and_then(|o| o.allow_auto_update).unwrap_or(true),
+        };
+        Some(Self::new(mode, initial, None, window, cx))
+    }
+
+    fn new(
+        mode: FormMode,
+        initial: ProfileFormSnapshot,
+        links: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<ProfilesPage>,
+    ) -> Self {
+        let mut input = |placeholder: gpui::SharedString, value: &str| {
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(placeholder)
+                    .default_value(value.to_owned())
+            })
+        };
+        let name_input = input(t!("shared.labels.name"), &initial.name);
+        let desc_input = input(t!("profiles.modals.profileForm.fields.description"), &initial.desc);
+        let user_agent_input = input(default_user_agent().into(), &initial.user_agent);
+        let timeout_input = input("60".into(), &initial.timeout);
+        let interval_input = input(MIN_UPDATE_INTERVAL.to_string().into(), &initial.interval);
         let url_input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder(tr(
-                    "profiles.modals.profileForm.fields.subscriptionUrl",
-                    "Subscription URL",
-                ))
+                .placeholder(t!("profiles.modals.profileForm.fields.subscriptionUrl"))
                 .auto_grow(2, 4)
+                .default_value(initial.url.clone())
         });
-        let user_agent_input = cx.new(|cx| InputState::new(window, cx).placeholder(default_user_agent()));
-        let timeout_input = cx.new(|cx| InputState::new(window, cx).placeholder("60"));
-        let interval_input = cx.new(|cx| InputState::new(window, cx).placeholder(MIN_UPDATE_INTERVAL.to_string()));
-        let node_input = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .placeholder("vmess://…  vless://…  trojan://…  ss://…")
-                .default_value(links)
-                .rows(3)
+        let node_input = links.map(|links| {
+            cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .placeholder("vmess://…  vless://…  trojan://…  ss://…")
+                    .default_value(links)
+                    .rows(3)
+            })
         });
-
         let subscriptions = Self::subscribe_fields(
             [
                 &name_input,
@@ -105,163 +154,33 @@ impl ProfileFormState {
                 &timeout_input,
                 &interval_input,
             ],
-            &[&url_input, &node_input],
+            std::iter::once(&url_input).chain(node_input.as_ref()),
             window,
             cx,
         );
-
-        let initial = ProfileFormSnapshot {
-            is_remote: true,
-            name: String::new(),
-            desc: String::new(),
-            url: String::new(),
-            user_agent: String::new(),
-            timeout: String::new(),
-            interval: String::new(),
-            with_proxy: false,
-            self_proxy: false,
-            danger_accept_invalid_certs: false,
-            allow_auto_update: true,
-        };
-
         Self {
-            mode: FormMode::Create,
-            is_remote: true,
+            mode,
+            is_remote: initial.is_remote,
             name_input,
             desc_input,
             url_input,
             user_agent_input,
             timeout_input,
             interval_input,
-            node_input: Some(node_input),
-            with_proxy: false,
-            self_proxy: false,
-            danger_accept_invalid_certs: false,
-            allow_auto_update: true,
+            node_input,
+            with_proxy: initial.with_proxy,
+            self_proxy: initial.self_proxy,
+            danger_accept_invalid_certs: initial.danger_accept_invalid_certs,
+            allow_auto_update: initial.allow_auto_update,
             rules_from: None,
             picked_file_name: None,
             picked_file_data: None,
             pending_name_fill: None,
             pending_focus: true,
-            validation_error: None,
-            confirm_discard: false,
-            saving: false,
-            picking_file: false,
+            session: Default::default(),
             initial,
             _subscriptions: subscriptions,
         }
-    }
-
-    pub(super) fn new_edit(item: &PrfItem, window: &mut Window, cx: &mut Context<ProfilesPage>) -> Option<Self> {
-        let uid = item.uid.as_ref()?.to_string();
-        let is_remote = item.itype.as_deref() != Some("local");
-        let opt_ref = item.option.as_ref();
-
-        let name_val = item.name.as_deref().unwrap_or_default().to_owned();
-        let desc_val = item.desc.as_deref().unwrap_or_default().to_owned();
-        let url_val = item.url.as_deref().unwrap_or_default().to_owned();
-        let ua_val = opt_ref
-            .and_then(|o| o.user_agent.as_deref())
-            .unwrap_or_default()
-            .to_owned();
-        let timeout_val = opt_ref
-            .and_then(|o| o.timeout_seconds)
-            .map_or_default(|v| v.to_string());
-        let interval_val = opt_ref
-            .and_then(|o| o.update_interval)
-            .map_or_default(|v| v.to_string());
-
-        let with_proxy = opt_ref.and_then(|o| o.with_proxy).unwrap_or(false);
-        let self_proxy = opt_ref.and_then(|o| o.self_proxy).unwrap_or(false);
-        let danger_accept_invalid_certs = opt_ref.and_then(|o| o.danger_accept_invalid_certs).unwrap_or(false);
-        let allow_auto_update = opt_ref.and_then(|o| o.allow_auto_update).unwrap_or(true);
-
-        let initial = ProfileFormSnapshot {
-            is_remote,
-            name: name_val.clone(),
-            desc: desc_val.clone(),
-            url: url_val.clone(),
-            user_agent: ua_val.clone(),
-            timeout: timeout_val.clone(),
-            interval: interval_val.clone(),
-            with_proxy,
-            self_proxy,
-            danger_accept_invalid_certs,
-            allow_auto_update,
-        };
-
-        let name_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(tr("shared.labels.name", "Name"))
-                .default_value(name_val)
-        });
-        let desc_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(tr("profiles.modals.profileForm.fields.description", "Descriptions"))
-                .default_value(desc_val)
-        });
-        let url_input = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .placeholder(tr(
-                    "profiles.modals.profileForm.fields.subscriptionUrl",
-                    "Subscription URL",
-                ))
-                .auto_grow(2, 4)
-                .default_value(url_val)
-        });
-        let user_agent_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(default_user_agent())
-                .default_value(ua_val)
-        });
-        let timeout_input = cx.new(|cx| InputState::new(window, cx).placeholder("60").default_value(timeout_val));
-        let interval_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(MIN_UPDATE_INTERVAL.to_string())
-                .default_value(interval_val)
-        });
-        let subscriptions = Self::subscribe_fields(
-            [
-                &name_input,
-                &desc_input,
-                &user_agent_input,
-                &timeout_input,
-                &interval_input,
-            ],
-            &[&url_input],
-            window,
-            cx,
-        );
-
-        Some(Self {
-            mode: FormMode::Edit {
-                uid,
-                base_option: opt_ref.cloned().map(Box::new),
-            },
-            is_remote,
-            name_input,
-            desc_input,
-            url_input,
-            user_agent_input,
-            timeout_input,
-            interval_input,
-            node_input: None,
-            with_proxy,
-            self_proxy,
-            danger_accept_invalid_certs,
-            allow_auto_update,
-            rules_from: None,
-            picked_file_name: None,
-            picked_file_data: None,
-            pending_name_fill: None,
-            pending_focus: true,
-            validation_error: None,
-            confirm_discard: false,
-            saving: false,
-            picking_file: false,
-            initial,
-            _subscriptions: subscriptions,
-        })
     }
 
     pub(super) fn is_dirty(&self, cx: &Context<ProfilesPage>) -> bool {
@@ -290,20 +209,19 @@ impl ProfileFormState {
         current != self.initial
     }
 
-    fn subscribe_fields(
+    fn subscribe_fields<'a>(
         inputs: [&Entity<InputState>; 5],
-        textareas: &[&Entity<TextareaState>],
+        textareas: impl Iterator<Item = &'a Entity<TextareaState>>,
         window: &Window,
         cx: &mut Context<ProfilesPage>,
     ) -> Vec<Subscription> {
-        let mut subs = Vec::with_capacity(inputs.len() + textareas.len());
+        let mut subs = Vec::with_capacity(inputs.len() + textareas.size_hint().0);
         for input in inputs {
             subs.push(
                 cx.subscribe_in(input, window, |this, _, event: &InputEvent, _, cx| match event {
                     InputEvent::Change => {
                         if let Some(ProfilesModal::Form(form)) = this.modal.as_mut() {
-                            form.validation_error = None;
-                            form.confirm_discard = false;
+                            form.session.clear_feedback();
                         }
                         cx.notify();
                     }
@@ -318,8 +236,7 @@ impl ProfileFormState {
             subs.push(cx.subscribe_in(input, window, |this, _, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) {
                     if let Some(ProfilesModal::Form(form)) = this.modal.as_mut() {
-                        form.validation_error = None;
-                        form.confirm_discard = false;
+                        form.session.clear_feedback();
                     }
                     cx.notify();
                 }
@@ -352,10 +269,7 @@ impl ProfileFormState {
         let raw = self.interval_input.read(cx).value();
         let minutes = raw.trim().parse::<u64>().ok()?;
         if minutes > 0 && minutes < MIN_UPDATE_INTERVAL {
-            let template = tr(
-                "profiles.modals.profileForm.warnings.frequentUpdate",
-                "A short interval reloads the core that often and drops existing connections. {{minutes}} minutes (24 hours) is recommended.",
-            );
+            let template = t!("profiles.modals.profileForm.warnings.frequentUpdate");
             Some(template.replace("{{minutes}}", &MIN_UPDATE_INTERVAL.to_string()))
         } else {
             None
@@ -413,34 +327,21 @@ fn validate_and_extract_form(
 
     if form.is_remote {
         if url_raw.is_empty() {
-            return Err(tr(
-                "profiles.modals.profileForm.errors.urlRequired",
-                "Enter a subscription URL",
-            ));
+            return Err(t!("profiles.modals.profileForm.errors.urlRequired").to_string());
         }
         if !validate_subscription_url(&url_raw) {
-            return Err(tr(
-                "profiles.page.feedback.errors.invalidUrl",
-                "Invalid profile URL. Please enter a URL starting with http:// or https://",
-            ));
+            return Err(t!("profiles.page.feedback.errors.invalidUrl").to_string());
         }
     }
 
     let timeout_seconds = if form.is_remote {
-        parse_optional_u64(
-            &timeout_raw,
-            &tr("profiles.modals.profileForm.fields.httpTimeout", "HTTP Request Timeout"),
-        )?
-        .filter(|v| *v > 0)
+        parse_optional_u64(&timeout_raw, &t!("profiles.modals.profileForm.fields.httpTimeout"))?.filter(|v| *v > 0)
     } else {
         None
     };
 
     let update_interval = if form.is_remote {
-        parse_optional_u64(
-            &interval_raw,
-            &tr("profiles.modals.profileForm.fields.updateInterval", "Update Interval"),
-        )?
+        parse_optional_u64(&interval_raw, &t!("profiles.modals.profileForm.fields.updateInterval"))?
     } else {
         None
     };
@@ -475,7 +376,7 @@ fn validate_and_extract_form(
         if form.is_remote {
             "remote file".to_owned()
         } else if node_links.is_some() {
-            tr("profiles.modals.nodes.newProfile", "New local profile")
+            t!("profiles.modals.nodes.newProfile").to_string()
         } else {
             "local file".to_owned()
         }
@@ -523,10 +424,7 @@ impl ProfilesPage {
             self.modal = Some(ProfilesModal::Form(Box::new(form)));
             cx.notify();
         } else {
-            kit::error(tr(
-                "profiles.modals.profileForm.errors.uidMissing",
-                "The profile identifier is missing",
-            ));
+            kit::error(t!("profiles.modals.profileForm.errors.uidMissing"));
         }
     }
 
@@ -534,13 +432,10 @@ impl ProfilesPage {
         let Some(ProfilesModal::Form(form)) = self.modal.as_mut() else {
             return;
         };
-        if form.picking_file || form.saving {
+        if form.session.busy() {
             return;
         }
-        form.picking_file = true;
-        cx.notify();
-
-        kit::run(
+        form.session.load.start(
             cx,
             async move {
                 let picked = rfd::AsyncFileDialog::new()
@@ -558,79 +453,54 @@ impl ProfilesPage {
                 let Some(ProfilesModal::Form(form)) = this.modal.as_mut() else {
                     return;
                 };
-                form.picking_file = false;
                 match result {
                     Ok(Some((name, content))) => {
                         form.picked_file_name = Some(name.clone());
                         form.picked_file_data = Some(content);
                         form.pending_name_fill = Some(name);
-                        form.validation_error = None;
-                        form.confirm_discard = false;
+                        form.session.clear_feedback();
                     }
                     Ok(None) => {}
-                    Err(err) => form.validation_error = Some(err.to_string()),
+                    Err(err) => form.session.error = Some(err.to_string()),
                 }
             },
         );
     }
 
     pub(super) fn submit_profile_form(&mut self, cx: &mut Context<Self>) {
-        let extracted = {
-            let Some(ProfilesModal::Form(form)) = self.modal.as_mut() else {
+        let Some(ProfilesModal::Form(form)) = self.modal.as_mut() else {
+            return;
+        };
+        if form.session.busy() {
+            return;
+        }
+        let extracted = match validate_and_extract_form(form, cx) {
+            Ok(parsed) => parsed,
+            Err(msg) => {
+                form.session.error = Some(msg);
+                cx.notify();
                 return;
-            };
-            if form.saving || form.picking_file {
-                return;
-            }
-            match validate_and_extract_form(form, cx) {
-                Ok(parsed) => {
-                    form.validation_error = None;
-                    form.confirm_discard = false;
-                    form.saving = true;
-                    parsed
-                }
-                Err(msg) => {
-                    form.validation_error = Some(msg);
-                    cx.notify();
-                    return;
-                }
             }
         };
-        cx.notify();
-
         let is_activating = match &extracted.mode {
             FormSubmitKind::Edit(uid) => self.profiles.current.as_deref() == Some(uid.as_str()),
             FormSubmitKind::Create => self.profiles.current.is_none(),
             FormSubmitKind::AddNodes(_) => false,
         };
 
-        kit::run(
+        form.session.submit(
             cx,
-            async move { execute_form_submission(extracted).await },
-            move |this, result, cx| match result {
-                Ok(used_proxy_retry) => {
-                    this.modal = None;
-                    if used_proxy_retry {
-                        kit::notice(tr(
-                            "profiles.modals.profileForm.feedback.notifications.creationSuccess",
-                            "Profile creation succeeded with Clash proxy",
-                        ));
-                    } else {
-                        kit::notice(tr("shared.feedback.notifications.saved", "Saved successfully"));
-                    }
-                    this.refresh(cx);
-                    if is_activating {
-                        this.reactivate_profiles(false, cx);
-                    }
+            execute_form_submission(extracted),
+            move |this, used_proxy_retry, cx| {
+                this.modal = None;
+                if used_proxy_retry {
+                    kit::notice(t!("profiles.modals.profileForm.feedback.notifications.creationSuccess").to_string());
+                } else {
+                    kit::notice(t!("shared.feedback.notifications.saved").to_string());
                 }
-                Err(err) => {
-                    let message = describe_failure(&err);
-                    if let Some(ProfilesModal::Form(form)) = this.modal.as_mut() {
-                        form.saving = false;
-                        form.validation_error = Some(message);
-                    } else {
-                        kit::error(message);
-                    }
+                this.refresh(cx);
+                if is_activating {
+                    this.reactivate_profiles(false, cx);
                 }
             },
         );
@@ -638,69 +508,58 @@ impl ProfilesPage {
 }
 
 async fn execute_form_submission(sub: ParsedFormSubmission) -> anyhow::Result<bool> {
-    let itype = if sub.is_remote { "remote" } else { "local" };
+    let mut item = PrfItem {
+        itype: Some(if sub.is_remote { "remote" } else { "local" }.into()),
+        name: Some(sub.name.into()),
+        desc: Some(sub.desc.into()),
+        url: sub.url.map(Into::into),
+        option: Some(sub.option),
+        ..PrfItem::default()
+    };
     match sub.mode {
         FormSubmitKind::Create => {
-            let item = ProfileCreate {
-                itype: Some(itype.into()),
-                name: Some(sub.name.clone().into()),
-                desc: Some(sub.desc.clone().into()),
-                url: sub.url.clone().map(Into::into),
-                option: Some(sub.option.clone()),
-                rules_from: sub.rules_from.clone(),
-                node_links: sub.node_links.clone(),
-            };
-            match cmd::create_profile(item, sub.file_data.clone()).await {
+            let created = feat::create_profile(
+                &item,
+                sub.file_data.clone(),
+                sub.node_links.clone(),
+                sub.rules_from.clone(),
+            );
+            match created.await {
                 Ok(()) => Ok(false),
                 Err(initial_err) => {
                     if !sub.is_remote
-                        || initial_err.code.as_deref() != Some("PROFILE_CREATE_FAILED")
+                        || initial_err.code != Some("PROFILE_CREATE_FAILED")
                         || is_legacy_tls_error(&initial_err.detail)
                     {
                         return Err(initial_err.into());
                     }
-                    kit::notice(tr(
-                        "profiles.modals.profileForm.feedback.notifications.creationRetry",
-                        "Profile creation failed, retrying with Clash proxy...",
-                    ));
-                    let mut retry_option = sub.option;
-                    retry_option.with_proxy = Some(false);
-                    retry_option.self_proxy = Some(true);
-                    let retry_item = ProfileCreate {
-                        itype: Some(itype.into()),
-                        name: Some(sub.name.into()),
-                        desc: Some(sub.desc.into()),
-                        url: sub.url.map(Into::into),
-                        option: Some(retry_option),
-                        rules_from: sub.rules_from,
-                        node_links: sub.node_links,
-                    };
-                    cmd::create_profile(retry_item, sub.file_data).await?;
+                    kit::notice(t!("profiles.modals.profileForm.feedback.notifications.creationRetry").to_string());
+                    let option = item.option.get_or_insert_default();
+                    option.with_proxy = Some(false);
+                    option.self_proxy = Some(true);
+                    feat::create_profile(&item, sub.file_data, sub.node_links, sub.rules_from).await?;
                     Ok(true)
                 }
             }
         }
         FormSubmitKind::AddNodes(uid) => {
-            let outcome = cmd::add_profile_nodes(uid, sub.node_links.unwrap_or_default()).await?;
+            let outcome = feat::add_profile_nodes(uid, sub.node_links.unwrap_or_default()).await?;
             anyhow::ensure!(outcome.is_valid(), "{outcome}");
             Ok(false)
         }
         FormSubmitKind::Edit(uid) => {
-            let patch = ProfilePatch {
-                itype: Some(itype.into()),
-                name: Some(sub.name.into()),
-                desc: Some(sub.desc.into()),
-                url: sub.url.map(Into::into),
-                option: Some(sub.option),
-                ..ProfilePatch::default()
-            };
-            cmd::patch_profile(uid, patch).await?;
+            feat::patch_profile(uid.into(), &item).await?;
             Ok(false)
         }
     }
 }
 
-fn labeled_field(label: String, required: bool, control: impl gpui::IntoElement, cx: &Context<ProfilesPage>) -> Div {
+fn labeled_field(
+    label: gpui::SharedString,
+    required: bool,
+    control: impl gpui::IntoElement,
+    cx: &Context<ProfilesPage>,
+) -> Div {
     let theme = cx.theme();
     kit::column()
         .gap(px(5.))
@@ -710,7 +569,7 @@ fn labeled_field(label: String, required: bool, control: impl gpui::IntoElement,
                 .gap(px(3.))
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(px(style::TEXT_SM))
                         .line_height(px(16.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.muted_foreground)
@@ -719,7 +578,7 @@ fn labeled_field(label: String, required: bool, control: impl gpui::IntoElement,
                 .when(required, |row| {
                     row.child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(px(style::TEXT_SM))
                             .line_height(px(16.))
                             .text_color(theme.danger)
                             .child("*"),
@@ -731,7 +590,7 @@ fn labeled_field(label: String, required: bool, control: impl gpui::IntoElement,
 
 fn text_field(
     input: &Entity<InputState>,
-    label: String,
+    label: gpui::SharedString,
     unit: Option<String>,
     disabled: bool,
     cx: &Context<ProfilesPage>,
@@ -739,7 +598,7 @@ fn text_field(
     let theme = cx.theme();
     let control = div()
         .min_h(px(36.))
-        .rounded(px(8.))
+        .rounded(px(style::RADIUS_MD))
         .border_1()
         .border_color(theme.border)
         .bg(theme.background)
@@ -753,7 +612,12 @@ fn text_field(
                 .disabled(disabled)
                 .aria_label(label.clone())
                 .when_some(unit, |control, unit| {
-                    control.suffix(div().text_size(px(12.)).text_color(theme.muted_foreground).child(unit))
+                    control.suffix(
+                        div()
+                            .text_size(px(style::TEXT_SM))
+                            .text_color(theme.muted_foreground)
+                            .child(unit),
+                    )
                 }),
         );
     labeled_field(label, false, control, cx)
@@ -767,13 +631,13 @@ fn render_type_segmented(is_remote: bool, disabled: bool, cx: &Context<ProfilesP
             true,
             "form-type-remote",
             "LanguageRounded",
-            tr("profiles.modals.profileForm.types.remote", "Remote"),
+            t!("profiles.modals.profileForm.types.remote"),
         ),
         (
             false,
             "form-type-local",
             "TextSnippetOutlined",
-            tr("profiles.modals.profileForm.types.local", "Local"),
+            t!("profiles.modals.profileForm.types.local"),
         ),
     ] {
         let active = is_remote == target_remote;
@@ -784,8 +648,7 @@ fn render_type_segmented(is_remote: bool, disabled: bool, cx: &Context<ProfilesP
                     tab.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(ProfilesModal::Form(form)) = this.modal.as_mut() {
                             form.is_remote = target_remote;
-                            form.validation_error = None;
-                            form.confirm_discard = false;
+                            form.session.clear_feedback();
                             cx.notify();
                         }
                     }))
@@ -796,14 +659,14 @@ fn render_type_segmented(is_remote: bool, disabled: bool, cx: &Context<ProfilesP
         );
     }
 
-    labeled_field(tr("profiles.modals.profileForm.fields.type", "Type"), false, group, cx)
+    labeled_field(t!("profiles.modals.profileForm.fields.type"), false, group, cx)
 }
 
 fn render_remote_fields(form: &ProfileFormState, compact: bool, cx: &Context<ProfilesPage>) -> Div {
     let theme = cx.theme();
-    let disabled = form.saving;
+    let disabled = form.session.save.busy();
     let url_control = div()
-        .rounded(px(8.))
+        .rounded(px(style::RADIUS_MD))
         .border_1()
         .border_color(theme.border)
         .bg(theme.background)
@@ -819,15 +682,15 @@ fn render_remote_fields(form: &ProfileFormState, compact: bool, cx: &Context<Pro
 
     let timeout_field = text_field(
         &form.timeout_input,
-        tr("profiles.modals.profileForm.fields.httpTimeout", "HTTP Request Timeout"),
-        Some(tr("shared.units.seconds", "seconds")),
+        t!("profiles.modals.profileForm.fields.httpTimeout"),
+        Some(t!("shared.units.seconds").to_string()),
         disabled,
         cx,
     );
     let interval_field = text_field(
         &form.interval_input,
-        tr("profiles.modals.profileForm.fields.updateInterval", "Update Interval"),
-        Some(tr("shared.units.minutes", "mins")),
+        t!("profiles.modals.profileForm.fields.updateInterval"),
+        Some(t!("shared.units.minutes").to_string()),
         disabled,
         cx,
     );
@@ -835,14 +698,14 @@ fn render_remote_fields(form: &ProfileFormState, compact: bool, cx: &Context<Pro
     let mut fields = kit::column()
         .gap(px(12.))
         .child(labeled_field(
-            tr("profiles.modals.profileForm.fields.subscriptionUrl", "Subscription URL"),
+            t!("profiles.modals.profileForm.fields.subscriptionUrl"),
             true,
             url_control,
             cx,
         ))
         .child(text_field(
             &form.user_agent_input,
-            tr("profiles.modals.profileForm.fields.userAgent", "User Agent"),
+            t!("profiles.modals.profileForm.fields.userAgent"),
             None,
             disabled,
             cx,
@@ -863,7 +726,7 @@ fn render_remote_fields(form: &ProfileFormState, compact: bool, cx: &Context<Pro
                 .gap(px(8.))
                 .px(px(10.))
                 .py(px(8.))
-                .rounded(px(8.))
+                .rounded(px(style::RADIUS_MD))
                 .bg(theme.warning.opacity(0.10))
                 .border_1()
                 .border_color(theme.warning.opacity(0.3))
@@ -872,7 +735,7 @@ fn render_remote_fields(form: &ProfileFormState, compact: bool, cx: &Context<Pro
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(12.))
+                        .text_size(px(style::TEXT_SM))
                         .line_height(px(18.))
                         .text_color(theme.warning)
                         .child(warning),
@@ -883,23 +746,20 @@ fn render_remote_fields(form: &ProfileFormState, compact: bool, cx: &Context<Pro
     let toggles = kit::column()
         .gap(px(2.))
         .p(px(8.))
-        .rounded(px(8.))
+        .rounded(px(style::RADIUS_MD))
         .bg(theme.muted.opacity(0.45))
         .border_1()
         .border_color(theme.border)
         .child(render_form_switch(
             "form-auto-update",
-            tr(
-                "profiles.modals.profileForm.fields.allowAutoUpdate",
-                "Allow Auto Update",
-            ),
+            t!("profiles.modals.profileForm.fields.allowAutoUpdate"),
             form.allow_auto_update,
             disabled,
             false,
             cx.listener(|this, checked: &bool, _, cx| {
                 if let Some(ProfilesModal::Form(form)) = this.modal.as_mut() {
                     form.allow_auto_update = *checked;
-                    form.confirm_discard = false;
+                    form.session.confirm_discard = false;
                     cx.notify();
                 }
             }),
@@ -907,7 +767,7 @@ fn render_remote_fields(form: &ProfileFormState, compact: bool, cx: &Context<Pro
         ))
         .child(render_form_switch(
             "form-with-proxy",
-            tr("profiles.modals.profileForm.fields.useSystemProxy", "Use System Proxy"),
+            t!("profiles.modals.profileForm.fields.useSystemProxy"),
             form.with_proxy,
             disabled,
             false,
@@ -917,7 +777,7 @@ fn render_remote_fields(form: &ProfileFormState, compact: bool, cx: &Context<Pro
                     if *checked {
                         form.self_proxy = false;
                     }
-                    form.confirm_discard = false;
+                    form.session.confirm_discard = false;
                     cx.notify();
                 }
             }),
@@ -925,7 +785,7 @@ fn render_remote_fields(form: &ProfileFormState, compact: bool, cx: &Context<Pro
         ))
         .child(render_form_switch(
             "form-self-proxy",
-            tr("profiles.modals.profileForm.fields.useClashProxy", "Use Clash Proxy"),
+            t!("profiles.modals.profileForm.fields.useClashProxy"),
             form.self_proxy,
             disabled,
             false,
@@ -935,7 +795,7 @@ fn render_remote_fields(form: &ProfileFormState, compact: bool, cx: &Context<Pro
                     if *checked {
                         form.with_proxy = false;
                     }
-                    form.confirm_discard = false;
+                    form.session.confirm_discard = false;
                     cx.notify();
                 }
             }),
@@ -943,17 +803,14 @@ fn render_remote_fields(form: &ProfileFormState, compact: bool, cx: &Context<Pro
         ))
         .child(render_form_switch(
             "form-invalid-certs",
-            tr(
-                "profiles.modals.profileForm.fields.acceptInvalidCerts",
-                "Allows Invalid Certificates (Danger)",
-            ),
+            t!("profiles.modals.profileForm.fields.acceptInvalidCerts"),
             form.danger_accept_invalid_certs,
             disabled,
             true,
             cx.listener(|this, checked: &bool, _, cx| {
                 if let Some(ProfilesModal::Form(form)) = this.modal.as_mut() {
                     form.danger_accept_invalid_certs = *checked;
-                    form.confirm_discard = false;
+                    form.session.confirm_discard = false;
                     cx.notify();
                 }
             }),
@@ -965,7 +822,7 @@ fn render_remote_fields(form: &ProfileFormState, compact: bool, cx: &Context<Pro
 
 fn render_form_switch(
     id: &'static str,
-    label: String,
+    label: gpui::SharedString,
     checked: bool,
     disabled: bool,
     danger: bool,
@@ -986,7 +843,7 @@ fn render_form_switch(
             div()
                 .min_w_0()
                 .flex_1()
-                .text_size(px(13.))
+                .text_size(px(style::TEXT_MD))
                 .text_color(text_color)
                 .child(label),
         )
@@ -995,51 +852,38 @@ fn render_form_switch(
 
 fn render_local_file_picker(form: &ProfileFormState, cx: &Context<ProfilesPage>) -> Div {
     let theme = cx.theme();
-    let picked = if form.picking_file {
-        tr("shared.statuses.loading", "Loading...")
+    let picked = if form.session.load.busy() {
+        t!("shared.statuses.loading")
     } else {
-        form.picked_file_name.clone().unwrap_or_default()
+        form.picked_file_name.clone().unwrap_or_default().into()
     };
     let control = kit::row()
         .gap(px(10.))
         .p(px(8.))
-        .rounded(px(8.))
+        .rounded(px(style::RADIUS_MD))
         .bg(theme.muted.opacity(0.45))
         .border_1()
         .border_color(theme.border)
         .child(
-            dialogs::outline_button(
-                "form-pick-yaml",
-                tr("profiles.components.fileInput.chooseFile", "Choose File"),
-                cx,
-            )
-            .h(px(30.))
-            .disabled(form.saving || form.picking_file)
-            .on_click(cx.listener(|this, _, _, cx| this.pick_local_file_for_form(cx))),
+            dialogs::outline_button("form-pick-yaml", t!("profiles.components.fileInput.chooseFile"), cx)
+                .h(px(30.))
+                .disabled(form.session.busy())
+                .on_click(cx.listener(|this, _, _, cx| this.pick_local_file_for_form(cx))),
         )
         .child(
             div()
                 .flex_1()
                 .min_w_0()
-                .text_size(px(13.))
+                .text_size(px(style::TEXT_MD))
                 .text_color(if picked.is_empty() {
                     theme.muted_foreground
                 } else {
                     theme.foreground
                 })
                 .truncate()
-                .child(if picked.is_empty() {
-                    "YAML / YML".to_owned()
-                } else {
-                    picked
-                }),
+                .child(if picked.is_empty() { "YAML / YML".into() } else { picked }),
         );
-    labeled_field(
-        tr("profiles.components.fileInput.chooseFile", "Choose File"),
-        false,
-        control,
-        cx,
-    )
+    labeled_field(t!("profiles.components.fileInput.chooseFile"), false, control, cx)
 }
 
 pub(super) fn render_form_modal(
@@ -1052,17 +896,17 @@ pub(super) fn render_form_modal(
     let existing = matches!(form.mode, FormMode::AddNodes { target: Some(_) });
     let title = match form.mode {
         FormMode::AddNodes { .. } => super::add_nodes_label(),
-        FormMode::Create => tr("profiles.modals.profileForm.title.create", "Create Profile"),
-        FormMode::Edit { .. } => tr("profiles.modals.profileForm.title.edit", "Edit Profile"),
+        FormMode::Create => t!("profiles.modals.profileForm.title.create"),
+        FormMode::Edit { .. } => t!("profiles.modals.profileForm.title.edit"),
     };
-    let disabled = form.saving || form.picking_file;
+    let disabled = form.session.busy();
     let compact = window.viewport_size().width < px(580.);
     let short = window.viewport_size().height < px(620.);
     let mut body = kit::column()
         .gap(px(if short { 8. } else { 12. }))
         .px(px(18.))
         .py(px(14.));
-    let name = || text_field(&form.name_input, tr("shared.labels.name", "Name"), None, disabled, cx);
+    let name = || text_field(&form.name_input, t!("shared.labels.name"), None, disabled, cx);
     if let FormMode::AddNodes { target } = &form.mode {
         let destination = nodes::profile_picker(page, nodes::Picker::Destination, target.as_deref(), disabled, cx);
         body = if existing {
@@ -1087,7 +931,7 @@ pub(super) fn render_form_modal(
     if !adding {
         body = body.child(text_field(
             &form.desc_input,
-            tr("profiles.modals.profileForm.fields.description", "Descriptions"),
+            t!("profiles.modals.profileForm.fields.description"),
             None,
             disabled,
             cx,
@@ -1124,14 +968,16 @@ pub(super) fn render_form_modal(
     let save_label = if existing {
         super::add_nodes_label()
     } else {
-        tr("shared.actions.save", "Save")
+        t!("shared.actions.save")
     };
 
     dialogs::surface(cx)
         .w(px(440.))
         .h(px(preferred_height))
-        .child(dialogs::header(title, !disabled, cx))
-        .when(form.confirm_discard, |root| root.child(dialogs::confirm_discard(cx)))
+        .child(dialogs::header_with_extra(title, div(), !disabled, cx))
+        .when(form.session.confirm_discard, |root| {
+            root.child(dialogs::confirm_discard(cx))
+        })
         .child(
             div()
                 .id("profile-form-scroll")
@@ -1141,20 +987,20 @@ pub(super) fn render_form_modal(
                 .child(body),
         )
         // Outside the scrolling fields, so an error stays visible in a small window.
-        .when_some(form.validation_error.as_deref(), |root, error| {
+        .when_some(form.session.error.as_deref(), |root, error| {
             root.child(dialogs::error_banner(error, None, cx).mx(px(16.)).mb(px(10.)))
         })
         .child(
             dialogs::actions(cx)
                 .child(
-                    dialogs::outline_button("cancel-profile-form", tr("shared.actions.cancel", "Cancel"), cx)
+                    dialogs::outline_button("cancel-profile-form", t!("shared.actions.cancel"), cx)
                         .disabled(disabled)
                         .on_click(cx.listener(|this, _, _, cx| this.dismiss_dialog(cx))),
                 )
                 .child(
                     dialogs::primary_button("save-profile-form", save_label)
-                        .loading(form.saving)
                         .disabled(disabled)
+                        .when(form.session.save.busy(), kit::loading_button)
                         .on_click(cx.listener(|this, _, _, cx| this.submit_profile_form(cx))),
                 ),
         )

@@ -4,7 +4,7 @@
 mod controller;
 mod direct_apps;
 mod dns;
-mod fields;
+mod form;
 mod interfaces;
 mod mihomo;
 mod model;
@@ -20,24 +20,25 @@ use gpui::{
     Context, Div, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
-use gpui_component::{ActiveTheme as _, Disableable as _};
+use gpui_component::{ActiveTheme as _, Disableable as _, button::ButtonVariants as _};
 use phoenix_mihomo::models::BaseConfig;
-use phoenix_proxy_view::ProxyViewV1;
+use phoenix_mihomo::proxy_view::ProxyViewV1;
 use serde_yaml_ng::Mapping;
 
-use crate::cmd::{self, AutoProxy, SystemProxy};
 use crate::config::{ClashInfo, Config, IClashTemp, IVerge, MixedPort, runtime::IRuntime};
 use crate::core::{
     handle::Handle,
     runstate::{RUN_STATE, RunStateView},
+    sysinfo, sysopt,
 };
-use crate::ui::kit::{self, tr};
-use crate::ui::preferences::interaction;
+use crate::feat;
+use crate::ui::{kit, locale::t, preferences::interaction, style::TEXT_SM};
+use crate::utils::server::embedded_server_port;
+use ::sysproxy::{Autoproxy, Sysproxy};
 use network_interface::NetworkInterface;
-use phoenix_draft::SharedDraft;
+use phoenix_task::draft::SharedDraft;
 
-use self::fields::Queue;
-use self::widgets::{ghost_button, primary_button};
+use self::form::{SaveForm, SaveState, SectionForm};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Section {
@@ -57,18 +58,19 @@ pub(super) enum Section {
 impl Section {
     pub(super) fn title(self) -> String {
         match self {
-            Self::Sysproxy => tr("settings.modals.sysproxy.title", "System Proxy"),
-            Self::Tun => tr("settings.modals.tun.title", "Tun Mode"),
-            Self::Ports => tr("settings.modals.clashPort.title", "Port Config"),
+            Self::Sysproxy => t!("settings.modals.sysproxy.title"),
+            Self::Tun => t!("settings.modals.tun.title"),
+            Self::Ports => t!("settings.modals.clashPort.title"),
             Self::Sniffer => "Sniffer".into(),
-            Self::Dns => tr("settings.modals.dns.dialog.title", "DNS Overwrite"),
-            Self::Controller => tr("settings.sections.externalController.title", "External Controller"),
-            Self::Cors => tr("settings.sections.externalCors.title", "External Cors Configuration"),
-            Self::Tunnels => tr("settings.sections.clash.form.fields.tunnels.title", "Tunnels"),
-            Self::Interfaces => tr("settings.modals.networkInterface.title", "Network Interface"),
-            Self::DirectApps => tr("settings.sections.system.fields.directApps", "Apps Without Proxy"),
-            Self::Rules => tr("settings.modals.networkRules.title", "Network Rules"),
+            Self::Dns => t!("settings.modals.dns.dialog.title"),
+            Self::Controller => t!("settings.sections.externalController.title"),
+            Self::Cors => t!("settings.sections.externalCors.title"),
+            Self::Tunnels => t!("settings.sections.clash.form.fields.tunnels.title"),
+            Self::Interfaces => t!("settings.modals.networkInterface.title"),
+            Self::DirectApps => t!("settings.sections.system.fields.directApps"),
+            Self::Rules => t!("settings.modals.networkRules.title"),
         }
+        .into()
     }
 
     pub(super) const fn dimensions(self) -> (f32, f32) {
@@ -123,10 +125,10 @@ pub(super) struct Snapshot {
     dns_error: Option<String>,
     hostname: String,
     desired_mixed_port: u16,
-    sys_proxy: Option<SystemProxy>,
-    auto_proxy: Option<AutoProxy>,
+    sys_proxy: Option<Sysproxy>,
+    auto_proxy: Option<Autoproxy>,
     live: Option<BaseConfig>,
-    proxy_view: Option<ProxyViewV1>,
+    proxy_view: Option<std::sync::Arc<ProxyViewV1>>,
     interfaces: Vec<NetworkInterface>,
     interfaces_error: Option<String>,
     networks: Option<Vec<String>>,
@@ -139,7 +141,7 @@ fn running_mapping(runtime: &IRuntime) -> &Mapping {
 }
 
 impl Snapshot {
-    async fn load(section: Option<Section>) -> anyhow::Result<Self> {
+    async fn load(section: Option<Section>, proxies: super::proxy_source::ProxyRead) -> anyhow::Result<Self> {
         let verge = Config::verge().await.data_arc();
         let clash = Config::clash().await.data_arc();
         let profiles = Config::profiles().await.data_arc();
@@ -154,12 +156,12 @@ impl Snapshot {
         let runtime = Config::runtime().await.latest_arc();
         let mihomo = Handle::mihomo();
         let (sys_proxy, auto_proxy, live, proxy_view, desired_mixed_port, dns_file) = tokio::join!(
-            cmd::get_sys_proxy(),
-            cmd::get_auto_proxy(),
+            sysopt::current_system_proxy(),
+            sysopt::current_auto_proxy(),
             mihomo.get_base_config(),
             async {
                 if section == Some(Section::Tunnels) {
-                    cmd::get_proxy_view().await.ok()
+                    proxies.load().await.ok()
                 } else {
                     None
                 }
@@ -167,7 +169,7 @@ impl Snapshot {
             MixedPort::desired(),
             async {
                 if section == Some(Section::Dns) {
-                    cmd::get_dns_config_content().await
+                    feat::read_dns_config().await
                 } else {
                     Ok(None)
                 }
@@ -179,7 +181,7 @@ impl Snapshot {
         };
         let needs_interfaces = matches!(section, Some(Section::Interfaces | Section::Sysproxy));
         let (interfaces, interfaces_error) = if needs_interfaces {
-            match cmd::get_network_interfaces_info() {
+            match sysinfo::network_interface_addresses() {
                 Ok(list) => (list, None),
                 Err(err) => (Vec::new(), Some(err.to_string())),
             }
@@ -204,11 +206,11 @@ impl Snapshot {
             verge,
             run_state: Some(RUN_STATE.state().to_view()),
             profile,
-            embedded_port: cmd::get_embedded_server_port().ok(),
+            embedded_port: embedded_server_port().ok(),
             dns_file,
             dns_error,
             hostname: if needs_interfaces {
-                cmd::get_system_hostname()
+                sysinfo::system_hostname()
             } else {
                 String::new()
             },
@@ -228,8 +230,8 @@ impl Snapshot {
         let info = Config::clash().await.data_arc().get_client_info();
         let runtime = Config::runtime().await.latest_arc();
         let (sys_proxy, auto_proxy, live, desired) = tokio::join!(
-            cmd::get_sys_proxy(),
-            cmd::get_auto_proxy(),
+            sysopt::current_system_proxy(),
+            sysopt::current_auto_proxy(),
             Handle::mihomo().get_base_config(),
             MixedPort::desired(),
         );
@@ -240,20 +242,15 @@ impl Snapshot {
             &verge,
             sys_proxy.as_ref(),
             auto_proxy.as_ref(),
-            cmd::get_embedded_server_port().ok(),
+            embedded_server_port().ok(),
             mixed_port,
         );
-        let host = verge
-            .proxy_host
-            .as_deref()
-            .filter(|h| !h.is_empty())
-            .unwrap_or("127.0.0.1");
-        let expected = format!("{host}:{mixed_port}");
+        let expected = format!("{}:{mixed_port}", model::proxy_host(&verge));
         let address = if verge.proxy_auto_config.unwrap_or(false) {
             expected
         } else {
             sys_proxy
-                .map(|proxy| proxy.server)
+                .map(|proxy| model::proxy_server(&proxy))
                 .filter(|server| !server.is_empty() && server != "-" && !server.starts_with(':'))
                 .unwrap_or(expected)
         };
@@ -291,103 +288,116 @@ impl Snapshot {
     }
 }
 
-/// State of the open draft-based editor, shown in the save bar below it.
-struct SaveState {
-    id: &'static str,
-    dirty: bool,
-    busy: bool,
-    error: Option<String>,
-    discard: fn(&mut NetworkSettings, &mut Context<NetworkSettings>),
-    save: fn(&mut NetworkSettings, &mut Context<NetworkSettings>),
-}
-
 pub(crate) struct NetworkSettings {
+    proxy_source: super::ProxySource,
     section: Option<Section>,
     scroll: ScrollHandle,
     wheel: super::wheel::Wheel,
-    generation: u64,
-    loading: bool,
+    load: kit::AsyncJob,
     loaded: bool,
     snap: Snapshot,
-    queue: Queue,
+    /// Requested positions of the system proxy and TUN switches while they are being written.
+    switching: [Option<bool>; 2],
     sysproxy: sysproxy::State,
-    tun: tun::State,
+    tun: SectionForm<model::TunDraft>,
     ports: ports::State,
     mihomo: mihomo::State,
     dns: dns::State,
     controller: controller::State,
     tunnels: tunnels::State,
-    interfaces: interfaces::State,
+    interfaces_ipv6: bool,
     direct_apps: direct_apps::State,
     rules: network_rules::State,
 }
 
 impl NetworkSettings {
-    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let queue = Queue::default();
+    pub(super) fn new(proxy_source: super::ProxySource, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let entity = cx.entity();
         cx.subscribe_in(&entity, window, Self::confirm_dns).detach();
         Self {
+            proxy_source,
             section: None,
             scroll: ScrollHandle::new(),
             wheel: Default::default(),
-            generation: 0,
-            loading: false,
+            load: kit::AsyncJob::default(),
             loaded: false,
             snap: Snapshot::default(),
-            sysproxy: sysproxy::State::new(&queue, window, cx),
-            tun: tun::State::new(&queue, window, cx),
-            ports: ports::State::new(&queue, window, cx),
-            mihomo: mihomo::State::new(&queue, window, cx),
-            dns: dns::State::new(&queue, window, cx),
-            controller: controller::State::new(&queue, window, cx),
-            tunnels: tunnels::State::new(&queue, window, cx),
-            interfaces: interfaces::State::default(),
-            direct_apps: direct_apps::State::new(&queue, window, cx),
-            rules: network_rules::State::new(&queue, window, cx),
-            queue,
+            switching: [None; 2],
+            sysproxy: sysproxy::State::new(window, cx),
+            tun: tun::form(window, cx),
+            ports: ports::State::new(window, cx),
+            mihomo: mihomo::State::new(window, cx),
+            dns: dns::State::new(window, cx),
+            controller: controller::State::new(window, cx),
+            tunnels: tunnels::State::new(window, cx),
+            interfaces_ipv6: false,
+            direct_apps: direct_apps::State::new(window, cx),
+            rules: network_rules::State::new(window, cx),
         }
     }
 
-    /// Load overview data and the open editor only. The latest generation wins.
+    /// The form behind the open editor, if it has a save bar.
+    fn form(&mut self) -> Option<&mut dyn SaveForm> {
+        Some(match self.section? {
+            Section::Sysproxy => &mut self.sysproxy.form,
+            Section::Tun => &mut self.tun,
+            Section::Ports => &mut self.ports.form,
+            Section::Sniffer => &mut self.mihomo.form,
+            Section::Dns => &mut self.dns,
+            Section::Controller => &mut self.controller.form,
+            Section::Cors => &mut self.controller.cors,
+            Section::Tunnels => &mut self.tunnels,
+            Section::Rules => &mut self.rules.form,
+            Section::Interfaces | Section::DirectApps => return None,
+        })
+    }
+
+    /// Write values changed from code into their inputs.
+    fn flush(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sysproxy.form.flush(window, cx);
+        self.tun.flush(window, cx);
+        self.ports.form.flush(window, cx);
+        self.mihomo.form.flush(window, cx);
+        self.dns.flush(window, cx);
+        self.controller.form.flush(window, cx);
+        self.controller.entry.flush(window, cx);
+        self.tunnels.entry.flush(window, cx);
+        self.direct_apps.typed.flush(window, cx);
+        self.rules.entry.flush(window, cx);
+    }
+
+    /// Load overview data and the open editor only. The latest call wins.
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.generation = self.generation.wrapping_add(1);
-        let generation = self.generation;
-        self.loading = true;
-        kit::run(cx, Snapshot::load(self.section), move |this, result, cx| {
-            if generation != this.generation {
+        let proxies = self.proxy_source.read();
+        let work = Snapshot::load(self.section, proxies.clone());
+        self.load.start(cx, work, move |this, result, cx| {
+            if this.section == Some(Section::Tunnels) && !this.proxy_source.accepts(&proxies) {
+                this.refresh(cx);
                 return;
             }
-            this.loading = false;
+            this.mihomo.settle();
             match result {
-                Ok(snap) => {
-                    this.mihomo.settle();
-                    this.dns.reconcile_profile(&snap);
-                    match this.section {
-                        Some(Section::Sysproxy) => this.sysproxy.apply(&snap, cx),
-                        Some(Section::Tun) => this.tun.apply(&snap, cx),
-                        Some(Section::Ports) => this.ports.apply(&snap, cx),
-                        Some(Section::Sniffer) => this.mihomo.apply(&snap, cx),
-                        Some(Section::Dns) => this.dns.apply(&snap, cx),
-                        Some(Section::Controller | Section::Cors) => this.controller.apply(&snap, cx),
-                        Some(Section::Tunnels) => this.tunnels.apply(&snap),
-                        Some(Section::DirectApps) => this.direct_apps.apply(&snap),
-                        Some(Section::Rules) => this.rules.apply(&snap),
-                        Some(Section::Interfaces) | None => {}
-                    }
-                    this.snap = snap;
-                    if this.section.is_none() {
-                        this.close_editor();
-                    }
-                    this.loaded = true;
-                }
-                Err(err) => {
-                    this.mihomo.settle();
-                    kit::error(err);
-                }
+                Ok(snap) => this.show(snap),
+                Err(err) => kit::error(err),
             }
         });
-        cx.notify();
+    }
+
+    fn show(&mut self, snap: Snapshot) {
+        self.dns.reconcile_profile(&snap);
+        if let Some(form) = self.form() {
+            form.load(&snap);
+        }
+        match self.section {
+            Some(Section::Tunnels) => self.tunnels.reconcile_groups(&snap),
+            Some(Section::DirectApps) => self.direct_apps.load(&snap),
+            _ => {}
+        }
+        self.snap = snap;
+        if self.section.is_none() {
+            self.close_editor();
+        }
+        self.loaded = true;
     }
 
     pub(super) fn select(&mut self, section: Section, cx: &mut Context<Self>) {
@@ -424,43 +434,65 @@ impl NetworkSettings {
     pub(super) fn system_status(&self, tun: bool) -> SystemStatus {
         let run = self.snap.run_state.as_ref();
         let capable = run.is_some_and(|state| state.tun_capable);
-        let (active, pending) = if tun {
-            (
-                capable && self.snap.verge.enable_tun_mode.unwrap_or(false),
-                self.tun.toggling,
-            )
+        let active = if tun {
+            capable && self.snap.verge.enable_tun_mode.unwrap_or(false)
         } else {
-            (self.system_proxy_active(), self.sysproxy.toggling)
+            self.system_proxy_active()
         };
+        let requested = self.switching[usize::from(tun)];
         SystemStatus {
             active,
-            checked: pending.unwrap_or(active),
-            enabled: self.loaded && pending.is_none(),
+            checked: requested.unwrap_or(active),
+            enabled: self.loaded && requested.is_none(),
             capable,
             service_usable: run.is_some_and(|state| state.service_usable),
         }
     }
 
-    pub(super) fn toggle_system(&mut self, tun: bool, enabled: bool, cx: &mut Context<Self>) {
-        if tun {
-            self.toggle_tun(enabled, cx);
-        } else {
-            self.toggle_system_proxy(enabled, cx);
+    pub(super) fn toggle_system(&mut self, tun: bool, enable: bool, cx: &mut Context<Self>) {
+        let index = usize::from(tun);
+        if self.switching[index].is_some() {
+            return;
         }
+        // Enabling needs a running core; disabling only writes OS state and must stay available.
+        if enable && !tun && !self.snap.core_running() {
+            return kit::error(t!("settings.feedback.errors.sysproxy.coreNotReady"));
+        }
+        if enable && tun && !self.system_status(true).capable {
+            return kit::error(t!("settings.sections.proxyControl.tooltips.tunUnavailable"));
+        }
+        let close_connections = !tun && !enable && self.snap.verge.auto_close_connection.unwrap_or(false);
+        let patch = IVerge {
+            enable_system_proxy: (!tun).then_some(enable),
+            enable_tun_mode: tun.then_some(enable),
+            ..IVerge::default()
+        };
+        self.switching[index] = Some(enable);
+        kit::run(
+            cx,
+            async move {
+                feat::patch_verge_config(patch).await?;
+                if close_connections {
+                    let _ = Handle::mihomo().close_all_connections().await;
+                }
+                Ok(())
+            },
+            move |this, result, cx| {
+                this.switching[index] = None;
+                if let Err(err) = result {
+                    kit::error(err);
+                }
+                this.refresh(cx);
+            },
+        );
+        cx.notify();
     }
 
-    fn save_state(&self, cx: &Context<Self>) -> Option<SaveState> {
-        match self.section.filter(|_| self.loaded)? {
-            Section::Sysproxy => Some(self.sysproxy.save_state(cx)),
-            Section::Tun => Some(self.tun.save_state(cx)),
-            Section::Ports => Some(self.ports.save_state(cx)),
-            Section::Sniffer => Some(self.mihomo.save_state(cx)),
-            Section::Dns => Some(self.dns.save_state(self.snap.dns_error.as_ref(), cx)),
-            Section::Controller => Some(self.controller.save_state(cx)),
-            Section::Cors => Some(self.controller.cors_save_state()),
-            Section::Tunnels => Some(self.tunnels.save_state()),
-            Section::Interfaces | Section::DirectApps => None,
-            Section::Rules => Some(self.rules.save_state()),
+    fn save_state(&mut self) -> Option<SaveState> {
+        if self.loaded {
+            self.form().map(|form| form.save_state())
+        } else {
+            None
         }
     }
 
@@ -472,72 +504,77 @@ impl NetworkSettings {
             Some(Section::Tunnels) => self.add_tunnel(cx),
             Some(Section::DirectApps) => self.add_typed_app(cx),
             Some(Section::Rules) => self.add_named_rule(cx),
-            _ => {
-                if let Some(state) = self.save_state(cx).filter(|state| state.dirty && !state.busy) {
-                    (state.save)(self, cx);
-                }
-            }
+            _ => self.save(cx),
         }
     }
 
-    /// Dirty indicator with discard and save actions shared by draft-based sections.
+    /// Save the open editor unless it has nothing to save or is being saved.
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let Some(state) = self.save_state().filter(|state| state.dirty && !state.busy) else {
+            return;
+        };
+        match state.error {
+            Some(error) => kit::error(error),
+            None => (state.save)(self, cx),
+        }
+    }
+
+    fn discard(&mut self, cx: &mut Context<Self>) {
+        if self.save_state().is_some_and(|state| state.busy) {
+            return;
+        }
+        if let Some(form) = self.form() {
+            form.discard();
+        }
+        if self.section == Some(Section::Ports) {
+            self.ports.conflict = None;
+        }
+        cx.notify();
+    }
+
+    /// Dirty indicator with discard and save actions shared by every form.
     fn save_bar(state: SaveState, cx: &Context<Self>) -> Div {
         let SaveState {
-            id,
-            dirty,
-            busy,
-            error,
-            discard,
-            save,
+            id, dirty, busy, error, ..
         } = state;
+        let theme = cx.theme();
         let invalid = error.is_some();
-        let (text, color) = if let Some(error) = error {
-            (error, cx.theme().danger)
-        } else if dirty {
-            (tr("shared.statuses.unsaved", "Unsaved changes"), cx.theme().warning)
-        } else {
-            (tr("shared.statuses.saved", "Saved"), cx.theme().muted_foreground)
+        let (text, color) = match error {
+            Some(error) => (error, theme.danger),
+            None if dirty => (t!("shared.statuses.unsaved"), theme.warning),
+            None => (t!("shared.statuses.saved"), theme.muted_foreground),
         };
+        let cancel = kit::button((id, 0usize), t!("shared.actions.cancel"))
+            .ghost()
+            .disabled(busy || !dirty)
+            .on_click(cx.listener(|this, _, _, cx| this.discard(cx)));
+        let save = kit::button((id, 1usize), t!("shared.actions.save"))
+            .primary()
+            .disabled(busy || !dirty || invalid)
+            .when(busy, kit::loading_button)
+            .on_click(cx.listener(|this, _, _, cx| this.save(cx)));
+        let status = div()
+            .flex_1()
+            .min_w_0()
+            .line_clamp(3)
+            .text_size(px(TEXT_SM))
+            .text_color(color)
+            .child(text);
         kit::row()
             .justify_between()
             .flex_shrink_0()
             .pt_3()
             .px(px(4.))
             .border_t_1()
-            .border_color(cx.theme().border)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .line_clamp(3)
-                    .text_size(px(12.))
-                    .text_color(color)
-                    .child(text),
-            )
-            .child(
-                kit::row()
-                    .flex_shrink_0()
-                    .child(
-                        ghost_button((id, 0usize), tr("shared.actions.cancel", "Cancel"))
-                            .disabled(busy || !dirty)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                discard(this, cx);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        primary_button((id, 1usize), tr("shared.actions.save", "Save"))
-                            .loading(busy)
-                            .disabled(busy || !dirty || invalid)
-                            .on_click(cx.listener(move |this, _, _, cx| save(this, cx))),
-                    ),
-            )
+            .border_color(theme.border)
+            .child(status)
+            .child(kit::row().flex_shrink_0().child(cancel).child(save))
     }
 }
 
 impl Render for NetworkSettings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.queue.flush(window, cx);
+        self.flush(window, cx);
         interaction::begin_rows(cx);
         let index = self.section.map_or(0, |s| s as usize + 1);
         let section = if let Some(section) = self.section.filter(|_| self.loaded) {
@@ -555,9 +592,9 @@ impl Render for NetworkSettings {
                 Section::Rules => self.render_network_rules(cx),
             }
         } else {
-            kit::muted(tr("shared.statuses.loading", "Loading..."), cx)
+            kit::muted(t!("shared.statuses.loading"), cx)
         };
-        let bar = self.save_state(cx).map(|state| Self::save_bar(state, cx));
+        let bar = self.save_state().map(|state| Self::save_bar(state, cx));
         interaction::claim_enter(div())
             .size_full()
             .flex()

@@ -85,9 +85,7 @@
         "unknown": "Unknown"
       },
       "errors": {
-        "load": "Gagal mendapatkan informasi IP",
-        "loadWithDetails": "Gagal mendapatkan info IP: {{message}}",
-        "noServices": "Tidak ada layanan deteksi IP yang tersedia"
+        "load": "Gagal mendapatkan informasi IP"
       }
     },
     "currentProxy": {
@@ -135,12 +133,10 @@
       "patterns": {
         "minutes": "{{time}} Minutes"
       },
-      "unknownTime": "Waktu tidak diketahui",
       "chartStyles": {
         "smooth": "Halus",
         "linear": "Linier"
-      },
-      "diagnostics": "Titik: {{points}} | Terkompresi: {{compressed}} | FPS: {{fps}}"
+      }
     },
     "clashMode": {
       "errors": {

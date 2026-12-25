@@ -1,3 +1,5 @@
+use crate::ui::locale::t;
+use crate::ui::style;
 use gpui::{Context, Div, Entity, ParentElement as _, Styled as _, div, prelude::FluentBuilder as _, px};
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Sizable as _,
@@ -6,8 +8,8 @@ use gpui_component::{
     menu::{DropdownMenu as _, PopupMenuItem},
 };
 
-use super::{FormMode, ProfileFormState, ProfilesModal, ProfilesPage, dialogs, labeled_field};
-use crate::ui::kit::{self, tr};
+use super::{FormMode, ProfileFormState, ProfilesModal, ProfilesPage, labeled_field};
+use crate::ui::kit;
 
 #[derive(Clone, Copy)]
 pub(super) enum Picker {
@@ -25,19 +27,19 @@ pub(super) fn profile_picker(
     let (id, label, default) = match picker {
         Picker::Destination => (
             "nodes-destination",
-            tr("profiles.modals.nodes.destination", "Add to"),
-            tr("profiles.modals.nodes.newProfile", "New local profile"),
+            t!("profiles.modals.nodes.destination"),
+            t!("profiles.modals.nodes.newProfile"),
         ),
         Picker::Rules => (
             "nodes-rules",
-            tr("profiles.modals.nodes.copyRules", "Copy rules from"),
-            tr("profiles.modals.nodes.noCopy", "Don’t copy rules"),
+            t!("profiles.modals.nodes.copyRules"),
+            t!("profiles.modals.nodes.noCopy"),
         ),
     };
     let display = match selected {
         Some(uid) => page.get_profile_item(uid).map_or_else(
-            || tr("profiles.components.profileItem.status.unknown", "Unknown"),
-            |item| item.name.as_deref().unwrap_or("Profile").to_owned(),
+            || t!("profiles.components.profileItem.status.unknown"),
+            |item| item.name.as_deref().unwrap_or("Profile").to_owned().into(),
         ),
         None => default.clone(),
     };
@@ -47,7 +49,7 @@ pub(super) fn profile_picker(
         .outline()
         .w_full()
         .h(px(36.))
-        .rounded(px(8.))
+        .rounded(px(style::RADIUS_MD))
         .accessibility_label(format!("{label} {display}"))
         .disabled(disabled)
         .child(
@@ -70,7 +72,7 @@ pub(super) fn profile_picker(
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();
-            for (uid, name) in std::iter::once((None, default.clone())).chain(options) {
+            for (uid, name) in std::iter::once((None, default.to_string())).chain(options) {
                 let view = view.clone();
                 menu = menu.item(
                     PopupMenuItem::new(name)
@@ -80,7 +82,7 @@ pub(super) fn profile_picker(
                                 let Some(ProfilesModal::Form(form)) = &mut page.modal else {
                                     return;
                                 };
-                                if form.saving || form.picking_file {
+                                if form.session.busy() {
                                     return;
                                 }
                                 match picker {
@@ -92,8 +94,7 @@ pub(super) fn profile_picker(
                                     }
                                     Picker::Rules => form.rules_from.clone_from(&uid),
                                 }
-                                form.validation_error = None;
-                                form.confirm_discard = false;
+                                form.session.clear_feedback();
                                 cx.notify();
                             });
                         }),
@@ -111,12 +112,12 @@ pub(super) fn links_field(
     disabled: bool,
     cx: &Context<ProfilesPage>,
 ) -> Div {
-    let label = tr("profiles.modals.nodes.links", "Node links");
-    let paste = dialogs::compact_icon_button(
+    let label = t!("profiles.modals.nodes.links");
+    let paste = kit::icon_button(
         "paste-nodes",
-        "ContentPasteRounded",
-        tr("profiles.page.importForm.actions.paste", "Paste"),
-        cx.theme().foreground,
+        kit::ButtonIcon::Compact("ContentPasteRounded", cx.theme().foreground),
+        t!("profiles.page.importForm.actions.paste"),
+        cx,
     )
     .disabled(disabled)
     .on_click(cx.listener(|this, _, window, cx| {
@@ -140,8 +141,7 @@ pub(super) fn links_field(
             input.set_value(value, window, cx);
             input.focus(window, cx);
         });
-        form.validation_error = None;
-        form.confirm_discard = false;
+        form.session.clear_feedback();
         cx.notify();
     }));
     let control = Textarea::new(input)
@@ -156,7 +156,7 @@ pub(super) fn links_field(
         .child(
             kit::row()
                 .gap(px(5.))
-                .text_size(px(12.))
+                .text_size(px(style::TEXT_SM))
                 .text_color(color)
                 .child(label)
                 .when(required, |row| {
@@ -167,7 +167,7 @@ pub(super) fn links_field(
                         .flex_1()
                         .min_w_0()
                         .text_right()
-                        .child(tr("profiles.modals.nodes.placeholder", "One per line or Base64")),
+                        .child(t!("profiles.modals.nodes.placeholder")),
                 )
                 .child(paste),
         )
@@ -177,32 +177,20 @@ pub(super) fn links_field(
 pub(super) fn hint(form: &ProfileFormState, page: &ProfilesPage, cx: &Context<ProfilesPage>) -> Option<Div> {
     let text = if let FormMode::AddNodes { target: Some(uid) } = &form.mode {
         if page.get_profile_item(uid)?.itype.as_deref() == Some("remote") {
-            tr(
-                "profiles.modals.nodes.remoteHint",
-                "Added nodes stay in this profile when the subscription refreshes.",
-            )
+            t!("profiles.modals.nodes.remoteHint")
         } else {
-            tr(
-                "profiles.modals.nodes.localHint",
-                "Added nodes are saved with the profile. The YAML file stays unchanged.",
-            )
+            t!("profiles.modals.nodes.localHint")
         }
     } else if form.rules_from.is_some() {
-        tr(
-            "profiles.modals.nodes.copyHint",
-            "Copies rules, rule providers and groups once. Groups use the new profile’s nodes.",
-        )
+        t!("profiles.modals.nodes.copyHint")
     } else if !form.is_remote && form.picked_file_data.is_none() {
-        tr(
-            "profiles.modals.nodes.defaultHint",
-            "A profile made from links routes all traffic through the selected node.",
-        )
+        t!("profiles.modals.nodes.defaultHint")
     } else {
         return None;
     };
     Some(
         div()
-            .text_size(px(12.))
+            .text_size(px(style::TEXT_SM))
             .line_height(px(17.))
             .text_color(cx.theme().muted_foreground)
             .child(text),

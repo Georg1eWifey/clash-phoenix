@@ -1,20 +1,18 @@
+use crate::ui::locale::t;
+use crate::ui::style;
 use gpui::{
-    AppContext as _, ClipboardItem, Context, Div, Entity, FontWeight, HighlightStyle, InteractiveElement as _,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Window, div,
-    prelude::FluentBuilder as _, px,
+    ClipboardItem, Context, Div, FontWeight, HighlightStyle, InteractiveElement as _, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, StyledText, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::button::Button;
-use gpui_component::input::{Editor, EditorState, InputEvent};
-use gpui_component::spinner::Spinner;
+use gpui_component::input::Editor;
 use gpui_component::{ActiveTheme as _, Disableable as _};
 
-use super::actions::notify_saved;
 use super::dialogs;
-use super::format::describe_failure;
+use super::session::Document;
 use super::{ActiveView, ProfilesPage};
-use crate::cmd;
-use crate::core::validate::{ValidationErrorKind, ValidationOutcome};
-use crate::ui::kit::{self, tr};
+use crate::feat;
+use crate::ui::kit;
 use crate::utils::tmpl;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -83,330 +81,73 @@ impl EditorTarget {
         }
     }
 
-    pub(super) fn title(&self) -> String {
+    pub(super) fn title(&self) -> gpui::SharedString {
         match self {
-            Self::ProfileFile { .. } => tr("profiles.components.menu.editFile", "Edit File"),
-            Self::ProfileMerge { .. } => tr("profiles.components.menu.extendConfig", "Extend Config"),
-            Self::ProfileScript { .. } => tr("profiles.components.menu.extendScript", "Extend Script"),
-            Self::GlobalMerge => tr("profiles.components.more.global.merge", "Global Extend Config"),
-            Self::GlobalScript => tr("profiles.components.more.global.script", "Global Extend Script"),
-            Self::RuntimeYaml => tr(
-                "settings.components.verge.advanced.fields.runtimeConfig",
-                "Runtime Config",
-            ),
+            Self::ProfileFile { .. } => t!("profiles.components.menu.editFile"),
+            Self::ProfileMerge { .. } => t!("profiles.components.menu.extendConfig"),
+            Self::ProfileScript { .. } => t!("profiles.components.menu.extendScript"),
+            Self::GlobalMerge => t!("profiles.components.more.global.merge"),
+            Self::GlobalScript => t!("profiles.components.more.global.script"),
+            Self::RuntimeYaml => t!("settings.components.verge.advanced.fields.runtimeConfig"),
         }
     }
 }
 
 pub(super) struct CodeEditorState {
-    pub(super) session_id: u64,
+    pub(super) doc: Document,
     pub(super) target: EditorTarget,
-    pub(super) loading: bool,
-    /// False until the file was read. Saving before that would replace it with an empty draft.
-    loaded: bool,
-    pub(super) saving: bool,
-    pub(super) dirty: bool,
     pub(super) hint_expanded: bool,
-    pub(super) saved_text: String,
-    pub(super) pending_load_text: Option<String>,
-    pub(super) pending_focus: bool,
-    pub(super) error_banner: Option<String>,
-    pub(super) confirm_discard: bool,
-    pub(super) editor: Entity<EditorState>,
-    pub(super) _subscription: Subscription,
-}
-
-struct SavedDocument {
-    on_disk: bool,
-    error: Option<String>,
-    discarded: Option<String>,
-}
-
-impl SavedDocument {
-    fn failed(error: &anyhow::Error) -> Self {
-        Self {
-            on_disk: false,
-            error: Some(describe_failure(error)),
-            discarded: None,
-        }
-    }
-}
-
-/// `previous` is the last good text of a global extension. Saving one only checks the file itself,
-/// so when the profile rejects the result, the old text is written back. Without that, every
-/// later profile change would fail on a file the editor reported as unsaved.
-async fn save_document(uid: String, content: String, previous: Option<String>) -> SavedDocument {
-    let outcome = match cmd::save_profile_file(uid.clone(), Some(content)).await {
-        Ok(outcome) => outcome,
-        Err(err) => return SavedDocument::failed(&err.into()),
-    };
-    if !outcome.is_valid() {
-        return SavedDocument {
-            on_disk: false,
-            error: Some(outcome.to_string()),
-            discarded: None,
-        };
-    }
-    let Some(previous) = previous else {
-        return SavedDocument {
-            on_disk: true,
-            error: None,
-            discarded: cmd::take_discarded_keys_notice(),
-        };
-    };
-    let error = match cmd::enhance_profiles().await {
-        Ok(ValidationOutcome::Valid) => {
-            return SavedDocument {
-                on_disk: true,
-                error: None,
-                discarded: cmd::take_discarded_keys_notice(),
-            };
-        }
-        Ok(outcome) if rejects_content(&outcome) => {
-            let restored = matches!(
-                cmd::save_profile_file(uid, Some(previous)).await,
-                Ok(ValidationOutcome::Valid)
-            );
-            return SavedDocument {
-                on_disk: !restored,
-                error: Some(outcome.to_string()),
-                discarded: None,
-            };
-        }
-        Ok(outcome) => outcome.to_string(),
-        Err(err) => describe_failure(&err.into()),
-    };
-    SavedDocument {
-        on_disk: true,
-        error: Some(
-            tr(
-                "profiles.modals.editor.errors.savedNotApplied",
-                "Saved, but not applied yet: {{message}}",
-            )
-            .replace("{{message}}", &error),
-        ),
-        discarded: None,
-    }
-}
-
-/// A stopped or busy core, or a blocked validator, says nothing about the text that was saved.
-const fn rejects_content(outcome: &ValidationOutcome) -> bool {
-    matches!(
-        outcome,
-        ValidationOutcome::Invalid { kind, .. }
-            if !matches!(kind, ValidationErrorKind::ProcessTerminated | ValidationErrorKind::Timeout)
-    )
 }
 
 impl CodeEditorState {
     /// Whether the text can be edited and saved right now.
-    const fn editable(&self) -> bool {
-        self.loaded && !self.loading && !self.saving && !self.target.is_read_only()
-    }
-
-    pub(super) fn sync_pending(&mut self, window: &mut Window, cx: &mut Context<ProfilesPage>) {
-        if let Some(text) = self.pending_load_text.take() {
-            self.editor.update(cx, |state, cx| state.set_value(text, window, cx));
-            if !self.target.is_read_only() {
-                self.pending_focus = true;
-            }
-        }
-        if self.pending_focus && !self.loading {
-            self.pending_focus = false;
-            self.editor.update(cx, |state, cx| state.focus(window, cx));
-        }
+    fn editable(&self) -> bool {
+        self.doc.ready() && !self.target.is_read_only()
     }
 }
 
 impl ProfilesPage {
     pub(super) fn open_code_editor(&mut self, target: EditorTarget, window: &mut Window, cx: &mut Context<Self>) {
-        self.editor_session_seq = self.editor_session_seq.wrapping_add(1);
-        let session_id = self.editor_session_seq;
         let language = target.language();
         let hint_expanded = window.viewport_size().height >= px(640.);
 
-        let editor = cx.new(|cx| {
-            EditorState::new(window, cx)
-                .language(language)
-                .line_number(true)
-                .searchable(true)
-                .soft_wrap(false)
-        });
-
-        let subscription = cx.subscribe_in(&editor, window, |this, state, event: &InputEvent, _, cx| {
-            if matches!(event, InputEvent::Change)
-                && let ActiveView::CodeEditor(ed) = &mut this.active_view
-            {
-                let current = state.read(cx).value();
-                ed.dirty = current.as_ref() != ed.saved_text;
-                ed.confirm_discard = false;
-                cx.notify();
-            }
-        });
-
         self.active_view = ActiveView::CodeEditor(Box::new(CodeEditorState {
-            session_id,
-            target: target.clone(),
-            loading: true,
-            loaded: false,
-            saving: false,
-            dirty: false,
+            doc: Document::new(language, window, cx),
+            target,
             hint_expanded,
-            saved_text: String::new(),
-            pending_load_text: None,
-            pending_focus: false,
-            error_banner: None,
-            confirm_discard: false,
-            editor,
-            _subscription: subscription,
         }));
-        cx.notify();
-
-        self.load_code_editor_content(session_id, target, cx);
+        self.reload_code_editor(cx);
     }
-
-    pub(super) fn reload_code_editor(&mut self, cx: &mut Context<Self>) {
-        let (session_id, target) = match &mut self.active_view {
-            ActiveView::CodeEditor(ed) if !ed.saving => {
-                ed.loading = true;
-                ed.error_banner = None;
-                ed.confirm_discard = false;
-                (ed.session_id, ed.target.clone())
-            }
-            _ => return,
+    fn reload_code_editor(&mut self, cx: &mut Context<Self>) {
+        let ActiveView::CodeEditor(ed) = &mut self.active_view else {
+            return;
         };
-        cx.notify();
-        self.load_code_editor_content(session_id, target, cx);
-    }
-
-    fn load_code_editor_content(&self, session_id: u64, target: EditorTarget, cx: &Context<Self>) {
-        kit::run(
+        let target = ed.target.clone();
+        ed.doc.load(
             cx,
             async move {
                 let text = match target {
-                    EditorTarget::RuntimeYaml => cmd::get_runtime_yaml().await?,
+                    EditorTarget::RuntimeYaml => feat::runtime_yaml().await?,
                     other => {
-                        let uid = other
-                            .uid()
-                            .ok_or_else(|| anyhow::anyhow!("missing profile uid"))?
-                            .to_owned();
-                        cmd::read_profile_file(uid).await?
+                        let uid = other.uid().ok_or_else(|| anyhow::anyhow!("missing profile uid"))?;
+                        feat::read_profile_file(uid).await?
                     }
                 };
                 Ok(text)
             },
-            move |this, result, _cx| {
-                let ActiveView::CodeEditor(ed) = &mut this.active_view else {
-                    return;
-                };
-                if ed.session_id != session_id {
-                    return;
-                }
-                ed.loading = false;
-                match result {
-                    Ok(text) => {
-                        ed.loaded = true;
-                        ed.saved_text = text.clone();
-                        ed.pending_load_text = Some(text);
-                        ed.dirty = false;
-                        ed.error_banner = None;
-                    }
-                    Err(err) => ed.error_banner = Some(describe_failure(&err)),
-                }
-            },
+            |_, text| text,
         );
     }
-
-    pub(super) fn save_code_editor(&mut self, cx: &mut Context<Self>) {
-        let (session_id, uid, content, previous, off) = match &mut self.active_view {
-            ActiveView::CodeEditor(ed)
-                if ed.loaded && !ed.loading && !ed.saving && ed.dirty && !ed.target.is_read_only() =>
-            {
-                let Some(uid) = ed.target.uid().map(str::to_owned) else {
-                    return;
-                };
-                let content = ed.editor.read(cx).value().to_string();
-                // A switched-off extension is only saved: there is nothing to apply.
-                let off = !self.verge.applies_extension(&uid);
-                let previous = (ed.target.is_global() && !off).then(|| ed.saved_text.clone());
-                ed.saving = true;
-                ed.error_banner = None;
-                ed.confirm_discard = false;
-                (ed.session_id, uid, content, previous, off)
-            }
-            _ => return,
-        };
-        cx.notify();
-
-        let saved_copy = content.clone();
-        kit::run(
-            cx,
-            async move { Ok(save_document(uid, content, previous).await) },
-            move |this, result, cx| {
-                let saved = result.unwrap_or_else(|err| SavedDocument::failed(&err));
-                let mut close = false;
-                if let ActiveView::CodeEditor(ed) = &mut this.active_view
-                    && ed.session_id == session_id
-                {
-                    ed.saving = false;
-                    if saved.on_disk {
-                        ed.saved_text = saved_copy;
-                    }
-                    ed.dirty = ed.editor.read(cx).value().as_ref() != ed.saved_text;
-                    close = saved.error.is_none() && !ed.dirty;
-                    // A rejected draft stays open, so it can be corrected.
-                    ed.error_banner = saved.error.clone();
-                } else if let Some(error) = &saved.error {
-                    kit::error(error);
-                }
-                if close {
-                    this.force_close_editor(cx);
-                }
-                if saved.error.is_none() {
-                    if off {
-                        kit::notice(tr(
-                            "profiles.page.feedback.notices.savedWhileOff",
-                            "Saved. It takes effect when you switch it on.",
-                        ));
-                    } else {
-                        notify_saved(saved.discarded);
-                    }
-                }
-                this.refresh(cx);
-            },
-        );
-    }
-
-    pub(super) fn request_close_code_editor(&mut self, cx: &mut Context<Self>) {
-        if let ActiveView::CodeEditor(ed) = &mut self.active_view {
-            if ed.saving {
-                return;
-            }
-            if ed.dirty {
-                ed.confirm_discard = true;
-                cx.notify();
-                return;
-            }
-        }
-        self.active_view = ActiveView::List;
-        cx.notify();
-    }
-
-    pub(super) fn force_close_editor(&mut self, cx: &mut Context<Self>) {
-        self.active_view = ActiveView::List;
-        cx.notify();
-    }
-
     pub(super) fn reset_script_to_default(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let ActiveView::CodeEditor(ed) = &mut self.active_view
             && ed.target.is_script()
             && ed.editable()
         {
-            ed.editor
+            ed.doc
+                .editor
                 .update(cx, |state, cx| state.replace_all(tmpl::ITEM_SCRIPT, window, cx));
-            ed.dirty = tmpl::ITEM_SCRIPT != ed.saved_text;
-            ed.error_banner = None;
-            ed.confirm_discard = false;
+            ed.doc.track_text(tmpl::ITEM_SCRIPT);
+            ed.doc.session.clear_feedback();
             cx.notify();
         }
     }
@@ -418,7 +159,7 @@ impl ProfilesPage {
         if let ActiveView::CodeEditor(ed) = &mut self.active_view
             && ed.editable()
         {
-            ed.editor.update(cx, |state, cx| {
+            ed.doc.editor.update(cx, |state, cx| {
                 state.insert(text, window, cx);
                 state.focus(window, cx);
             });
@@ -430,12 +171,12 @@ impl ProfilesPage {
         let ActiveView::CodeEditor(ed) = &self.active_view else {
             return;
         };
-        if ed.loading || !ed.loaded {
+        if ed.doc.session.load.busy() || !ed.doc.loaded() {
             return;
         }
-        let value = ed.editor.read(cx).value().to_string();
+        let value = ed.doc.editor.read(cx).value().to_string();
         cx.write_to_clipboard(ClipboardItem::new_string(value));
-        kit::notice(tr("shared.feedback.notifications.common.copySuccess", "Copy Success"));
+        kit::notice(t!("shared.feedback.notifications.common.copySuccess").to_string());
     }
 
     fn format_document(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -445,7 +186,7 @@ impl ProfilesPage {
         if !ed.editable() {
             return;
         }
-        let value = ed.editor.read(cx).value();
+        let value = ed.doc.editor.read(cx).value();
         let result = if ed.target.is_script() {
             super::format::indent_javascript(&value)
         } else {
@@ -453,7 +194,7 @@ impl ProfilesPage {
         };
         match result {
             Ok(formatted) if formatted != value.as_ref() => {
-                ed.editor.update(cx, |state, cx| {
+                ed.doc.editor.update(cx, |state, cx| {
                     state.replace_all(formatted, window, cx);
                     state.focus(window, cx);
                 });
@@ -467,22 +208,10 @@ impl ProfilesPage {
 fn render_enhance_hint_banner(stage: EnhanceStage, expanded: bool, cx: &Context<ProfilesPage>) -> Div {
     let theme = cx.theme();
     let stage_desc = match stage {
-        EnhanceStage::GlobalMerge => tr(
-            "profiles.modals.editor.enhance.globalMerge",
-            "Applies to all profiles, after app settings. The global script, profile config and profile script can still change the result.",
-        ),
-        EnhanceStage::GlobalScript => tr(
-            "profiles.modals.editor.enhance.globalScript",
-            "Applies to all profiles, using the result of the global config merge. The profile config and profile script can still change the result.",
-        ),
-        EnhanceStage::ProfileMerge => tr(
-            "profiles.modals.editor.enhance.profileMerge",
-            "Applies only to this profile, after the global config and global script. The profile script can still change the result.",
-        ),
-        EnhanceStage::ProfileScript => tr(
-            "profiles.modals.editor.enhance.profileScript",
-            "Applies only to this profile, using the result of the profile config merge. This is the last extension step before app settings are reapplied.",
-        ),
+        EnhanceStage::GlobalMerge => t!("profiles.modals.editor.enhance.globalMerge"),
+        EnhanceStage::GlobalScript => t!("profiles.modals.editor.enhance.globalScript"),
+        EnhanceStage::ProfileMerge => t!("profiles.modals.editor.enhance.profileMerge"),
+        EnhanceStage::ProfileScript => t!("profiles.modals.editor.enhance.profileScript"),
     };
 
     let active = match stage {
@@ -491,10 +220,7 @@ fn render_enhance_hint_banner(stage: EnhanceStage, expanded: bool, cx: &Context<
         EnhanceStage::ProfileMerge => "profileMerge",
         EnhanceStage::ProfileScript => "profileScript",
     };
-    let order = tr(
-        "profiles.modals.editor.enhance.order",
-        "Original → Settings → Global Merge → Global Script → Profile Merge → Profile Script → Settings",
-    );
+    let order = t!("profiles.modals.editor.enhance.order");
     let mut text = String::new();
     let mut highlights = Vec::new();
     let mut start = None;
@@ -527,9 +253,9 @@ fn render_enhance_hint_banner(stage: EnhanceStage, expanded: bool, cx: &Context<
         "ExpandMoreRounded"
     };
     let toggle_label = if expanded {
-        tr("shared.actions.hideDetails", "Hide Details")
+        t!("shared.actions.hideDetails")
     } else {
-        tr("shared.actions.showDetails", "Show Details")
+        t!("shared.actions.showDetails")
     };
 
     kit::column()
@@ -537,7 +263,7 @@ fn render_enhance_hint_banner(stage: EnhanceStage, expanded: bool, cx: &Context<
         .mb(px(10.))
         .px(px(12.))
         .py(px(8.))
-        .rounded(px(8.))
+        .rounded(px(style::RADIUS_MD))
         .bg(theme.info.opacity(0.09))
         .border_1()
         .border_color(theme.info.opacity(0.24))
@@ -565,14 +291,19 @@ fn render_enhance_hint_banner(stage: EnhanceStage, expanded: bool, cx: &Context<
                         .child(StyledText::new(text).with_highlights(highlights)),
                 )
                 .child(
-                    dialogs::compact_icon_button("enhance-hint-chevron", toggle_icon, toggle_label, theme.info)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            if let ActiveView::CodeEditor(ed) = &mut this.active_view {
-                                ed.hint_expanded = !ed.hint_expanded;
-                                cx.notify();
-                            }
-                        })),
+                    kit::icon_button(
+                        "enhance-hint-chevron",
+                        kit::ButtonIcon::Compact(toggle_icon, theme.info),
+                        toggle_label,
+                        cx,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        if let ActiveView::CodeEditor(ed) = &mut this.active_view {
+                            ed.hint_expanded = !ed.hint_expanded;
+                            cx.notify();
+                        }
+                    })),
                 ),
         )
         .when(expanded, |col| {
@@ -584,10 +315,7 @@ fn render_enhance_hint_banner(stage: EnhanceStage, expanded: bool, cx: &Context<
                     .line_height(px(18.))
                     .text_color(theme.muted_foreground)
                     .child(stage_desc)
-                    .child(tr(
-                        "profiles.modals.editor.enhance.settingsPriority",
-                        "Fields managed by app settings always use those settings in the final config.",
-                    )),
+                    .child(t!("profiles.modals.editor.enhance.settingsPriority")),
             )
         })
 }
@@ -626,12 +354,14 @@ pub(super) fn render_code_editor(state: &CodeEditorState, window: &Window, cx: &
                     .text_size(px(11.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.info)
-                    .child(tr("shared.labels.readOnly", "Read Only")),
+                    .child(t!("shared.labels.readOnly")),
             )
         })
-        .when(state.dirty && !read_only, |row| row.child(dialogs::unsaved_badge(cx)));
+        .when(state.doc.session.dirty && !read_only, |row| {
+            row.child(dialogs::unsaved_badge(cx))
+        });
 
-    let header = dialogs::header_with_extra(state.target.title(), badges, !state.saving, cx);
+    let header = dialogs::header_with_extra(state.target.title(), badges, !state.doc.session.save.busy(), cx);
     let mut content = kit::column()
         .gap_0()
         .flex_1()
@@ -644,41 +374,41 @@ pub(super) fn render_code_editor(state: &CodeEditorState, window: &Window, cx: &
         content = content.child(render_enhance_hint_banner(stage, state.hint_expanded, cx));
     }
 
-    if let Some(error) = &state.error_banner {
-        let retry = (!state.loaded).then(|| {
-            dialogs::compact_icon_button(
+    if let Some(error) = &state.doc.session.error {
+        let retry = (!state.doc.loaded()).then(|| {
+            kit::icon_button(
                 "code-editor-reload",
-                "RefreshRounded",
-                tr("shared.actions.retry", "Retry"),
-                theme.danger,
+                kit::ButtonIcon::Compact("RefreshRounded", theme.danger),
+                t!("shared.actions.retry"),
+                cx,
             )
-            .disabled(state.loading)
+            .disabled(state.doc.session.load.busy())
             .on_click(cx.listener(|this, _, _, cx| this.reload_code_editor(cx)))
         });
         content = content.child(dialogs::error_banner(error, retry, cx).mb(px(10.)));
     }
 
-    content = content.child(if state.loading {
+    content = content.child(if state.doc.session.load.busy() {
         div()
             .flex_1()
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(8.))
+            .rounded(px(style::RADIUS_MD))
             .border_1()
             .border_color(theme.border)
-            .child(Spinner::new())
+            .child(kit::spinner(theme.foreground))
     } else {
         div()
             .flex_1()
             .min_h_0()
             .w_full()
-            .rounded(px(8.))
+            .rounded(px(style::RADIUS_MD))
             .border_1()
             .border_color(theme.border)
             .overflow_hidden()
             .child(
-                Editor::new(&state.editor)
+                Editor::new(&state.doc.editor)
                     .bordered(false)
                     .readonly(locked)
                     .size_full()
@@ -689,23 +419,23 @@ pub(super) fn render_code_editor(state: &CodeEditorState, window: &Window, cx: &
     let mut tools = kit::row().gap(px(4.)).flex_1().min_w(px(104.));
     if read_only {
         tools = tools.child(
-            dialogs::icon_button(
+            kit::icon_button(
                 "code-editor-copy",
-                "ContentCopyRounded",
-                tr("shared.actions.copy", "Copy"),
-                theme.foreground,
+                kit::ButtonIcon::Regular("ContentCopyRounded", theme.foreground),
+                t!("shared.actions.copy"),
+                cx,
             )
-            .disabled(state.loading || !state.loaded)
+            .disabled(state.doc.session.load.busy() || !state.doc.loaded())
             .on_click(cx.listener(|this, _, _, cx| this.copy_code_editor(cx))),
         );
     } else {
         tools = tools
             .child(
-                dialogs::icon_button(
+                kit::icon_button(
                     "code-editor-paste",
-                    "ContentPasteRounded",
-                    tr("profiles.page.importForm.actions.paste", "Paste"),
-                    theme.foreground,
+                    kit::ButtonIcon::Regular("ContentPasteRounded", theme.foreground),
+                    t!("profiles.page.importForm.actions.paste"),
+                    cx,
                 )
                 .disabled(locked)
                 .on_click(cx.listener(|this, _, window, cx| {
@@ -713,43 +443,46 @@ pub(super) fn render_code_editor(state: &CodeEditorState, window: &Window, cx: &
                 })),
             )
             .child(
-                dialogs::icon_button(
+                kit::icon_button(
                     "code-editor-format",
-                    "FormatPaintRounded",
-                    tr("profiles.modals.editor.actions.format", "Format document"),
-                    theme.foreground,
+                    kit::ButtonIcon::Regular("FormatPaintRounded", theme.foreground),
+                    t!("profiles.modals.editor.actions.format"),
+                    cx,
                 )
                 .disabled(locked)
                 .on_click(cx.listener(|this, _, window, cx| this.format_document(window, cx))),
             );
     }
     tools = tools.child(
-        dialogs::icon_button(
+        kit::icon_button(
             "code-editor-maximize",
+            kit::ButtonIcon::Regular(
+                if maximized {
+                    "CloseFullscreenRounded"
+                } else {
+                    "OpenInFullRounded"
+                },
+                theme.foreground,
+            ),
             if maximized {
-                "CloseFullscreenRounded"
+                t!("shared.window.minimize")
             } else {
-                "OpenInFullRounded"
+                t!("shared.window.maximize")
             },
-            if maximized {
-                tr("shared.window.minimize", "Minimize")
-            } else {
-                tr("shared.window.maximize", "Maximize")
-            },
-            theme.foreground,
+            cx,
         )
         .on_click(|_, window, _| window.zoom_window()),
     );
 
     let mut actions = dialogs::actions(cx).child(tools);
     if state.target == EditorTarget::GlobalScript {
-        let reset = tr("shared.actions.resetToDefault", "Reset to Default");
+        let reset = t!("shared.actions.resetToDefault");
         actions = actions.child(
             Button::new("code-editor-reset")
                 .outline()
                 .h(px(34.))
                 .px(px(12.))
-                .rounded(px(8.))
+                .rounded(px(style::RADIUS_MD))
                 .disabled(locked)
                 .border_color(theme.warning.opacity(0.45))
                 .text_color(theme.warning)
@@ -758,7 +491,12 @@ pub(super) fn render_code_editor(state: &CodeEditorState, window: &Window, cx: &
                     kit::row()
                         .gap(px(6.))
                         .child(kit::material("RestartAltRounded", 17., theme.warning))
-                        .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(reset)),
+                        .child(
+                            div()
+                                .text_size(px(style::TEXT_MD))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(reset),
+                        ),
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.reset_script_to_default(window, cx);
@@ -767,47 +505,29 @@ pub(super) fn render_code_editor(state: &CodeEditorState, window: &Window, cx: &
     }
 
     let close = if read_only {
-        tr("shared.actions.close", "Close")
+        t!("shared.actions.close")
     } else {
-        tr("shared.actions.cancel", "Cancel")
+        t!("shared.actions.cancel")
     };
     actions = actions.child(
         dialogs::outline_button("code-editor-cancel", close, cx)
-            .disabled(state.saving)
+            .disabled(state.doc.session.save.busy())
             .on_click(cx.listener(|this, _, _, cx| this.dismiss_dialog(cx))),
     );
     if !read_only {
         actions = actions.child(
-            dialogs::primary_button("code-editor-save", tr("shared.actions.save", "Save"))
-                .loading(state.saving)
-                .disabled(locked || !state.dirty)
-                .on_click(cx.listener(|this, _, _, cx| this.save_code_editor(cx))),
+            dialogs::primary_button("code-editor-save", t!("shared.actions.save"))
+                .disabled(locked || !state.doc.session.dirty)
+                .when(state.doc.session.save.busy(), kit::loading_button)
+                .on_click(cx.listener(|this, _, _, cx| this.save_active_dialog(cx))),
         );
     }
 
     dialogs::editor_surface(cx)
         .child(header)
-        .when(state.confirm_discard, |root| root.child(dialogs::confirm_discard(cx)))
+        .when(state.doc.session.confirm_discard, |root| {
+            root.child(dialogs::confirm_discard(cx))
+        })
         .child(content)
         .child(actions)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_rejected_config_restores_the_previous_text() {
-        let invalid = |kind| ValidationOutcome::invalid(kind, "reason");
-        assert!(rejects_content(&invalid(ValidationErrorKind::CoreRejected)));
-        assert!(rejects_content(&invalid(ValidationErrorKind::YamlSyntax)));
-        for outcome in [
-            ValidationOutcome::Valid,
-            ValidationOutcome::Busy,
-            invalid(ValidationErrorKind::Timeout),
-            invalid(ValidationErrorKind::ProcessTerminated),
-        ] {
-            assert!(!rejects_content(&outcome), "{outcome}");
-        }
-    }
 }

@@ -4,17 +4,22 @@ mod caption;
 mod connections;
 mod core_settings;
 mod finder;
+mod format;
 mod home;
+mod home_cards;
 pub(crate) mod kit;
 mod locale;
 mod logs;
 mod motion;
 mod network_settings;
+mod pane;
 mod pointer;
 mod preferences;
 mod problem;
 mod profiles;
 mod proxies;
+mod proxy_source;
+use proxy_source::ProxySource;
 mod quick_rule;
 mod rules;
 mod search;
@@ -30,16 +35,16 @@ mod verge_import;
 mod wheel;
 
 use crate::{
-    cmd,
     config::{Config, IProfiles, IVerge},
     core::{
-        SilentUpdater,
+        CoreManager, SilentUpdater,
         manager::RunningMode,
-        notification::FrontendEvent,
+        notification::{self, FrontendEvent},
         notify::NoticeStatus,
         runstate::{RUN_STATE, RunStateView},
+        service,
     },
-    desktop,
+    desktop, feat,
     utils::{resolve, window_manager::WindowManager},
 };
 use gpui::{
@@ -51,8 +56,9 @@ use gpui_component::{
     button::{Button, ButtonVariants as _},
     menu::{ContextMenuExt as _, PopupMenuItem},
 };
-use kit::{column, error, row, run, tr};
-use phoenix_draft::SharedDraft;
+use kit::{column, error, row, run};
+use locale::{t, tr_dynamic};
+use phoenix_task::draft::SharedDraft;
 use std::{
     collections::VecDeque,
     sync::atomic::{AtomicBool, Ordering},
@@ -76,14 +82,15 @@ impl Snapshot {
     pub(crate) async fn read() -> Self {
         let clash = Config::clash().await.data_arc();
         // Only recorded while the core is stopped, which matters more than an older proxy failure.
-        let failure = cmd::get_core_startup_error()
+        let failure = CoreManager::global()
+            .get_startup_error()
             .map(|failure| failure.detail().to_owned())
             .or_else(|| {
-                cmd::get_pending_failures()
+                notification::pending_failures()
                     .last()
                     .map(|failure| failure.detail.to_string())
             })
-            .or_else(|| cmd::get_sidecar_failure().detail.map(|detail| detail.to_string()));
+            .or_else(|| notification::sidecar_failure().map(|detail| detail.to_string()));
         Self {
             verge: Config::verge().await.data_arc(),
             profiles: Config::profiles().await.data_arc(),
@@ -142,8 +149,8 @@ impl Page {
     }
 
     fn title(self) -> String {
-        let (key, fallback, _) = self.details();
-        tr(&format!("layout.components.navigation.tabs.{key}"), fallback)
+        let (key, _, _) = self.details();
+        tr_dynamic(&format!("layout.components.navigation.tabs.{key}")).to_string()
     }
 
     fn path(self) -> String {
@@ -180,7 +187,7 @@ impl Page {
 }
 
 pub(crate) fn new_version_label(version: &str) -> String {
-    tr("settings.modals.update.title", "New Version v{{version}}").replace("{{version}}", version)
+    format::template(&t!("settings.modals.update.title"), &[("{{version}}", version)])
 }
 
 #[derive(PartialEq, Eq)]
@@ -189,7 +196,33 @@ struct Toast {
     error: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct CoreRun {
+    mode: RunningMode,
+    generation: Option<u64>,
+}
+
+impl CoreRun {
+    const fn new(state: &RunStateView, generation: Option<u64>) -> Self {
+        Self {
+            mode: state.mode,
+            generation: if matches!(state.mode, RunningMode::NotRunning) {
+                None
+            } else {
+                generation
+            },
+        }
+    }
+
+    fn changed(&mut self, state: &RunStateView, generation: Option<u64>) -> bool {
+        let next = Self::new(state, generation);
+        std::mem::replace(self, next) != next
+    }
+}
+
 pub(crate) struct Workspace {
+    core_run: CoreRun,
+    proxy_source: ProxySource,
     snapshot: Snapshot,
     page: Page,
     history: pointer::History<Page>,
@@ -205,6 +238,7 @@ pub(crate) struct Workspace {
     unlock: Option<Entity<unlock::Unlock>>,
     settings: Option<Entity<settings::Settings>>,
     meter: Entity<streams::Meter>,
+    sidebar: Entity<Sidebar>,
     active_view: Option<gpui::AnyView>,
     notices: VecDeque<Toast>,
     toast_timeout: Option<gpui::Task<()>>,
@@ -230,6 +264,7 @@ impl Workspace {
         cx.observe_window_appearance(window, |view, window, cx| {
             brand::system_appearance(window.appearance());
             style::apply(&view.snapshot.verge, window.appearance(), cx);
+            view.invalidate_layout(cx);
             desktop::match_titlebar(window, cx);
         })
         .detach();
@@ -267,13 +302,21 @@ impl Workspace {
         .detach();
         let collapsed = snapshot.verge.collapse_navbar.unwrap_or(false);
         let meter = cx.new(|_| streams::Meter::default());
+        let owner = cx.weak_entity();
+        let sidebar = cx.new(|_| Sidebar(owner));
         let mut workspace = Self {
+            core_run: CoreRun::new(
+                &snapshot.state,
+                CoreManager::global().current_core_readiness_generation(),
+            ),
+            proxy_source: ProxySource::default(),
             snapshot,
             page,
             history: pointer::History::new(page),
             autoscroll: pointer::Autoscroll::default(),
             collapsed,
             meter,
+            sidebar,
             reorder: false,
             home: None,
             proxies: None,
@@ -297,7 +340,7 @@ impl Workspace {
         workspace.update_meter(cx);
         workspace.navigate(page, window, cx);
         if !FIRST_RUN_VERGE_IMPORT_CHECKED.swap(true, Ordering::AcqRel) {
-            let task = tokio::spawn(async { cmd::check_clash_verge_import_prompt().await });
+            let task = tokio::spawn(feat::check_first_run_verge_import());
             cx.spawn_in(window, async move |_, cx| {
                 let Ok(Ok(Some(summary))) = task.await else {
                     return;
@@ -321,7 +364,7 @@ impl Workspace {
                 // The picker opens over the current page.
                 let settings = self
                     .settings
-                    .get_or_insert_with(|| cx.new(|cx| settings::Settings::new(window, cx)));
+                    .get_or_insert_with(|| cx.new(|cx| settings::Settings::new(self.proxy_source.clone(), window, cx)));
                 settings.update(cx, |page, cx| page.open_themes(window, cx));
             }
             Some("home") => self.navigate(Page::Home, window, cx),
@@ -372,19 +415,20 @@ impl Workspace {
         }
         self.stop_page(cx);
         self.page = page;
+        gpui::App::notify(cx, self.sidebar.entity_id());
         self.history.visit(page);
         let view: gpui::AnyView = match page {
             Page::Home => {
                 let snapshot = self.snapshot.clone();
                 let meter = self.meter.clone();
                 self.home
-                    .get_or_insert_with(|| cx.new(|cx| home::Home::new(snapshot, meter, cx)))
+                    .get_or_insert_with(|| cx.new(|cx| home::Home::new(snapshot, meter, self.proxy_source.clone(), cx)))
                     .clone()
                     .into()
             }
             Page::Proxies => self
                 .proxies
-                .get_or_insert_with(|| cx.new(|cx| proxies::ProxiesPage::new(window, cx)))
+                .get_or_insert_with(|| cx.new(|cx| proxies::ProxiesPage::new(self.proxy_source.clone(), window, cx)))
                 .clone()
                 .into(),
             Page::Profiles => self
@@ -394,7 +438,9 @@ impl Workspace {
                 .into(),
             Page::Connections => self
                 .connections
-                .get_or_insert_with(|| cx.new(|cx| connections::Connections::new(window, cx)))
+                .get_or_insert_with(|| {
+                    cx.new(|cx| connections::Connections::new(self.proxy_source.clone(), window, cx))
+                })
                 .clone()
                 .into(),
             Page::Rules => self
@@ -414,7 +460,7 @@ impl Workspace {
                 .into(),
             Page::Settings => self
                 .settings
-                .get_or_insert_with(|| cx.new(|cx| settings::Settings::new(window, cx)))
+                .get_or_insert_with(|| cx.new(|cx| settings::Settings::new(self.proxy_source.clone(), window, cx)))
                 .clone()
                 .into(),
         };
@@ -448,7 +494,7 @@ impl Workspace {
     pub(crate) fn open_test_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = self
             .settings
-            .get_or_insert_with(|| cx.new(|cx| settings::Settings::new(window, cx)));
+            .get_or_insert_with(|| cx.new(|cx| settings::Settings::new(self.proxy_source.clone(), window, cx)));
         settings.update(cx, |page, cx| {
             page.open_test_list(window, cx);
         });
@@ -458,7 +504,7 @@ impl Workspace {
         // Home opens the same editor in place, without changing the active page.
         let settings = self
             .settings
-            .get_or_insert_with(|| cx.new(|cx| settings::Settings::new(window, cx)));
+            .get_or_insert_with(|| cx.new(|cx| settings::Settings::new(self.proxy_source.clone(), window, cx)));
         settings.update(cx, |page, cx| {
             page.open_system(tun, window, cx);
         });
@@ -558,10 +604,14 @@ impl Workspace {
                 || old.language != new.language
             {
                 style::apply(new, cx.window_appearance(), cx);
+                view.invalidate_layout(cx);
                 desktop::refresh_titlebar();
             }
             if old.collapse_navbar != new.collapse_navbar {
                 view.collapsed = new.collapse_navbar.unwrap_or(false);
+            }
+            if !std::sync::Arc::ptr_eq(old, new) {
+                gpui::App::notify(cx, view.sidebar.entity_id());
             }
             view.snapshot = snapshot;
             view.update_meter(cx);
@@ -571,6 +621,7 @@ impl Workspace {
     }
 
     fn invalidate_rules(&mut self, cx: &mut Context<Self>) {
+        self.proxy_source.invalidate();
         self.rule_source = rules::RuleSource::default();
         if let Some(rules) = &self.rules {
             rules.update(cx, rules::Rules::invalidate);
@@ -581,12 +632,6 @@ impl Workspace {
     }
 
     pub(crate) fn changed(&mut self, event: FrontendEvent, cx: &mut Context<Self>) {
-        if matches!(
-            &event,
-            FrontendEvent::RefreshClash | FrontendEvent::ProfileChanged { .. } | FrontendEvent::RunStateChanged { .. }
-        ) {
-            self.invalidate_rules(cx);
-        }
         match event {
             // The strip below the page header shows this one, along with what to do about it.
             FrontendEvent::NoticeMessage {
@@ -599,6 +644,12 @@ impl Workspace {
                 }
             }
             FrontendEvent::RunStateChanged { state } => {
+                if self
+                    .core_run
+                    .changed(&state, CoreManager::global().current_core_readiness_generation())
+                {
+                    self.invalidate_rules(cx);
+                }
                 self.snapshot.state = state;
                 self.update_meter(cx);
                 self.refresh(cx);
@@ -608,7 +659,12 @@ impl Workspace {
                     self.refresh(cx);
                 }
             }
+            FrontendEvent::RefreshClash => {
+                self.invalidate_rules(cx);
+                self.refresh(cx);
+            }
             FrontendEvent::ProfileChanged { current_profile_id } => {
+                self.invalidate_rules(cx);
                 logging!(debug, Type::Config, "Profile changed to {current_profile_id}");
                 self.refresh(cx);
             }
@@ -617,8 +673,13 @@ impl Workspace {
                     self.refresh(cx);
                 }
             }
-            FrontendEvent::UpdateReadyChanged => cx.notify(),
-            FrontendEvent::RefreshProxyConfig if self.page != Page::Home && self.page != Page::Proxies => {}
+            FrontendEvent::UpdateReadyChanged => gpui::App::notify(cx, self.sidebar.entity_id()),
+            FrontendEvent::RefreshProxyConfig => {
+                self.proxy_source.invalidate();
+                if matches!(self.page, Page::Home | Page::Proxies | Page::Settings) {
+                    self.refresh(cx);
+                }
+            }
             _ => self.refresh(cx),
         }
     }
@@ -708,21 +769,34 @@ impl Workspace {
         }));
     }
 
+    fn invalidate_layout(&self, cx: &mut gpui::App) {
+        cx.notify(self.sidebar.entity_id());
+        cx.notify(self.meter.entity_id());
+        if let Some(home) = &self.home {
+            cx.notify(home.entity_id());
+        }
+        if let Some(proxies) = &self.proxies {
+            cx.notify(proxies.entity_id());
+        }
+    }
+
     fn collapse(&mut self, cx: &mut Context<Self>) {
+        self.invalidate_layout(cx);
         self.collapsed = !self.collapsed;
         let collapsed = self.collapsed;
         run(
             cx,
             async move {
-                cmd::patch_verge_config(IVerge {
+                feat::patch_verge_config(IVerge {
                     collapse_navbar: Some(collapsed),
                     ..Default::default()
                 })
                 .await?;
                 Ok(())
             },
-            move |this, result, _| {
+            move |this, result, cx| {
                 if let Err(err) = result {
+                    this.invalidate_layout(cx);
                     this.collapsed = this.snapshot.verge.collapse_navbar.unwrap_or(false);
                     error(err);
                 }
@@ -745,7 +819,7 @@ impl Workspace {
         run(
             cx,
             async {
-                cmd::exit_app().await;
+                feat::quit().await;
                 Ok(())
             },
             |view, _, _| view.quitting = false,
@@ -760,7 +834,7 @@ impl Workspace {
         run(
             cx,
             async move {
-                cmd::patch_verge_config(IVerge {
+                feat::patch_verge_config(IVerge {
                     menu_order: Some(menu_order),
                     ..Default::default()
                 })
@@ -843,7 +917,7 @@ impl Workspace {
 
     fn update_item(version: String, compact: bool, cx: &Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let label = format!("{} v{version}", tr("settings.modals.update.actions.update", "Update"));
+        let label = format!("{} v{version}", t!("settings.modals.update.actions.update"));
         let hint = new_version_label(&version);
         row()
             .id("update-ready")
@@ -874,17 +948,52 @@ impl Workspace {
             .on_click(cx.listener(move |view, _, window, cx| view.open_update(version.clone(), window, cx)))
     }
 
-    fn sidebar(&self, compact: bool, available_height: f32, cx: &Context<Self>) -> Div {
+    fn compact(&self, window: &Window) -> bool {
+        let size = window.viewport_size();
+        self.collapsed || size.width < px(760.) || size.height < px(570.)
+    }
+
+    fn meter_height(&self) -> f32 {
+        54. + if self.snapshot.verge.traffic_graph.unwrap_or(true) {
+            66.
+        } else {
+            0.
+        } + if self.snapshot.verge.enable_memory_usage.unwrap_or(true) {
+            30.
+        } else {
+            0.
+        }
+    }
+}
+
+struct Sidebar(gpui::WeakEntity<Workspace>);
+
+impl Render for Sidebar {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.0
+            .update(cx, |workspace, cx| {
+                Self::navigation(
+                    workspace,
+                    workspace.compact(window),
+                    window.viewport_size().height.into(),
+                    cx,
+                )
+            })
+            .unwrap_or_else(|_| div())
+    }
+}
+
+impl Sidebar {
+    fn navigation(workspace: &Workspace, compact: bool, available_height: f32, cx: &Context<Workspace>) -> Div {
         let theme = cx.theme();
-        let color = theme.foreground;
-        let unlocked = self.reorder;
-        let menu = Page::order(&self.snapshot.verge);
+        let unlocked = workspace.reorder;
+        let menu = Page::order(&workspace.snapshot.verge);
         let original = menu == Page::ALL;
         let owned = cx.weak_entity();
-        let heading = tr("layout.components.navigation.findPlaceholder", "Find a page or setting");
-        let logo_action = self.snapshot.verge.logo_action.as_deref().unwrap_or_default();
+        let heading = t!("layout.components.navigation.findPlaceholder");
+        let logo_action = workspace.snapshot.verge.logo_action.as_deref().unwrap_or_default();
         let hint = match logo_action {
-            "theme" => tr("settings.components.verge.basic.fields.themeMode", "Color Scheme"),
+            "theme" => t!("settings.components.verge.basic.fields.themeMode").to_string(),
             "home" => Page::Home.title(),
             "settings" => Page::Settings.title(),
             _ => format!("{heading} · {} K", finder::MODIFIER),
@@ -914,19 +1023,7 @@ impl Workspace {
                 )
             });
         let spacing = if compact { 8. } else { 6. };
-        let meter_height = if compact {
-            0.
-        } else {
-            54. + if self.snapshot.verge.traffic_graph.unwrap_or(true) {
-                66.
-            } else {
-                0.
-            } + if self.snapshot.verge.enable_memory_usage.unwrap_or(true) {
-                30.
-            } else {
-                0.
-            }
-        };
+        let meter_height = if compact { 0. } else { workspace.meter_height() };
         let item_height = ((available_height
             - 92.
             - (if show_finder { 46. } else { 0. })
@@ -936,7 +1033,7 @@ impl Workspace {
             / 8.)
             .clamp(36., if compact { 52. } else { 48. });
         let slots = motion::Slots::default();
-        let current = menu.iter().position(|page| *page == self.page).unwrap_or_default();
+        let current = menu.iter().position(|page| *page == workspace.page).unwrap_or_default();
         let selection = theme.primary.alpha(if theme.is_dark() { 0.18 } else { 0.11 });
         // Measure the rows and their highlight inside the same scrolled coordinate space.
         let entries = column()
@@ -952,7 +1049,7 @@ impl Workspace {
             .children(
                 menu.into_iter()
                     .enumerate()
-                    .map(|(n, page)| self.nav_item(page, n, compact, item_height, cx)),
+                    .map(|(n, page)| workspace.nav_item(page, n, compact, item_height, cx)),
             );
         let nav = column()
             .id("navigation")
@@ -966,15 +1063,9 @@ impl Workspace {
                 let restore = owned.clone();
                 menu.item(
                     PopupMenuItem::new(if compact {
-                        tr(
-                            "layout.components.navigation.menu.expandNavBar",
-                            "Expand navigation bar",
-                        )
+                        t!("layout.components.navigation.menu.expandNavBar")
                     } else {
-                        tr(
-                            "layout.components.navigation.menu.collapseNavBar",
-                            "Collapse navigation bar",
-                        )
+                        t!("layout.components.navigation.menu.collapseNavBar")
                     })
                     .on_click(move |_, _, cx| {
                         let _ = collapse.update(cx, |view, cx| view.collapse(cx));
@@ -982,52 +1073,44 @@ impl Workspace {
                 )
                 .item(
                     PopupMenuItem::new(if unlocked {
-                        tr("layout.components.navigation.menu.lock", "Lock menu order")
+                        t!("layout.components.navigation.menu.lock")
                     } else {
-                        tr("layout.components.navigation.menu.unlock", "Unlock menu order")
+                        t!("layout.components.navigation.menu.unlock")
                     })
                     .on_click(move |_, _, cx| {
                         let _ = reorder.update(cx, |view, cx| {
                             view.reorder = !view.reorder;
-                            cx.notify();
+                            gpui::App::notify(cx, view.sidebar.entity_id());
                         });
                     }),
                 )
                 .item(
-                    PopupMenuItem::new(tr(
-                        "layout.components.navigation.menu.restoreDefaultOrder",
-                        "Restore default order",
-                    ))
-                    .disabled(original)
-                    .on_click(move |_, _, cx| {
-                        let _ = restore.update(cx, |view, cx| view.set_order(Page::ALL.to_vec(), cx));
-                    }),
+                    PopupMenuItem::new(t!("layout.components.navigation.menu.restoreDefaultOrder"))
+                        .disabled(original)
+                        .on_click(move |_, _, cx| {
+                            let _ = restore.update(cx, |view, cx| view.set_order(Page::ALL.to_vec(), cx));
+                        }),
                 )
             });
         column()
-            .h_full()
-            .w(px(if compact { 72. } else { 200. }))
-            .flex_shrink_0()
+            .size_full()
             .gap_0()
-            .pb(px(8.))
-            .when(!compact, |side| side.border_r_1().border_color(color.alpha(0.06)))
-            .bg(style::paper(cx))
             .child(brand)
-            .when(self.reorder && !compact, |side| {
+            .when(workspace.reorder && !compact, |side| {
                 side.child(
                     div()
                         .mx_auto()
                         .p_1()
-                        .text_size(px(12.))
+                        .text_size(px(style::TEXT_SM))
                         .bg(theme.warning)
                         .text_color(theme.warning_foreground)
                         .rounded_md()
-                        .child(tr("layout.components.navigation.menu.reorderMode", "Menu reorder mode")),
+                        .child(t!("layout.components.navigation.menu.reorderMode")),
                 )
             })
             .child(nav)
             .when_some(update, |side, version| {
-                side.child(Self::update_item(version, compact, cx))
+                side.child(Workspace::update_item(version, compact, cx))
             })
             .when(show_finder, |side| {
                 side.child(
@@ -1051,25 +1134,26 @@ impl Workspace {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(13.))
+                                .text_size(px(style::TEXT_MD))
                                 .truncate()
-                                .child(tr("layout.components.navigation.find", "Search")),
+                                .child(t!("layout.components.navigation.find")),
                         )
                         .child(
                             div()
                                 .bg(theme.muted)
                                 .rounded(px(4.))
                                 .px(px(5.))
-                                .text_size(px(11.))
+                                .text_size(px(style::TEXT_XS))
                                 .line_height(px(20.))
                                 .child(format!("{} K", finder::MODIFIER)),
                         )
                         .on_click(cx.listener(|view, _, window, cx| view.open_finder(window, cx))),
                 )
             })
-            .when(!compact, |side| side.child(self.meter.clone()))
     }
+}
 
+impl Workspace {
     fn toast_view(&self, toast: &Toast, cx: &Context<Self>) -> Div {
         let color = if toast.error {
             cx.theme().danger
@@ -1134,7 +1218,7 @@ impl Render for NavDrag {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let size = window.viewport_size();
+        let compact = self.compact(window);
         let mut main = column()
             .relative()
             .flex_1()
@@ -1146,14 +1230,15 @@ impl Render for Workspace {
             .pr(px(1.));
         if let Some(page) = &self.active_view {
             // Meter samples should not reconstruct an unrelated list, form or editor.
-            main = main.child(
-                div()
-                    .flex_1()
-                    .w_full()
-                    .min_h_0()
-                    .overflow_hidden()
-                    .child(page.clone().cached(gpui::StyleRefinement::default().size_full())),
-            );
+            main = main.child(div().flex_1().w_full().min_h_0().overflow_hidden().child(
+                if matches!(self.page, Page::Home | Page::Proxies) {
+                    page.clone().into_any_element()
+                } else {
+                    page.clone()
+                        .cached(gpui::StyleRefinement::default().size_full())
+                        .into_any_element()
+                },
+            ));
         }
         if let Some(toast) = self.notices.front() {
             main = main.child(self.toast_view(toast, cx));
@@ -1169,11 +1254,33 @@ impl Render for Workspace {
             .font_family(cx.theme().font_family.clone())
             .text_size(px(16.))
             .line_height(px(24.))
-            .child(self.sidebar(
-                self.collapsed || size.width < px(760.) || size.height < px(570.),
-                size.height.into(),
-                cx,
-            ))
+            .child(
+                column()
+                    .h_full()
+                    .w(px(if compact { 72. } else { 200. }))
+                    .flex_shrink_0()
+                    .gap_0()
+                    .pb(px(8.))
+                    .when(!compact, |side| {
+                        side.border_r_1().border_color(cx.theme().foreground.alpha(0.06))
+                    })
+                    .bg(style::paper(cx))
+                    .child(
+                        self.sidebar
+                            .clone()
+                            .cached(gpui::StyleRefinement::default().w_full().flex_1().min_h_0()),
+                    )
+                    .when(!compact, |side| {
+                        side.child(
+                            self.meter.clone().cached(
+                                gpui::StyleRefinement::default()
+                                    .w_full()
+                                    .flex_shrink_0()
+                                    .h(px(self.meter_height())),
+                            ),
+                        )
+                    }),
+            )
             .child(main);
         #[cfg(windows)]
         let root = root.child(controls);
@@ -1190,18 +1297,12 @@ fn with_detail(text: String, detail: &str) -> String {
     }
 }
 
-fn fill(key: &str, fallback: &str, params: &[(&str, &str)]) -> String {
-    params.iter().fold(tr(key, fallback), |text, (name, value)| {
-        text.replace(&format!("{{{{{name}}}}}"), value)
-    })
-}
-
 /// Text for a backend notice, following the original frontend's notice table. Notices with
 /// pending state are taken here, so a notice is shown at most once; `None` means nothing to show.
 pub(crate) fn describe_notice(status: NoticeStatus, message: &str) -> Option<(String, bool)> {
     use NoticeStatus as S;
-    let error = |key: &str, fallback: &str| Some((with_detail(tr(key, fallback), message), true));
-    let info = |key: &str, fallback: &str| Some((with_detail(tr(key, fallback), message), false));
+    let error = |text: gpui::SharedString| Some((with_detail(text.to_string(), message), true));
+    let info = |text: gpui::SharedString| Some((with_detail(text.to_string(), message), false));
     let raw = |fallback: &str| {
         Some((
             if message.is_empty() {
@@ -1216,10 +1317,7 @@ pub(crate) fn describe_notice(status: NoticeStatus, message: &str) -> Option<(St
         S::ImportSubUrlOk => {
             desktop::navigate(Page::Profiles);
             Some((
-                tr(
-                    "shared.feedback.notifications.importSubscriptionSuccess",
-                    "Import subscription successful",
-                ),
+                t!("shared.feedback.notifications.importSubscriptionSuccess").to_string(),
                 false,
             ))
         }
@@ -1230,52 +1328,42 @@ pub(crate) fn describe_notice(status: NoticeStatus, message: &str) -> Option<(St
         S::SetConfigError => raw("Configuration could not be applied"),
         S::ReactivateProfilesError => raw("Could not apply profiles"),
         S::UpdateFailed => raw("Update failed"),
-        S::CoreStartError => cmd::get_core_startup_error().map(|failure| match failure {
+        S::CoreStartError => CoreManager::global().get_startup_error().map(|failure| match failure {
             crate::core::manager::CoreFailure::ServiceCoreStopped(detail) => (
                 with_detail(
-                    tr(
-                        "settings.feedback.errors.clash.serviceCoreStopped",
-                        "The service's core stopped unexpectedly",
-                    ),
+                    t!("settings.feedback.errors.clash.serviceCoreStopped").to_string(),
                     &detail,
                 ),
                 true,
             ),
             crate::core::manager::CoreFailure::StartFailed(detail) => (
-                with_detail(
-                    tr("settings.feedback.errors.clash.startFailed", "Failed to start the core"),
-                    &detail,
-                ),
+                with_detail(t!("settings.feedback.errors.clash.startFailed").to_string(), &detail),
                 true,
             ),
         }),
         S::ServiceCoreRepairRequired => {
             // The original asks to repair the service; the service settings hold that action.
-            if cmd::take_service_repair_notice() {
+            if service::take_service_repair_notice() {
                 desktop::open_core_settings();
             }
             None
         }
-        S::ServiceCoreAppDataNotOwned => cmd::take_service_owner_notice().map(|command| {
+        S::ServiceCoreAppDataNotOwned => service::take_service_owner_notice().map(|command| {
             (
                 format!(
                     "{} {command}",
-                    tr(
-                        "settings.feedback.notifications.clashService.appDataNotOwned",
-                        "The app data folder is not owned by your account. Run:"
-                    )
+                    t!("settings.feedback.notifications.clashService.appDataNotOwned")
                 ),
                 true,
             )
         }),
         S::ServiceCoreSidecarFallback => {
-            use crate::core::service::ServiceFallbackNotice as N;
-            match cmd::take_service_fallback_notice()? {
+            use service::ServiceFallbackNotice as N;
+            match service::take_service_fallback_notice()? {
                 N::CoreRejected(reason) => Some((
-                    fill(
-                        "settings.feedback.notifications.clashService.permissionFallback",
-                        "{{reason}} Switched to normal mode (Sidecar).",
-                        &[("reason", &reason)],
+                    format::template(
+                        &t!("settings.feedback.notifications.clashService.permissionFallback"),
+                        &[("{{reason}}", &reason)],
                     ),
                     true,
                 )),
@@ -1284,145 +1372,71 @@ pub(crate) fn describe_notice(status: NoticeStatus, message: &str) -> Option<(St
                     None
                 }
                 N::Unavailable => Some((
-                    tr(
-                        "settings.feedback.notifications.clashService.sidecarFallback",
-                        "The service could not start the core. Switched to Sidecar mode.",
-                    ),
+                    t!("settings.feedback.notifications.clashService.sidecarFallback").to_string(),
                     true,
                 )),
             }
         }
-        S::DnsOverrideAutoDisabled => cmd::take_dns_override_notice().then(|| {
+        S::DnsOverrideAutoDisabled => crate::config::dns::take_dns_override_notice()
+            .then(|| (t!("settings.modals.dns.protection.autoDisabled").to_string(), false)),
+        S::EnhanceDiscardedKeys => crate::enhance::take_discarded_keys_notice().map(|keys| {
             (
-                tr(
-                    "settings.modals.dns.protection.autoDisabled",
-                    "DNS Overwrite was disabled to preserve the custom DNS settings in the current subscription.",
-                ),
-                false,
-            )
-        }),
-        S::EnhanceDiscardedKeys => cmd::take_discarded_keys_notice().map(|keys| {
-            (
-                fill(
-                    "profiles.page.feedback.notices.discardedKeys",
-                    "Extensions wrote {{keys}}, which Settings manages, so those values were discarded",
-                    &[("keys", &keys)],
+                format::template(
+                    &t!("profiles.page.feedback.notices.discardedKeys"),
+                    &[("{{keys}}", &keys)],
                 ),
                 true,
             )
         }),
-        S::EnhanceRetiredKeys => cmd::take_retired_keys_notice().map(|keys| {
+        S::EnhanceRetiredKeys => crate::enhance::take_retired_keys_notice().map(|keys| {
             (
-                fill(
-                    "profiles.page.feedback.notices.retiredKeys",
-                    "{{keys}} in your extensions no longer does anything. Use Edit Rules, Edit Proxies or Edit Proxy Groups on the profile instead.",
-                    &[("keys", &keys)],
+                format::template(
+                    &t!("profiles.page.feedback.notices.retiredKeys"),
+                    &[("{{keys}}", &keys)],
                 ),
                 true,
             )
         }),
-        S::TunModeAutoDisabled => info(
-            "settings.sections.system.notifications.tunMode.autoDisabled",
-            "TUN Mode automatically disabled",
-        ),
-        S::TunModeAutoDisableFailed => error(
-            "settings.sections.system.notifications.tunMode.autoDisableFailed",
-            "Failed to disable TUN Mode automatically",
-        ),
-        S::AppRestartCoreStopFailed => error(
-            "layout.feedback.errors.restartCoreStopFailed",
-            "The core could not be stopped safely, so the restart was cancelled",
-        ),
-        S::AppQuitCoreStopFailed => error(
-            "layout.feedback.errors.quitCoreStopFailed",
-            "The core could not be stopped safely, so quitting was cancelled",
-        ),
-        S::UpdateWithClashProxy => info(
-            "settings.feedback.notifications.updater.withClashProxySuccess",
-            "Update with Clash proxy successfully",
-        ),
-        S::UpdateFailedEvenWithClash => error(
-            "settings.feedback.notifications.updater.withClashProxyFailed",
-            "Update failed even with Clash proxy",
-        ),
-        S::ConfigCoreChangeSuccess => info(
-            "settings.feedback.notifications.clash.changeSuccess",
-            "Core changed successfully",
-        ),
-        S::ConfigCoreChangeError => error(
-            "settings.feedback.notifications.clash.changeFailed",
-            "Failed to change core",
-        ),
+        S::TunModeAutoDisabled => info(t!("settings.sections.system.notifications.tunMode.autoDisabled")),
+        S::TunModeAutoDisableFailed => error(t!("settings.sections.system.notifications.tunMode.autoDisableFailed")),
+        S::AppRestartCoreStopFailed => error(t!("layout.feedback.errors.restartCoreStopFailed")),
+        S::AppQuitCoreStopFailed => error(t!("layout.feedback.errors.quitCoreStopFailed")),
+        S::UpdateWithClashProxy => info(t!("settings.feedback.notifications.updater.withClashProxySuccess")),
+        S::UpdateFailedEvenWithClash => error(t!("settings.feedback.notifications.updater.withClashProxyFailed")),
+        S::ConfigCoreChangeSuccess => info(t!("settings.feedback.notifications.clash.changeSuccess")),
+        S::ConfigCoreChangeError => error(t!("settings.feedback.notifications.clash.changeFailed")),
         S::MixedPortFallback => {
             let (old, new) = message.split_once(',').unwrap_or((message, ""));
             Some((
-                fill(
-                    "settings.modals.clashPort.messages.automaticFallback",
-                    "Port {{oldPort}} was in use, so this session runs on {{newPort}}.",
-                    &[("oldPort", old), ("newPort", new)],
+                format::template(
+                    &t!("settings.modals.clashPort.messages.automaticFallback"),
+                    &[("{{oldPort}}", old), ("{{newPort}}", new)],
                 ),
                 false,
             ))
         }
         S::MixedPortFallbackError => Some((
-            fill(
-                "settings.modals.clashPort.messages.automaticFallbackFailed",
-                "Automatic mixed proxy port fallback failed: {{error}}",
-                &[("error", message)],
+            format::template(
+                &t!("settings.modals.clashPort.messages.automaticFallbackFailed"),
+                &[("{{error}}", message)],
             ),
             true,
         )),
-        S::ConfigValidateBootError => error(
-            "shared.feedback.validation.config.bootFailed",
-            "Boot subscription configuration validation failed",
-        ),
-        S::ConfigValidateError => error(
-            "shared.feedback.validation.config.failed",
-            "Subscription configuration validation failed",
-        ),
+        S::ConfigValidateBootError => error(t!("shared.feedback.validation.config.bootFailed")),
+        S::ConfigValidateError => error(t!("shared.feedback.validation.config.failed")),
         S::ConfigValidateProcessTerminated => Some((
-            tr(
-                "shared.feedback.validation.config.processTerminated",
-                "The validation process was terminated",
-            ),
+            t!("shared.feedback.validation.config.processTerminated").to_string(),
             true,
         )),
-        S::ConfigValidateScriptError => error(
-            "shared.feedback.validation.script.fileError",
-            "Script file error, changes reverted",
-        ),
-        S::ConfigValidateScriptSyntaxError => error(
-            "shared.feedback.validation.script.syntaxError",
-            "Script syntax error, changes reverted",
-        ),
-        S::ConfigValidateScriptMissingMain => error(
-            "shared.feedback.validation.script.missingMain",
-            "Script error, changes reverted",
-        ),
-        S::ConfigValidateFileNotFound => error(
-            "shared.feedback.validation.script.fileNotFound",
-            "File missing, changes reverted",
-        ),
-        S::ConfigValidateYamlSyntaxError => error(
-            "shared.feedback.validation.yaml.syntaxError",
-            "YAML syntax error, changes reverted",
-        ),
-        S::ConfigValidateYamlReadError => error(
-            "shared.feedback.validation.yaml.readError",
-            "YAML read error, changes reverted",
-        ),
-        S::ConfigValidateYamlMappingError => error(
-            "shared.feedback.validation.yaml.mappingError",
-            "YAML mapping error, changes reverted",
-        ),
-        S::ConfigValidateMergeSyntaxError => error(
-            "shared.feedback.validation.merge.syntaxError",
-            "Merge file syntax error, changes reverted",
-        ),
-        S::ConfigValidateMergeMappingError => error(
-            "shared.feedback.validation.merge.mappingError",
-            "Merge file mapping error, changes reverted",
-        ),
+        S::ConfigValidateScriptError => error(t!("shared.feedback.validation.script.fileError")),
+        S::ConfigValidateScriptSyntaxError => error(t!("shared.feedback.validation.script.syntaxError")),
+        S::ConfigValidateScriptMissingMain => error(t!("shared.feedback.validation.script.missingMain")),
+        S::ConfigValidateFileNotFound => error(t!("shared.feedback.validation.script.fileNotFound")),
+        S::ConfigValidateYamlSyntaxError => error(t!("shared.feedback.validation.yaml.syntaxError")),
+        S::ConfigValidateYamlReadError => error(t!("shared.feedback.validation.yaml.readError")),
+        S::ConfigValidateYamlMappingError => error(t!("shared.feedback.validation.yaml.mappingError")),
+        S::ConfigValidateMergeSyntaxError => error(t!("shared.feedback.validation.merge.syntaxError")),
+        S::ConfigValidateMergeMappingError => error(t!("shared.feedback.validation.merge.mappingError")),
     }
 }
 
@@ -1439,12 +1453,9 @@ pub(crate) fn pending_notices() -> Vec<(String, bool)> {
     .into_iter()
     .filter_map(|status| describe_notice(status, ""))
     .collect();
-    if cmd::take_core_fallback_notice() {
+    if crate::config::take_core_fallback_notice() {
         notices.push((
-            tr(
-                "settings.feedback.notifications.clash.coreFallback",
-                "Mihomo Alpha is no longer bundled with the app, so the core was switched back to Mihomo.",
-            ),
+            t!("settings.feedback.notifications.clash.coreFallback").to_string(),
             false,
         ));
     }
@@ -1454,6 +1465,34 @@ pub(crate) fn pending_notices() -> Vec<(String, bool)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_new_core_run_invalidates_loaded_rules() {
+        let mut state = RunStateView {
+            mode: RunningMode::NotRunning,
+            service_unavailable_reason: None,
+            is_admin: false,
+            op_in_flight: false,
+            service_usable: true,
+            tun_capable: true,
+            service_needs_attention: false,
+        };
+        let mut run = CoreRun::new(&state, None);
+        state.op_in_flight = true;
+        assert!(!run.changed(&state, None));
+        state.mode = RunningMode::Service;
+        assert!(run.changed(&state, Some(1)));
+        state.op_in_flight = false;
+        assert!(!run.changed(&state, Some(1)));
+        state.service_needs_attention = true;
+        assert!(!run.changed(&state, Some(1)));
+        assert!(run.changed(&state, Some(3)));
+        state.mode = RunningMode::Sidecar;
+        assert!(run.changed(&state, Some(3)));
+        state.mode = RunningMode::NotRunning;
+        assert!(run.changed(&state, None));
+    }
+
     #[test]
     fn restored_routes_and_partial_menu_order_keep_every_page_reachable() {
         let config = IVerge {

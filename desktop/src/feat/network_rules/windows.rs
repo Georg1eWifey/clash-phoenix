@@ -93,7 +93,7 @@ unsafe impl Send for Monitor {}
 impl Monitor {
     pub(super) fn start() -> Result<Self> {
         let mut handle = HANDLE::default();
-        unsafe { NotifyIpInterfaceChange(AF_UNSPEC, Some(changed), None, 0, &mut handle) }.ok()?;
+        unsafe { NotifyIpInterfaceChange(AF_UNSPEC, Some(changed), None, false, &mut handle) }.ok()?;
         Ok(Self(handle))
     }
 }

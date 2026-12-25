@@ -13,6 +13,7 @@ use crate::{
 };
 use anyhow::Context as _;
 use phoenix_logging::{Type, logging};
+use phoenix_mihomo::proxy_view::{ProxyViewV1, load_proxy_view};
 use std::env;
 
 pub async fn toggle_system_proxy() -> Option<bool> {
@@ -93,6 +94,17 @@ pub async fn toggle_tun_mode(not_save_file: Option<bool>) -> bool {
             current
         }
     }
+}
+
+pub async fn get_proxy_view() -> anyhow::Result<ProxyViewV1> {
+    let runtime = Config::runtime().await.latest_arc();
+    let view = load_proxy_view(
+        runtime.config.as_ref(),
+        super::selectable_proxies(),
+        handle::Handle::mihomo().get_proxy_providers(),
+    )
+    .await?;
+    Ok(view)
 }
 
 pub async fn copy_clash_env() -> anyhow::Result<()> {

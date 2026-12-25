@@ -7,13 +7,11 @@
     "delete": "Удалить",
     "edit": "Редактировать",
     "new": "Новый",
-    "enable": "Включить",
     "upgrade": "Обновить",
     "restart": "Перезапустить",
     "resetToDefault": "Сбросить настройки",
     "refresh": "Обновить",
     "retry": "Повторить",
-    "refreshPage": "Обновить страницу",
     "showDetails": "Показать подробности",
     "hideDetails": "Скрыть подробности",
     "listView": "Отображать в виде списка",
@@ -32,7 +30,6 @@
   "labels": {
     "updateAt": "Обновлено в",
     "timeout": "Тайм-аут",
-    "icon": "Иконка",
     "name": "Название",
     "readOnly": "Только для чтения",
     "expireTime": "Время окончания",
@@ -40,7 +37,6 @@
     "usedTotal": "Использовано / Всего",
     "from": "От",
     "password": "Пароль",
-    "retryAttempts": "Число попыток",
     "downloaded": "Скачано",
     "uploaded": "Загружено",
     "unsaved": "Не сохранено"
@@ -48,7 +44,6 @@
   "statuses": {
     "enabled": "Включено",
     "disabled": "Отключено",
-    "saving": "Сохранение...",
     "empty": "Пусто",
     "loading": "Загрузка...",
     "unsaved": "Несохранённые изменения",
@@ -86,19 +81,7 @@
   },
   "feedback": {
     "errors": {
-      "unexpected": "Что-то пошло не так",
-      "label": "Ошибка",
-      "unknown": "Неизвестная ошибка",
-      "details": "Сведения об ошибке",
-      "stack": "Стек ошибки",
-      "trafficUnavailable": "Данные трафика недоступны",
-      "operationFailed": "Не удалось выполнить операцию",
-      "trafficStats": "Ошибка статистики трафика",
-      "trafficStatsDescription": "Компонент статистики трафика столкнулся с ошибкой и был отключён во избежание сбоев."
-    },
-    "notices": {
-      "raw": "{{message}}",
-      "prefixedRaw": "{{prefix}} {{message}}"
+      "label": "Ошибка"
     },
     "notifications": {
       "importSuccess": "Профиль успешно импортирован",
@@ -110,8 +93,7 @@
       "common": {
         "copySuccess": "Скопировано",
         "saveSuccess": "Конфигурация успешно сохранена",
-        "saveFailed": "Не удалось сохранить конфигурацию",
-        "refreshFailed": "Не удалось обновить"
+        "saveFailed": "Не удалось сохранить конфигурацию"
       }
     },
     "validation": {
@@ -140,7 +122,6 @@
   "filters": {
     "logLevels": {
       "all": "ALL",
-      "debug": "DEBUG",
       "info": "INFO",
       "warn": "WARN",
       "error": "ERROR"

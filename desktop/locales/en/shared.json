@@ -7,13 +7,11 @@
     "delete": "Delete",
     "edit": "Edit",
     "new": "New",
-    "enable": "Enable",
     "upgrade": "Upgrade",
     "restart": "Restart",
     "resetToDefault": "Reset to Default",
     "refresh": "Refresh",
     "retry": "Retry",
-    "refreshPage": "Refresh Page",
     "showDetails": "Show Details",
     "hideDetails": "Hide Details",
     "listView": "List View",
@@ -32,7 +30,6 @@
   "labels": {
     "updateAt": "Update At",
     "timeout": "Timeout",
-    "icon": "Icon",
     "name": "Name",
     "readOnly": "ReadOnly",
     "expireTime": "Expire Time",
@@ -40,7 +37,6 @@
     "usedTotal": "Used / Total",
     "from": "From",
     "password": "Password",
-    "retryAttempts": "Retry attempts",
     "downloaded": "Downloaded",
     "uploaded": "Uploaded",
     "unsaved": "Unsaved"
@@ -48,7 +44,6 @@
   "statuses": {
     "enabled": "Enabled",
     "disabled": "Disabled",
-    "saving": "Saving...",
     "empty": "Empty",
     "loading": "Loading...",
     "unsaved": "Unsaved changes",
@@ -86,19 +81,7 @@
   },
   "feedback": {
     "errors": {
-      "unexpected": "Something went wrong",
-      "label": "Error",
-      "unknown": "Unknown error",
-      "details": "Error details",
-      "stack": "Error stack",
-      "trafficUnavailable": "Traffic data unavailable",
-      "operationFailed": "The operation failed",
-      "trafficStats": "Traffic Statistics Error",
-      "trafficStatsDescription": "The traffic statistics component encountered an error and has been disabled to prevent crashes."
-    },
-    "notices": {
-      "raw": "{{message}}",
-      "prefixedRaw": "{{prefix}} {{message}}"
+      "label": "Error"
     },
     "notifications": {
       "importSuccess": "Profile Imported Successfully",
@@ -110,8 +93,7 @@
       "common": {
         "copySuccess": "Copy Success",
         "saveSuccess": "Configuration saved successfully",
-        "saveFailed": "Failed to save configuration",
-        "refreshFailed": "Refresh failed; showing last loaded value"
+        "saveFailed": "Failed to save configuration"
       }
     },
     "validation": {
@@ -140,7 +122,6 @@
   "filters": {
     "logLevels": {
       "all": "ALL",
-      "debug": "DEBUG",
       "info": "INFO",
       "warn": "WARN",
       "error": "ERROR"

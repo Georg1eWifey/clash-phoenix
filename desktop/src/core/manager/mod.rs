@@ -68,7 +68,7 @@ fn claim_core_readiness_generation(state: &AtomicU64, captured_generation: u64) 
         .is_ok()
 }
 
-#[derive(Clone, Copy, Debug, serde::Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunningMode {
     Service,
     Sidecar,
@@ -86,8 +86,7 @@ impl fmt::Display for RunningMode {
 }
 
 /// Why the Core is not running, kept until a Core starts again.
-#[derive(Clone, Debug, serde::Serialize, PartialEq, Eq)]
-#[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CoreFailure {
     StartFailed(String),
     ServiceCoreStopped(String),
@@ -243,16 +242,6 @@ impl CoreManager {
 
     pub(crate) fn is_updating_config(&self) -> bool {
         self.config_update_in_progress.load(Ordering::Acquire)
-    }
-
-    pub(crate) fn try_start_config_update(&self) -> bool {
-        !self.config_update_in_progress.swap(true, Ordering::AcqRel)
-    }
-
-    pub(crate) fn finish_config_update(&self) {
-        self.config_update_in_progress.store(false, Ordering::Release);
-        // The caller may still hold the config write lock that synchronization needs.
-        crate::config::Config::request_dns_override_sync();
     }
 
     #[tracing::instrument(skip_all, level = "info", fields(retries = 0))]

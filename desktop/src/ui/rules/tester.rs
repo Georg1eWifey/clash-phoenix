@@ -2,7 +2,9 @@ use super::{RuleBook, Rules};
 use crate::{
     feat::rule_test::{self, Answer, Decision},
     ui::{
-        kit::{button, column, muted, row, run, tr},
+        format,
+        kit::{self, button, column, muted, row, run},
+        locale::t,
         search::Filter,
     },
 };
@@ -29,7 +31,7 @@ pub(super) struct Tester {
 
 impl Tester {
     pub fn new(window: &mut Window, cx: &mut Context<Rules>) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("rules.test.site", "Domain, URL or IP")));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("rules.test.site")));
         cx.subscribe(&input, |view, _, event: &InputEvent, cx| {
             match event {
                 InputEvent::PressEnter { .. } => view.start_test(cx),
@@ -85,11 +87,8 @@ impl Rules {
         let book = std::sync::Arc::clone(&self.book);
         let (send, cancel) = oneshot::channel();
         self.tester.cancel = Some(send);
-        let invalid = tr("rules.test.invalid", "Enter a domain, URL or IP with a valid port.");
-        let timed_out = tr(
-            "rules.test.timeout",
-            "The core did not report a route within 10 seconds.",
-        );
+        let invalid = t!("rules.test.invalid").to_string();
+        let timed_out = t!("rules.test.timeout").to_string();
         run(
             cx,
             async move {
@@ -130,41 +129,42 @@ impl Rules {
                 row()
                     .child(div().flex_1().min_w_0().child(Input::new(&self.tester.input).small()))
                     .child(
-                        button("run-test", tr("rules.test.run", "Test"))
+                        button("run-test", t!("rules.test.run"))
                             .primary()
-                            .loading(self.tester.cancel.is_some())
+                            .when(self.tester.cancel.is_some(), |button| {
+                                kit::loading_primary_button(button, cx)
+                            })
                             .on_click(cx.listener(|view, _, _, cx| view.start_test(cx))),
                     ),
             )
-            .child(muted(
-                tr(
-                    "rules.test.hint",
-                    "Briefly connects to the site as Clash Phoenix. Rules for other apps don’t apply.",
-                ),
-                cx,
-            ));
+            .child(muted(t!("rules.test.hint"), cx));
         match &self.tester.result {
             None => {}
             Some(Err(message)) => {
                 panel = panel.child(muted(message.clone(), cx).text_color(cx.theme().danger).line_clamp(2))
             }
             Some(Ok((answer, index))) => {
-                let title = match &answer.decision {
-                    Decision::Matched { kind, payload } => format!("{kind}  {payload}"),
-                    Decision::NoMatch => tr("rules.test.none", "No rule matched"),
+                let title: gpui::SharedString = match &answer.decision {
+                    Decision::Matched { kind, payload } => format!("{kind}  {payload}").into(),
+                    Decision::NoMatch => t!("rules.test.none"),
                     Decision::Bypass => {
-                        tr("rules.test.bypass", "{{mode}} mode skips rules").replace("{{mode}}", &answer.policy)
+                        format::template(&t!("rules.test.bypass"), &[("{{mode}}", &answer.policy)]).into()
                     }
                 };
-                let route = tr("rules.test.route", "Policy {{policy}}  →  Node {{node}}")
-                    .replace("{{policy}}", &answer.policy)
-                    .replace("{{node}}", answer.node.as_deref().unwrap_or("—"));
+                let route: gpui::SharedString = format::template(
+                    &t!("rules.test.route"),
+                    &[
+                        ("{{policy}}", &answer.policy),
+                        ("{{node}}", answer.node.as_deref().unwrap_or("—")),
+                    ],
+                )
+                .into();
                 let status = if answer.failed {
-                    Some(tr("rules.test.failed", "The site could not be reached."))
+                    Some(t!("rules.test.failed"))
                 } else if matches!(answer.decision, Decision::Matched { .. })
                     && matches!(answer.node.as_deref(), Some("REJECT" | "REJECT-DROP"))
                 {
-                    Some(tr("rules.test.rejected", "The rule refused this connection."))
+                    Some(t!("rules.test.rejected"))
                 } else {
                     None
                 };
@@ -190,7 +190,7 @@ impl Rules {
                                     r.child(
                                         button("jump-to-rule", format!("#{}", i + 1))
                                             .small()
-                                            .tooltip(tr("rules.test.show", "Show rule"))
+                                            .tooltip(t!("rules.test.show"))
                                             .on_click(
                                                 cx.listener(move |view, _, window, cx| view.show_match(i, window, cx)),
                                             ),

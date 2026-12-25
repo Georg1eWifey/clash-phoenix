@@ -1,38 +1,31 @@
 use super::model::{ClashModeKind, chainable_nodes};
-use crate::cmd;
 use crate::config::{Config, IProfiles, IVerge};
-use crate::core::handle::Handle;
-use crate::core::manager::RunningMode;
-use phoenix_draft::SharedDraft;
-use phoenix_proxy_view::{ProxyViewV1, RecordId};
+use crate::core::{handle::Handle, manager::RunningMode, runstate::RUN_STATE, service::sync_reloaded_providers};
+use phoenix_mihomo::proxy_view::{ProxyViewV1, RecordId};
+use phoenix_task::draft::SharedDraft;
 use std::{collections::HashSet, sync::Arc};
 
 pub(super) struct ProxiesSnapshot {
     /// The view and those of its nodes that a chain may dial through.
     pub(super) proxy_view: Result<(Arc<ProxyViewV1>, HashSet<RecordId>), String>,
     pub(super) mode: Option<ClashModeKind>,
-    pub(super) profiles: Option<SharedDraft<IProfiles>>,
-    pub(super) verge: Option<SharedDraft<IVerge>>,
+    pub(super) profiles: SharedDraft<IProfiles>,
+    pub(super) verge: SharedDraft<IVerge>,
     pub(super) running_mode: RunningMode,
 }
 
-pub(super) async fn fetch_snapshot() -> ProxiesSnapshot {
+pub(super) async fn fetch_snapshot(proxies: crate::ui::proxy_source::ProxyRead) -> ProxiesSnapshot {
     let mihomo = Handle::mihomo();
-    let (proxy_view_res, base_cfg_res, saved_mode_res, profiles_res, verge_res, runtime_state_res) = tokio::join!(
-        cmd::get_proxy_view(),
-        mihomo.get_base_config(),
-        cmd::get_clash_mode(),
-        cmd::get_profiles(),
-        cmd::get_verge_config(),
-        cmd::get_runtime_state(),
-    );
+    let (proxy_view_res, base_cfg_res, state) =
+        tokio::join!(proxies.load(), mihomo.get_base_config(), RUN_STATE.settled(),);
 
     let live_mode = base_cfg_res
         .ok()
         .and_then(|cfg| ClashModeKind::parse(&cfg.mode.to_string()));
-    let saved_mode = saved_mode_res
-        .ok()
-        .flatten()
+    let saved_mode = Config::clash()
+        .await
+        .data_arc()
+        .get_mode()
         .and_then(|mode| ClashModeKind::parse(&mode));
 
     let runtime = Config::runtime().await.data_arc();
@@ -53,18 +46,16 @@ pub(super) async fn fetch_snapshot() -> ProxiesSnapshot {
     let proxy_view = proxy_view_res
         .map(|view| {
             let chainable = chainable_nodes(&view, runtime_names);
-            (Arc::new(view), chainable)
+            (view, chainable)
         })
         .map_err(|err| err.to_string());
-
-    let running_mode = runtime_state_res.map_or(RunningMode::NotRunning, |state| state.mode);
 
     ProxiesSnapshot {
         proxy_view,
         mode: live_mode.or(saved_mode).or(runtime_mode),
-        profiles: profiles_res.ok(),
-        verge: verge_res.ok(),
-        running_mode,
+        profiles: Config::profiles().await.data_arc(),
+        verge: Config::verge().await.data_arc(),
+        running_mode: state.mode,
     }
 }
 
@@ -75,7 +66,7 @@ pub(super) struct ProviderBatchResult {
 
 pub(super) async fn update_single_provider(name: String) -> anyhow::Result<()> {
     Handle::mihomo().update_proxy_provider(&name).await?;
-    cmd::sync_runtime_providers();
+    sync_reloaded_providers();
     Ok(())
 }
 
@@ -92,7 +83,7 @@ pub(super) async fn update_all_providers(names: Vec<String>) -> ProviderBatchRes
     }
 
     if !succeeded.is_empty() {
-        cmd::sync_runtime_providers();
+        sync_reloaded_providers();
     }
 
     ProviderBatchResult { succeeded, failed }

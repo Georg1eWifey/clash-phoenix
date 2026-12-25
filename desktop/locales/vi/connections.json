@@ -28,8 +28,7 @@
       "closeConnection": "Đóng kết nối"
     },
     "columnManager": {
-      "title": "Cột hiển thị",
-      "dragHandle": "Tay nắm kéo"
+      "title": "Cột hiển thị"
     }
   },
   "ruleDialog": {
@@ -47,7 +46,6 @@
     "applyFailed": "Không áp dụng được quy tắc. Lựa chọn của bạn vẫn được giữ.",
     "unsupportedValue": "Giá trị này chứa ký tự không thể dùng trong quy tắc nhanh.",
     "saved": "Đã lưu quy tắc và áp dụng cấu hình.",
-    "noMetadata": "Kết nối này không có thông tin tên miền, tiến trình hoặc IP để tạo quy tắc.",
     "noProfile": "Không có cấu hình đang dùng nào cho phép sửa phần mở rộng quy tắc.",
     "entry": "Cấu hình quy tắc…",
     "modifyTitle": "Sửa quy tắc",

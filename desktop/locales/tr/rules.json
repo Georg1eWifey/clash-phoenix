@@ -19,10 +19,6 @@
   "feedback": {
     "notifications": {
       "provider": {
-        "updateSuccess": "{{name}} başarıyla güncellendi",
-        "updateFailed": "{{name}} güncellenemedi: {{message}}",
-        "genericError": "Güncelleme başarısız oldu: {{message}}",
-        "none": "Güncellenecek sağlayıcı yok",
         "allUpdated": "Tüm sağlayıcılar başarıyla güncellendi"
       }
     }

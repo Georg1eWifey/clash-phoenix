@@ -2,8 +2,8 @@ use anyhow::Result;
 use serde::Serialize;
 use std::{
     fmt,
-    hash::{DefaultHasher, Hash as _, Hasher as _},
     mem::DropGuard,
+    path::PathBuf,
     sync::LazyLock,
     sync::atomic::{AtomicBool, Ordering},
 };
@@ -17,34 +17,48 @@ use crate::utils::{dirs, help};
 use phoenix_logging::{Type, logging};
 use phoenix_profile_script::MainDeclaration;
 
+mod cache;
+use cache::{Fingerprint, ValidationCache};
+
 const SYNTAX_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// The first check may download geo databases, which takes a while on a slow connection.
 const CORE_CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
 
-static LAST_VALIDATED: LazyLock<parking_lot::Mutex<Option<u64>>> = LazyLock::new(|| parking_lot::Mutex::new(None));
+static ACCEPTED: LazyLock<ValidationCache> = LazyLock::new(|| ValidationCache::load(accepted_file()));
 
-async fn validation_fingerprint(yaml: &str) -> u64 {
-    let core = Config::verge().await.latest_arc().get_valid_clash_core();
-    let mut hasher = DefaultHasher::new();
-    yaml.hash(&mut hasher);
-    core.as_str().hash(&mut hasher);
-    let binary = dirs::clash_core_path(core.as_str());
-    // The test run reads geo databases from the app dir; a geo update must revalidate.
-    let geo = dirs::app_home_dir().into_iter().flat_map(|dir| {
-        phoenix_runtime_bundle::GEO_ASSETS
-            .iter()
-            .map(move |asset| dir.join(asset))
-    });
-    for path in binary.into_iter().chain(geo) {
-        match std::fs::metadata(&path) {
-            Ok(meta) => {
-                meta.len().hash(&mut hasher);
-                meta.modified().ok().hash(&mut hasher);
-            }
-            Err(_) => 0u8.hash(&mut hasher),
-        }
+/// Tests and previews must not leave verdicts behind for the installed app.
+fn accepted_file() -> Option<PathBuf> {
+    if cfg!(test) || crate::desktop::is_preview() {
+        return None;
     }
-    hasher.finish()
+    Some(dirs::app_home_dir().ok()?.join(".validated-configs.json"))
+}
+
+const fn check_args<'a>(app_dir: &'a str, config_path: &'a str) -> [&'a str; 5] {
+    ["-t", "-d", app_dir, "-f", config_path]
+}
+
+async fn validation_fingerprint(yaml: &str, check_path: &str) -> Option<Fingerprint> {
+    let (yaml, check_path) = (yaml.to_owned(), check_path.to_owned());
+    let core = Config::verge().await.latest_arc().get_valid_clash_core();
+    let app_dir = dirs::app_home_dir().ok()?;
+    let geo = phoenix_config_render::runtime_bundle::GEO_ASSETS
+        .iter()
+        .map(|asset| app_dir.join(asset))
+        .collect::<Vec<_>>();
+    let core_path = dirs::clash_core_path(core.as_str()).ok()?;
+    // Parses the configuration and looks up every file it names.
+    crate::process::AsyncHandler::spawn_blocking(move || {
+        Fingerprint::new(
+            &yaml,
+            &check_args(dirs::path_to_str(&app_dir).ok()?, &check_path),
+            &core_path,
+            &app_dir,
+            &geo,
+        )
+    })
+    .await
+    .ok()?
 }
 
 pub struct CoreConfigValidator {
@@ -346,7 +360,7 @@ impl CoreConfigValidator {
         let mut command = crate::core::manager::core_command(clash_core.as_str()).map_err(|error| {
             anyhow::anyhow!("failed to build validation command for core {clash_core:?}: {error:#}")
         })?;
-        command.args(["-t", "-d", app_dir_str, "-f", config_path]);
+        command.args(check_args(app_dir_str, config_path));
         let output = run_check(command, CORE_CHECK_TIMEOUT).await.map_err(|error| {
             anyhow::anyhow!(
                 "failed to run validation core {clash_core:?} for config {config_path:?} in data directory {}: {error:#}",
@@ -416,17 +430,21 @@ impl CoreConfigValidator {
 
         // The test run reads the app dir, which never sees updates made by a service core.
         crate::core::service::sync_runtime_geo_by_service().await;
-        let fingerprint = validation_fingerprint(yaml).await;
-        if *LAST_VALIDATED.lock() == Some(fingerprint) {
-            logging!(info, Type::Validate, "配置与上次通过验证的字节一致，跳过内核检查");
+        let check_path = dirs::app_home_dir()?.join(crate::constants::files::CHECK_CONFIG);
+        let check_path_str = dirs::path_to_str(&check_path)?;
+        // Taken before the check, so a core or database replaced during it needs a new one.
+        let fingerprint = validation_fingerprint(yaml, check_path_str).await;
+        if fingerprint.as_ref().is_some_and(|known| ACCEPTED.contains(known)) {
+            logging!(info, Type::Validate, "配置与此前通过验证的字节一致，跳过内核检查");
             return Ok(ValidationOutcome::Valid);
         }
 
-        let check_path = dirs::app_home_dir()?.join(crate::constants::files::CHECK_CONFIG);
         help::save_yaml_str(&check_path, yaml, None).await?;
-        let outcome = Self::validate_config_internal_outcome(dirs::path_to_str(&check_path)?).await?;
+        let outcome = Self::validate_config_internal_outcome(check_path_str).await?;
         if outcome.is_valid() {
-            *LAST_VALIDATED.lock() = Some(fingerprint);
+            if let Some(fingerprint) = fingerprint {
+                ACCEPTED.insert(fingerprint).await;
+            }
             let _ = fs::remove_file(&check_path).await;
         }
         Ok(outcome)

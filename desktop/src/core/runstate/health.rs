@@ -14,16 +14,6 @@ pub enum ServiceHealth {
 }
 
 impl ServiceHealth {
-    const fn kind(&self) -> ServiceHealthKind {
-        match self {
-            Self::Unknown => ServiceHealthKind::Unknown,
-            Self::Ready => ServiceHealthKind::Ready,
-            Self::NotInstalled => ServiceHealthKind::NotInstalled,
-            Self::VersionMismatch => ServiceHealthKind::VersionMismatch,
-            Self::Unavailable(_) => ServiceHealthKind::Unavailable,
-        }
-    }
-
     fn reason(&self) -> Option<String> {
         match self {
             Self::Unavailable(reason) => Some(reason.clone()),
@@ -32,8 +22,7 @@ impl ServiceHealth {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PendingAction {
     Install,
     Uninstall,
@@ -53,6 +42,47 @@ pub struct RunState {
 }
 
 impl RunState {
+    /// Health, unless a requested action or an accepted Sidecar decides how the Core runs instead.
+    #[must_use]
+    pub const fn deciding_health(&self) -> Option<&ServiceHealth> {
+        if self.pending.is_some() || self.sidecar_allowed {
+            None
+        } else {
+            Some(&self.health)
+        }
+    }
+
+    /// Whether the user may settle on Sidecar for this session, now or while it already runs.
+    #[must_use]
+    pub const fn sidecar_may_continue(&self) -> bool {
+        let unanswered = matches!(self.pending, Some(PendingAction::Install)) || self.sidecar_allowed;
+        match self.mode {
+            RunningMode::Service => false,
+            RunningMode::Sidecar => unanswered || matches!(self.deciding_health(), Some(ServiceHealth::Unavailable(_))),
+            RunningMode::NotRunning => {
+                unanswered
+                    || matches!(
+                        self.deciding_health(),
+                        Some(
+                            ServiceHealth::NotInstalled
+                                | ServiceHealth::VersionMismatch
+                                | ServiceHealth::Unavailable(_)
+                        )
+                    )
+            }
+        }
+    }
+
+    /// What stands between the Core and the Service, for logs and error details.
+    #[must_use]
+    pub fn describe_service(&self) -> String {
+        match (self.pending, self.deciding_health()) {
+            (Some(action), _) => format!("{action:?} requested"),
+            (None, Some(health)) => format!("{health:?}"),
+            (None, None) => "Sidecar allowed".to_owned(),
+        }
+    }
+
     #[must_use]
     pub const fn service_ready(&self) -> bool {
         matches!(self.health, ServiceHealth::Ready)
@@ -105,10 +135,7 @@ impl RunState {
     pub fn to_view(&self) -> RunStateView {
         RunStateView {
             mode: self.mode,
-            service: self.health.kind(),
             service_unavailable_reason: self.health.reason(),
-            pending_action: self.pending,
-            sidecar_allowed: self.sidecar_allowed,
             is_admin: self.is_admin,
             op_in_flight: self.op_in_flight,
             service_usable: self.service_usable(),
@@ -118,14 +145,10 @@ impl RunState {
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct RunStateView {
     pub mode: RunningMode,
-    pub service: ServiceHealthKind,
     pub service_unavailable_reason: Option<String>,
-    pub pending_action: Option<PendingAction>,
-    pub sidecar_allowed: bool,
     pub is_admin: bool,
     pub op_in_flight: bool,
     pub service_usable: bool,
@@ -173,6 +196,62 @@ mod tests {
             mode: RunningMode::NotRunning,
             is_admin,
             op_in_flight,
+        }
+    }
+
+    #[test]
+    fn a_request_or_an_accepted_sidecar_outranks_health() {
+        let mut run_state = state(ServiceHealth::Ready, false, false);
+        assert_eq!(run_state.deciding_health(), Some(&ServiceHealth::Ready));
+
+        run_state.sidecar_allowed = true;
+        assert_eq!(run_state.deciding_health(), None);
+
+        run_state.sidecar_allowed = false;
+        run_state.pending = Some(PendingAction::Reinstall);
+        assert_eq!(run_state.deciding_health(), None);
+    }
+
+    #[test]
+    fn sidecar_may_continue_only_where_the_service_cannot_take_the_core() {
+        let run_state = |mode, health, pending, sidecar_allowed| RunState {
+            mode,
+            pending,
+            sidecar_allowed,
+            ..state(health, false, false)
+        };
+        let unavailable = || ServiceHealth::Unavailable("offline".into());
+
+        // (state, while stopped, while a Sidecar already runs)
+        for (health, pending, allowed, stopped, sidecar) in [
+            (ServiceHealth::NotInstalled, None, false, true, false),
+            (ServiceHealth::VersionMismatch, None, false, true, false),
+            (unavailable(), None, false, true, true),
+            (ServiceHealth::NotInstalled, None, true, true, true),
+            (
+                ServiceHealth::NotInstalled,
+                Some(PendingAction::Install),
+                false,
+                true,
+                true,
+            ),
+            (ServiceHealth::Unknown, None, false, false, false),
+            (ServiceHealth::Ready, None, false, false, false),
+            (unavailable(), Some(PendingAction::Uninstall), false, false, false),
+            (unavailable(), Some(PendingAction::Reinstall), false, false, false),
+            (unavailable(), Some(PendingAction::ForceReinstall), false, false, false),
+        ] {
+            for (mode, expected) in [
+                (RunningMode::NotRunning, stopped),
+                (RunningMode::Sidecar, sidecar),
+                (RunningMode::Service, false),
+            ] {
+                assert_eq!(
+                    run_state(mode, health.clone(), pending, allowed).sidecar_may_continue(),
+                    expected,
+                    "{mode} {health:?} {pending:?} {allowed}"
+                );
+            }
         }
     }
 
@@ -232,9 +311,7 @@ mod tests {
 
         let view = run_state.to_view();
 
-        assert_eq!(view.service, ServiceHealthKind::Unavailable);
         assert_eq!(view.service_unavailable_reason.as_deref(), Some("socket refused"));
-        assert_eq!(view.pending_action, Some(PendingAction::Reinstall));
         assert!(view.tun_capable, "elevation alone makes TUN possible");
         assert!(!view.service_usable);
         assert!(view.service_needs_attention);
@@ -244,7 +321,6 @@ mod tests {
     fn a_healthy_view_reports_no_unavailable_reason() {
         let view = state(ServiceHealth::Ready, false, false).to_view();
 
-        assert_eq!(view.service, ServiceHealthKind::Ready);
         assert_eq!(view.service_unavailable_reason, None);
         assert!(view.service_usable);
         assert!(!view.service_needs_attention);
@@ -349,14 +425,4 @@ mod tests {
 
         assert!(settled.tun_should_be_disabled(true));
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ServiceHealthKind {
-    Unknown,
-    Ready,
-    NotInstalled,
-    VersionMismatch,
-    Unavailable,
 }

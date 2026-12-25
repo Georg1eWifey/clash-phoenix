@@ -2,73 +2,94 @@
 
 use std::{collections::HashMap, path::Path, sync::Arc};
 
-use gpui::{Context, Div, IntoElement as _, ParentElement as _, Styled as _, Window, div, px};
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, input::Input, spinner::Spinner};
+use gpui::{
+    Context, Div, IntoElement as _, ParentElement as _, SharedString, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
+};
+use gpui_component::{ActiveTheme as _, Disableable as _, button::ButtonVariants as _};
 
+use super::form::{SectionForm, TextInput, follow};
+use super::widgets::{card_title, delete_button, segments, status_pill};
+use super::{NetworkSettings, Snapshot};
 use crate::config::IVerge;
 use crate::feat::{ProcessLookup, RunningApp, list_running_apps, program_name};
-use crate::ui::kit::{self, tr};
-
-use super::fields::{self, Field, Queue};
-use super::widgets::{
-    Tone, banner, card_title, ghost_button, primary_button, segmented_frame, segmented_item, status_pill,
+use crate::ui::{
+    kit::{self, Tone},
+    locale::t,
+    style::TEXT_MD,
 };
-use super::{NetworkSettings, Snapshot};
+
+/// What is typed into the editor. Nothing is loaded into these inputs.
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct Typed {
+    name: String,
+    search: String,
+}
+follow!(Typed { name, search });
 
 pub(super) struct State {
     apps: Vec<String>,
-    saving: bool,
-    picking: bool,
-    error: Option<String>,
-    name: Field,
-    search: Field,
+    save: kit::AsyncJob,
+    pick: kit::AsyncJob,
+    error: Option<SharedString>,
+    pub(super) typed: SectionForm<Typed>,
+    name: TextInput,
+    search: TextInput,
     /// Full paths seen since launch, by lowercase program name, to offer one exact file.
     paths: HashMap<String, String>,
     running: Option<Running>,
-    /// Bumped per listing, so a late reply cannot replace a newer one.
-    generation: u64,
 }
 
 /// The open list of running programs.
+#[derive(Default)]
 struct Running {
     lookup: Arc<ProcessLookup>,
     apps: Vec<RunningApp>,
-    loading: bool,
-    error: Option<String>,
+    load: kit::AsyncJob,
+    error: Option<SharedString>,
 }
 
 impl State {
-    pub(super) fn new(queue: &Queue, window: &mut Window, cx: &mut Context<NetworkSettings>) -> Self {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<NetworkSettings>) -> Self {
+        let mut typed = SectionForm::new("direct-apps", Typed::default(), |view| &mut view.direct_apps.typed);
         Self {
             apps: Vec::new(),
-            saving: false,
-            picking: false,
+            save: kit::AsyncJob::default(),
+            pick: kit::AsyncJob::default(),
             error: None,
-            name: fields::input(queue, "game.exe", window, cx),
-            search: fields::filter(queue, &tr("settings.modals.directApps.search", "Search"), window, cx),
+            name: typed.line("game.exe", |typed| &mut typed.name, window, cx),
+            search: typed.filter(
+                t!("settings.modals.directApps.search"),
+                |typed| &mut typed.search,
+                window,
+                cx,
+            ),
+            typed,
             paths: HashMap::new(),
             running: None,
-            generation: 0,
         }
     }
 
-    pub(super) fn apply(&mut self, snap: &Snapshot) {
+    pub(super) fn load(&mut self, snap: &Snapshot) {
         // While saving, the list already shows what was asked for.
-        if !self.saving {
-            self.apps = snap
-                .verge
-                .direct_apps
-                .iter()
-                .flatten()
-                .map(ToString::to_string)
-                .collect();
+        if !self.save.busy() {
+            let apps = snap.verge.direct_apps.iter().flatten();
+            self.apps = apps.map(ToString::to_string).collect();
         }
     }
 
     pub(super) fn close(&mut self) {
         self.running = None;
         self.error = None;
-        self.generation = self.generation.wrapping_add(1);
+    }
+
+    fn busy(&self) -> bool {
+        self.save.busy() || self.pick.busy()
+    }
+
+    /// The path to offer for a listed program name.
+    fn path(&self, name: &str) -> Option<String> {
+        self.paths.get(&name.to_lowercase()).cloned()
     }
 }
 
@@ -109,296 +130,216 @@ fn replaced(apps: &[String], index: usize, entry: &str) -> Vec<String> {
 }
 
 /// What the text field asks to add: a program name or a full path.
-fn typed_entry(text: &str) -> Result<&str, String> {
+fn typed_entry(text: &str) -> Result<&str, SharedString> {
     // Copying a path from the file manager wraps it in quotes.
     let entry = text.trim().trim_matches('"').trim();
     let usable = phoenix_config_render::direct_app_rule(entry).is_some();
     if usable && (!is_path(entry) || Path::new(entry).is_absolute()) {
         Ok(entry)
     } else {
-        Err(tr(
-            "settings.modals.directApps.messages.invalid",
-            "Enter a file name or a full path, without commas",
-        ))
+        Err(t!("settings.modals.directApps.messages.invalid"))
     }
 }
 
 /// A name with its path underneath, both cut off rather than pushing the controls away.
 fn label(name: String, path: Option<String>, cx: &gpui::App) -> Div {
-    div()
-        .flex()
-        .flex_col()
+    kit::column()
+        .gap_0()
         .flex_1()
         .min_w(px(160.))
-        .child(div().truncate().text_size(px(13.)).child(kit::name(name)))
+        .child(div().truncate().text_size(px(TEXT_MD)).child(kit::name(name)))
         .children(path.map(|path| kit::muted(path, cx).truncate()))
 }
 
 impl NetworkSettings {
     pub(super) fn render_direct_apps(&self, cx: &Context<Self>) -> Div {
         let state = &self.direct_apps;
-        let busy = state.saving || state.picking;
-        let mut list = kit::card(cx).child(card_title(
-            tr("settings.modals.directApps.listTitle", "Always connect directly"),
-            Some(
-                tr(
-                    "settings.modals.directApps.description",
-                    "With TUN on, traffic from these apps still passes through the virtual adapter, but is never sent to a proxy.",
-                )
-                .into(),
-            ),
-            state.saving.then(|| {
-                kit::row()
-                    .child(Spinner::new().small())
-                    .child(kit::muted(tr("settings.modals.directApps.applying", "Applying..."), cx))
-                    .into_any_element()
-            }),
-            cx,
-        ));
-        if self.snap.clash.get_mode().as_deref() == Some("global") {
-            list = list.child(banner(
-                Tone::Warning,
-                None,
-                tr(
-                    "settings.modals.directApps.globalMode",
-                    "Rules are not used in Global mode, so this list has no effect until you leave it.",
-                ),
-                None,
+        let busy = state.busy();
+        let applying = state.save.busy().then(|| {
+            kit::row()
+                .child(kit::spinner(cx.theme().foreground).size_3p5())
+                .child(kit::muted(t!("settings.modals.directApps.applying"), cx))
+                .into_any_element()
+        });
+        let unused = (self.snap.clash.get_mode().as_deref() == Some("global"))
+            .then(|| t!("settings.modals.directApps.globalMode"));
+        let notes = [(Tone::Warning, unused), (Tone::Error, state.error.clone())];
+        let list = kit::card(cx)
+            .child(card_title(
+                t!("settings.modals.directApps.listTitle"),
+                Some(t!("settings.modals.directApps.description")),
+                applying,
                 cx,
-            ));
-        }
-        if let Some(error) = &state.error {
-            list = list.child(banner(Tone::Danger, None, error.clone(), None, cx));
-        }
-        if state.apps.is_empty() {
-            list = list.child(kit::muted(tr("settings.modals.directApps.empty", "No apps added."), cx));
-        }
-        list = list.children(
-            state
-                .apps
-                .iter()
-                .enumerate()
-                .map(|(index, entry)| self.direct_app_row(index, entry, busy, cx)),
-        );
+            ))
+            .children(
+                notes
+                    .into_iter()
+                    .filter_map(|(tone, note)| Some(kit::banner(tone, None, note?, None, cx))),
+            )
+            .when(state.apps.is_empty(), |list| {
+                list.child(kit::muted(t!("settings.modals.directApps.empty"), cx))
+            })
+            .children(
+                state
+                    .apps
+                    .iter()
+                    .enumerate()
+                    .map(|(index, entry)| self.direct_app_row(index, entry, busy, cx)),
+            );
         kit::column().child(list).child(self.add_direct_app_card(busy, cx))
     }
 
     fn direct_app_row(&self, index: usize, entry: &str, busy: bool, cx: &Context<Self>) -> Div {
         let one_file = is_path(entry);
         let name = program_name(entry).to_owned();
-        let path = if one_file {
-            Some(entry.to_owned())
-        } else {
-            self.direct_apps.paths.get(&entry.to_lowercase()).cloned()
-        };
-        let choices = path.map(|path| {
+        let shown_path = one_file.then(|| entry.to_owned());
+        let choices = shown_path.clone().or_else(|| self.direct_apps.path(entry)).map(|path| {
+            let usable = phoenix_config_render::direct_app_rule(&path).is_some();
             let any = name.clone();
-            segmented_frame(cx)
-                .child(
-                    segmented_item(
-                        ("direct-app-any", index),
-                        tr("settings.modals.directApps.anyCopy", "Any copy"),
-                        !one_file,
-                        busy,
-                    )
-                    .on_click(cx.listener({
-                        let path = path.clone();
-                        move |this, _, _, cx| {
-                            if one_file {
-                                this.direct_apps.paths.insert(any.to_lowercase(), path.clone());
-                                this.save_direct_apps(replaced(&this.direct_apps.apps, index, &any), cx);
-                            }
-                        }
-                    })),
-                )
-                .child(
-                    segmented_item(
-                        ("direct-app-file", index),
-                        tr("settings.modals.directApps.thisFile", "This exact file"),
+            segments(
+                &format!("direct-app-{index}"),
+                [
+                    (false, t!("settings.modals.directApps.anyCopy"), !one_file, busy),
+                    (
+                        true,
+                        t!("settings.modals.directApps.thisFile"),
                         one_file,
-                        busy || phoenix_config_render::direct_app_rule(&path).is_none(),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if !one_file {
-                            this.save_direct_apps(replaced(&this.direct_apps.apps, index, &path), cx);
-                        }
-                    })),
-                )
+                        busy || !usable,
+                    ),
+                ],
+                move |view, exact, cx| {
+                    if *exact != one_file {
+                        let state = &mut view.direct_apps;
+                        // Remember the file, so the entry can be narrowed to it again.
+                        state.paths.insert(any.to_lowercase(), path.clone());
+                        let entry = if *exact { &path } else { &any };
+                        let next = replaced(&state.apps, index, entry);
+                        view.save_direct_apps(next, cx);
+                    }
+                },
+                cx,
+            )
         });
+        let remove = delete_button(("direct-app-remove", index))
+            .disabled(busy)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let mut next = this.direct_apps.apps.clone();
+                if index < next.len() {
+                    next.remove(index);
+                    this.save_direct_apps(next, cx);
+                }
+            }));
         kit::row()
             .flex_wrap()
             .justify_end()
-            .child(label(name, one_file.then(|| entry.to_owned()), cx))
+            .child(label(name, shown_path, cx))
             .children(choices)
-            .child(
-                ghost_button(("direct-app-remove", index), tr("shared.actions.delete", "Delete"))
-                    .disabled(busy)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let mut next = this.direct_apps.apps.clone();
-                        if index < next.len() {
-                            next.remove(index);
-                            this.save_direct_apps(next, cx);
-                        }
-                    })),
-            )
+            .child(remove)
     }
 
     fn add_direct_app_card(&self, busy: bool, cx: &Context<Self>) -> Div {
         let state = &self.direct_apps;
         let running_label = if state.running.is_some() {
-            tr("settings.modals.directApps.hideRunning", "Hide running apps")
+            t!("settings.modals.directApps.hideRunning")
         } else {
-            tr("settings.modals.directApps.fromRunning", "Add from running apps")
+            t!("settings.modals.directApps.fromRunning")
         };
-        let card = kit::card(cx)
-            .child(card_title(
-                tr("settings.modals.directApps.addTitle", "Add an app"),
-                None,
-                None,
-                cx,
-            ))
-            .child(
-                kit::row()
-                    .flex_wrap()
-                    .child(
-                        primary_button("direct-apps-running", running_label)
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_running_apps(cx))),
-                    )
-                    .child(
-                        ghost_button(
-                            "direct-apps-browse",
-                            tr("settings.modals.directApps.browse", "Browse..."),
-                        )
-                        .loading(state.picking)
-                        .disabled(busy)
-                        .on_click(cx.listener(|this, _, _, cx| this.browse_direct_app(cx))),
-                    ),
+        let running = kit::button("direct-apps-running", running_label)
+            .primary()
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_running_apps(cx)));
+        let browse = kit::button("direct-apps-browse", t!("settings.modals.directApps.browse"))
+            .ghost()
+            .disabled(busy)
+            .when(state.pick.busy(), kit::loading_button)
+            .on_click(cx.listener(|this, _, _, cx| this.browse_direct_app(cx)));
+        let add = kit::button("direct-apps-add", t!("settings.modals.directApps.add"))
+            .ghost()
+            .disabled(busy)
+            .on_click(cx.listener(|this, _, _, cx| this.add_typed_app(cx)));
+        kit::card(cx)
+            .child(card_title(t!("settings.modals.directApps.addTitle"), None, None, cx))
+            .child(kit::row().flex_wrap().child(running).child(browse))
+            .child(kit::row().child(state.name.fill(busy)).child(add))
+            .children(
+                state
+                    .running
+                    .as_ref()
+                    .map(|running| self.running_apps(running, busy, cx)),
             )
-            .child(
-                kit::row()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Input::new(&state.name.input).small().disabled(busy)),
-                    )
-                    .child(
-                        ghost_button("direct-apps-add", tr("settings.modals.directApps.add", "Add"))
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, _, _, cx| this.add_typed_app(cx))),
-                    ),
-            );
-        match &state.running {
-            Some(running) => card.child(self.running_apps(running, busy, cx)),
-            None => card,
-        }
     }
 
     fn running_apps(&self, running: &Running, busy: bool, cx: &Context<Self>) -> Div {
         let state = &self.direct_apps;
-        let query = state.search.trimmed(cx).to_lowercase();
+        let query = state.typed.value().search.to_lowercase();
+        let found = |text: &str| text.to_lowercase().contains(&query);
         let rows: Vec<Div> = running
             .apps
             .iter()
             .enumerate()
-            .filter(|(_, app)| {
-                app.name.to_lowercase().contains(&query)
-                    || app
-                        .path
-                        .as_ref()
-                        .is_some_and(|path| path.to_lowercase().contains(&query))
-            })
+            .filter(|(_, app)| found(&app.name) || app.path.as_deref().is_some_and(found))
             .map(|(index, app)| {
                 let added =
                     listed(&state.apps, &app.name) || app.path.as_ref().is_some_and(|path| listed(&state.apps, path));
-                let row = kit::row().child(label(app.name.clone(), app.path.clone(), cx));
-                if added {
-                    return row.child(status_pill(
-                        tr("settings.modals.directApps.added", "Added"),
-                        Tone::Success,
-                        cx,
-                    ));
-                }
                 let (name, path) = (app.name.clone(), app.path.clone());
-                row.child(
-                    ghost_button(("direct-app-pick", index), tr("settings.modals.directApps.add", "Add"))
-                        .disabled(busy)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.add_program(&name, path.as_deref(), cx);
-                        })),
-                )
+                let row = kit::row().child(label(name.clone(), path.clone(), cx));
+                if added {
+                    row.child(status_pill(t!("settings.modals.directApps.added"), Tone::Success, cx))
+                } else {
+                    row.child(
+                        kit::button(("direct-app-pick", index), t!("settings.modals.directApps.add"))
+                            .ghost()
+                            .disabled(busy)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.add_program(&name, path.as_deref(), cx);
+                            })),
+                    )
+                }
             })
             .collect();
-        let mut section = kit::column()
+        let loading = running.load.busy();
+        let refresh = kit::button("direct-apps-refresh", t!("shared.actions.refresh"))
+            .ghost()
+            .when(loading, kit::loading_button)
+            .on_click(cx.listener(|this, _, _, cx| this.load_running_apps(cx)));
+        let note = match &running.error {
+            Some(error) => Some(kit::banner(Tone::Error, None, error.clone(), None, cx)),
+            None if !rows.is_empty() => None,
+            None if loading => Some(kit::muted(t!("shared.statuses.loading"), cx)),
+            None => Some(kit::muted(t!("shared.statuses.empty"), cx)),
+        };
+        kit::column()
             .gap_2()
             .pt_2()
             .border_t_1()
             .border_color(cx.theme().border)
-            .child(kit::muted(
-                tr(
-                    "settings.modals.directApps.runningHint",
-                    "Apps show up when they connect while this list is open. Use yours for a moment, then refresh.",
-                ),
-                cx,
-            ))
-            .child(
-                kit::row()
-                    .child(div().flex_1().min_w_0().child(Input::new(&state.search.input).small()))
-                    .child(
-                        ghost_button("direct-apps-refresh", tr("shared.actions.refresh", "Refresh"))
-                            .loading(running.loading)
-                            .disabled(running.loading)
-                            .on_click(cx.listener(|this, _, _, cx| this.load_running_apps(cx))),
-                    ),
-            );
-        if let Some(error) = &running.error {
-            section = section.child(banner(Tone::Danger, None, error.clone(), None, cx));
-        } else if rows.is_empty() {
-            let text = if running.loading {
-                tr("shared.statuses.loading", "Loading...")
-            } else {
-                tr("shared.statuses.empty", "Empty")
-            };
-            section = section.child(kit::muted(text, cx));
-        }
-        section.children(rows)
+            .child(kit::muted(t!("settings.modals.directApps.runningHint"), cx))
+            .child(kit::row().child(state.search.fill(false)).child(refresh))
+            .children(note)
+            .children(rows)
     }
 
     fn toggle_running_apps(&mut self, cx: &mut Context<Self>) {
         if self.direct_apps.running.is_some() {
             self.direct_apps.close();
             cx.notify();
-            return;
+        } else {
+            self.direct_apps.running = Some(Running::default());
+            self.load_running_apps(cx);
         }
-        self.direct_apps.running = Some(Running {
-            lookup: Arc::default(),
-            apps: Vec::new(),
-            loading: false,
-            error: None,
-        });
-        self.load_running_apps(cx);
     }
 
-    fn load_running_apps(&mut self, cx: &mut Context<Self>) {
-        let state = &mut self.direct_apps;
-        let Some(running) = &mut state.running else {
+    fn load_running_apps(&self, cx: &mut Context<Self>) {
+        let Some(running) = &self.direct_apps.running else {
             return;
         };
-        running.loading = true;
-        state.generation = state.generation.wrapping_add(1);
-        let generation = state.generation;
-        kit::run(
-            cx,
-            list_running_apps(Arc::clone(&running.lookup)),
-            move |this, result, _| {
+        // Closing the list drops its job, and a late reply with it.
+        running
+            .load
+            .start(cx, list_running_apps(Arc::clone(&running.lookup)), |this, result, _| {
                 let state = &mut this.direct_apps;
-                if generation != state.generation {
-                    return;
-                }
                 let Some(running) = &mut state.running else {
                     return;
                 };
-                running.loading = false;
                 match result {
                     Ok(apps) => {
                         for app in &apps {
@@ -412,21 +353,15 @@ impl NetworkSettings {
                         running.apps = apps;
                         running.error = None;
                     }
-                    Err(err) => running.error = Some(err.to_string()),
+                    Err(err) => running.error = Some(err.to_string().into()),
                 }
-            },
-        );
-        cx.notify();
+            });
     }
 
     /// Add a program by name, remembering where it is so the entry can be narrowed to that file.
     fn add_program(&mut self, name: &str, path: Option<&str>, cx: &mut Context<Self>) {
         if phoenix_config_render::direct_app_rule(name).is_none() {
-            kit::error(tr(
-                "settings.modals.directApps.messages.invalid",
-                "Enter a file name or a full path, without commas",
-            ));
-            return;
+            return kit::error(t!("settings.modals.directApps.messages.invalid"));
         }
         if let Some(path) = path {
             self.direct_apps.paths.insert(name.to_lowercase(), path.to_owned());
@@ -436,14 +371,15 @@ impl NetworkSettings {
     }
 
     pub(super) fn add_typed_app(&mut self, cx: &mut Context<Self>) {
-        let text = self.direct_apps.name.trimmed(cx);
-        if text.is_empty() || self.direct_apps.saving || self.direct_apps.picking {
+        let state = &mut self.direct_apps;
+        let text = state.typed.value().name.clone();
+        if text.is_empty() || state.busy() {
             return;
         }
         match typed_entry(&text) {
             Ok(entry) => {
-                let next = added(&self.direct_apps.apps, entry);
-                self.direct_apps.name.set("", cx);
+                let next = added(&state.apps, entry);
+                state.typed.edit(|typed| typed.name.clear());
                 self.save_direct_apps(next, cx);
             }
             Err(error) => kit::error(error),
@@ -451,14 +387,13 @@ impl NetworkSettings {
         cx.notify();
     }
 
-    fn browse_direct_app(&mut self, cx: &mut Context<Self>) {
-        if self.direct_apps.picking {
+    fn browse_direct_app(&self, cx: &mut Context<Self>) {
+        if self.direct_apps.pick.busy() {
             return;
         }
-        self.direct_apps.picking = true;
-        kit::run(
+        self.direct_apps.pick.run(
             cx,
-            async move {
+            async {
                 let dialog = rfd::AsyncFileDialog::new();
                 #[cfg(windows)]
                 let dialog = dialog.add_filter("Programs", &["exe"]);
@@ -467,21 +402,17 @@ impl NetworkSettings {
                     .await
                     .map(|file| file.path().to_string_lossy().into_owned()))
             },
-            |this, result, cx| {
-                this.direct_apps.picking = false;
-                match result {
-                    Ok(Some(path)) => this.add_program(program_name(&path), Some(&path), cx),
-                    Ok(None) => {}
-                    Err(err) => kit::error(err),
+            |this, picked, cx| {
+                if let Some(path) = picked {
+                    this.add_program(program_name(&path), Some(&path), cx);
                 }
             },
         );
-        cx.notify();
     }
 
     fn save_direct_apps(&mut self, next: Vec<String>, cx: &mut Context<Self>) {
         let state = &mut self.direct_apps;
-        if state.saving || next == state.apps {
+        if state.save.busy() || next == state.apps {
             return;
         }
         let patch = IVerge {
@@ -489,31 +420,22 @@ impl NetworkSettings {
             ..IVerge::default()
         };
         let previous = std::mem::replace(&mut state.apps, next);
-        state.saving = true;
         state.error = None;
-        kit::run(
+        state.save.start(
             cx,
-            async move {
-                crate::cmd::patch_verge_config(patch).await?;
-                Ok(())
-            },
+            async move { Ok(crate::feat::patch_verge_config(patch).await?) },
             |this, result, cx| {
-                this.direct_apps.saving = false;
                 if let Err(err) = result {
-                    let text = format!(
-                        "{}: {err}",
-                        tr("shared.feedback.notifications.common.saveFailed", "Failed to save")
-                    );
+                    let text = format!("{}: {err}", t!("shared.feedback.notifications.common.saveFailed"));
                     kit::error(&text);
                     this.direct_apps.apps = previous;
-                    this.direct_apps.error = Some(text);
+                    this.direct_apps.error = Some(text.into());
                 }
                 // Reloading the core turned the lookup off again.
                 this.load_running_apps(cx);
                 this.refresh(cx);
             },
         );
-        cx.notify();
     }
 }
 

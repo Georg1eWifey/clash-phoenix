@@ -28,8 +28,7 @@
       "closeConnection": "关闭连接"
     },
     "columnManager": {
-      "title": "列设置",
-      "dragHandle": "拖拽控件"
+      "title": "列设置"
     }
   },
   "ruleDialog": {
@@ -47,7 +46,6 @@
     "applyFailed": "规则未能应用，已保留当前选择。",
     "unsupportedValue": "此内容包含快捷规则不支持的字符。",
     "saved": "规则已保存，配置已应用。",
-    "noMetadata": "此连接没有可用于设置规则的域名、进程或 IP 信息。",
     "noProfile": "当前没有可编辑规则扩展的活动订阅。",
     "entry": "设置规则…",
     "modifyTitle": "修改规则",

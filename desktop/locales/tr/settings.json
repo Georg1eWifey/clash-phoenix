@@ -4,7 +4,6 @@
       "manual": "Kılavuz",
       "github": "GitHub Deposu"
     },
-    "actionsGroupLabel": "Ayar bağlantıları",
     "title": "Ayarlar",
     "sections": {
       "navigation": "Gezinme",
@@ -54,9 +53,7 @@
         "tunMode": "Tun Modu"
       },
       "messages": {
-        "installedCheckProxy": "Hizmet kuruldu ve çekirdek onun üzerinden çalışıyor. Sistem vekil sunucusu anahtarını denetleyin; değişikliğiniz uygulanmadıysa yeniden yapın.",
-        "installedCoreNotOnService": "Hizmet kuruldu ancak çekirdek onun üzerinden çalışmıyor. Çekirdeği denetleyip yeniden deneyin.",
-        "installedProxyRestored": "Hizmet kuruldu, çekirdek onun üzerinden çalışıyor ve sistem proxy değişikliğiniz uygulandı."
+        "installedCoreNotOnService": "Hizmet kuruldu ancak çekirdek onun üzerinden çalışmıyor. Çekirdeği denetleyip yeniden deneyin."
       }
     },
     "externalController": {
@@ -66,17 +63,9 @@
         "address": "Harici Denetleyici",
         "secret": "Çekirdek Sırrı"
       },
-      "placeholders": {
-        "address": "Gerekli",
-        "secret": "Önerilen"
-      },
-      "tooltips": {
-        "copy": "Panoya kopyala"
-      },
       "messages": {
         "addressRequired": "Denetleyici adresi boş olamaz",
         "secretRequired": "Gizli anahtar boş olamaz",
-        "copyFailed": "Kopyalama başarısız",
         "controllerCopied": "Denetleyici adresi panoya kopyalandı",
         "secretCopied": "Gizli anahtar panoya kopyalandı"
       }
@@ -92,9 +81,6 @@
       },
       "actions": {
         "add": "Ekle"
-      },
-      "messages": {
-        "alwaysIncluded": "Her zaman dahil edilen kökenler: {{urls}}"
       },
       "tooltips": {
         "open": "Harici CORS ayarları"
@@ -265,7 +251,6 @@
       "layout": {
         "title": "Düzen Ayarı",
         "fields": {
-          "preferSystemTitlebar": "Sistem Başlık Çubuğunu Tercih Et",
           "trafficGraph": "Trafik Grafiği",
           "memoryUsage": "Çekirdek Kullanımı",
           "proxyGroupIcon": "Vekil Grup Simgesi",
@@ -280,13 +265,11 @@
           "commonTrayIcon": "Genel Tepsi Simgesi",
           "systemProxyTrayIcon": "Sistem Vekil Tepsi Simgesi",
           "tunTrayIcon": "Tun Tepsi Simgesi",
-          "enableTrayIcon": "Tepsi Simgesini Etkinleştir",
           "enableTraySpeed": "Tepsi Hızını Etkinleştir",
           "pauseRenderTrafficStatsOnBlur": "Odak kaybolduğunda trafik istatistiklerinin işlenmesini duraklat"
         },
         "tooltips": {
-          "hoverNavigator": "Üzerine gelindiğinde ilgili vekil grubuna otomatik olarak geçer",
-          "hoverNavigatorDelay": "Üzerine gelindiğinde vekil grubunu değiştirmeden önceki gecikme, milisaniye cinsinden"
+          "hoverNavigator": "Üzerine gelindiğinde ilgili vekil grubuna otomatik olarak geçer"
         },
         "options": {
           "icon": {
@@ -330,9 +313,7 @@
         "saved": "Port ayarları kaydedildi",
         "saveFailed": "Port ayarları kaydedilemedi",
         "automaticFallback": "{{oldPort}} portu kullanımda olduğu için bu oturum {{newPort}} portunu kullanıyor. Ayarınız değişmedi ve sonraki başlatmada {{oldPort}} yeniden denenecek.",
-        "automaticFallbackFailed": "Karma proxy portu otomatik olarak değiştirilemedi: {{error}}",
-        "portTooLow": "Bağlantı noktası 1000 veya daha yüksek olmalıdır",
-        "portTooHigh": "Bağlantı noktası 65535 veya daha düşük olmalıdır"
+        "automaticFallbackFailed": "Karma proxy portu otomatik olarak değiştirilemedi: {{error}}"
       }
     },
     "clashCore": {
@@ -360,9 +341,6 @@
       },
       "fields": {
         "delay": "Otomatik Hafif Mod Giriş Gecikmesi"
-      },
-      "messages": {
-        "autoEnterHint": "Pencere kapatıldığında, Hafif Mod {{n}} dakika sonra otomatik olarak etkinleştirilecek"
       }
     },
     "vergeImport": {
@@ -393,7 +371,6 @@
         "webdav": "WebDAV yedeği"
       },
       "actions": {
-        "selectTarget": "Yedekleme hedefini seçin",
         "backup": "Yedekle",
         "export": "Dışa Aktar",
         "exportBackup": "Yedeği Dışa Aktar",
@@ -405,8 +382,7 @@
       },
       "fields": {
         "webdavUrl": "WebDAV Sunucu URL'si",
-        "username": "Kullanıcı Adı",
-        "info": "Yedekler yerel olarak uygulama veri dizininde saklanır. Yedekleri geri yüklemek veya silmek için aşağıdaki listeyi kullanın."
+        "username": "Kullanıcı Adı"
       },
       "messages": {
         "webdavUrlRequired": "WebDAV URL'si boş olamaz",
@@ -436,11 +412,7 @@
         "scheduleHelper": "Yapılandırılan aralıkta arka planda yerel yedekler oluşturur.",
         "intervalLabel": "Yedekleme sıklığı",
         "changeLabel": "Kritik değişikliklerde yedekle",
-        "changeHelper": "Küresel Yapılandırma/Betik Genişletme değiştiğinde otomatik olarak yedekler.",
-        "options": {
-          "hours": "{{n}} saatte bir",
-          "days": "{{n}} günde bir"
-        }
+        "changeHelper": "Küresel Yapılandırma/Betik Genişletme değiştiğinde otomatik olarak yedekler."
       },
       "manual": {
         "title": "Elle yedekleme",
@@ -466,13 +438,6 @@
         "acceptInvalidCerts": "Geçersiz sertifikalara izin ver",
         "acceptInvalidCertsHelper": "Yalnızca güvendiğiniz bir sunucu için, örneğin kendinden imzalı sertifikası olan bir ev sunucusu.",
         "certificateRejected": "Sunucunun sertifikası doğrulanamadı. Bu, kendinden imzalı sertifikası olan kendi sunucunuzsa \"Geçersiz sertifikalara izin ver\" seçeneğini açıp kaydedin."
-      },
-      "table": {
-        "filename": "Dosya Adı",
-        "backupTime": "Yedekleme Zamanı",
-        "actions": "İşlemler",
-        "noBackups": "Kullanılabilir yedek yok",
-        "rowsPerPage": "Sayfa başına satır"
       },
       "folder": {
         "title": "Yedek klasörü",
@@ -530,16 +495,6 @@
       "actions": {
         "goToRelease": "Sürüm Sayfasına Git",
         "update": "Güncelle"
-      },
-      "messages": {
-        "available": "Yeni bir sürüm mevcut"
-      },
-      "alerts": {
-        "note": "Not",
-        "tip": "İpucu",
-        "important": "Önemli",
-        "warning": "Uyarı",
-        "caution": "Dikkat"
       }
     },
     "sysproxy": {
@@ -548,7 +503,6 @@
         "currentStatus": "Geçerli Sistem Vekil'i"
       },
       "fields": {
-        "enableStatus": "Etkinlik Durumu:",
         "serverAddr": "Sunucu Adresi: ",
         "pacUrl": "PAC URL'si: ",
         "proxyHost": "Vekil Sunucusu",
@@ -698,7 +652,6 @@
         "configError": "DNS yapılandırma hatası:"
       },
       "errors": {
-        "invalid": "Geçersiz yapılandırma",
         "invalidYaml": "Geçersiz YAML biçimi"
       }
     },
@@ -747,7 +700,6 @@
     "networkInterface": {
       "title": "Ağ Arayüzü",
       "fields": {
-        "ipAddress": "IP Adresi",
         "macAddress": "MAC Adresi"
       }
     },
@@ -795,28 +747,19 @@
   "feedback": {
     "errors": {
       "clash": {
-        "configUpdateFailed": "Çekirdek yapılandırması güncellenemedi",
-        "modeUpdateFailed": "Proxy modu değiştirilemedi",
         "restartFailed": "Çekirdek yeniden başlatılamadı",
         "startFailed": "Çekirdek başlatılamadı",
-        "serviceCoreStopped": "Hizmetin çalıştırdığı çekirdek beklenmedik şekilde durdu",
-        "stopFailed": "Çekirdek durdurulamadı"
+        "serviceCoreStopped": "Hizmetin çalıştırdığı çekirdek beklenmedik şekilde durdu"
       },
       "clashService": {
         "installFailed": "Hizmet kurulamadı",
         "uninstallFailed": "Hizmet kaldırılamadı",
         "reinstallFailed": "Hizmet yeniden kurulamadı",
         "repairFailed": "Hizmet onarılamadı",
-        "sidecarFailed": "Sidecar ile devam edilemedi",
-        "coreAlreadyRunning": "Çekirdek başlatılamıyor: bir çekirdek işlemi zaten çalışıyor. İlgili uygulamayı kapatın veya kalan işlemi sonlandırıp yeniden deneyin. Sorun devam ederse bilgisayarı yeniden başlatın."
+        "sidecarFailed": "Sidecar ile devam edilemedi"
       },
       "sysproxy": {
-        "privilegeRequired": "Sistem vekil sunucusu ayarlanamıyor: macOS yetki yetersizliği nedeniyle değişikliği reddetti. Clash Phoenix hizmetini kurun; yöneticiyseniz Sistem Ayarları → Gizlilik ve Güvenlik bölümündeki gelişmiş seçeneklerden, sistem genelindeki ayarlar için yönetici parolası zorunluluğunu da kapatabilirsiniz.",
-        "directFallback": "Sistem vekil sunucusu ayarlanamadı; trafik doğrudan bağlantıya geri döndürüldü.",
-        "guardStopped": "Sistem vekil sunucusu koruması art arda birkaç başarısızlıktan sonra durdu. Sistem vekil sunucusu artık otomatik olarak korunmuyor.",
-        "sidecarWhileServiceReady": "Sistem vekil sunucusu ayarlanamadı: Clash Phoenix hizmeti hazır ancak çekirdek hâlâ Sidecar olarak çalışıyor. Hizmet moduna geçmek için çekirdeği yeniden başlatın.",
-        "coreNotReady": "Çekirdek çalışmadığı için sistem vekil sunucusu etkinleştirilemedi. Çekirdeği başlatın (veya Clash Phoenix hizmetini kurun/onarın) ve yeniden deneyin.",
-        "systemCallFailed": "Bir Windows sistem çağrısı başarısız olduğu için sistem vekil sunucusu yazılamadı. Bu genellikle geçicidir, yeniden deneyin."
+        "coreNotReady": "Çekirdek çalışmadığı için sistem vekil sunucusu etkinleştirilemedi. Çekirdeği başlatın (veya Clash Phoenix hizmetini kurun/onarın) ve yeniden deneyin."
       }
     },
     "notifications": {
@@ -833,9 +776,6 @@
         "appDataNotOwned": "Hizmet çekirdeği başlatmayı reddetti; çünkü diskte uygulama veri klasörünün sahibi hesabınız değil (ana klasör harici bir sürücüdeyse sık görülür). Hizmeti onarmak bunu düzeltmez. Bu komutu bir terminalde çalıştırın, ardından uygulamayı yeniden başlatın:",
         "installSuccess": "Hizmet Başarıyla Kuruldu",
         "permissionFallback": "{{reason}} Sidecar moduna geçildi; TUN yönetici yetkisi gerektirir. Kılavuza göre sorunu düzeltip hizmeti yeniden yükleyin veya hizmeti yüklemeden uygulamayı yönetici olarak çalıştırın.",
-        "permissionWritableReason": "Normal hesaplar çekirdek dosyalarını veya üst klasörü değiştirebildiği için hizmet, çekirdeği yükseltilmiş yetkilerle çalıştırmayı reddetti.",
-        "permissionRejectedReason": "Hizmet, çekirdek dosya ve klasörlerinin yükseltilmiş yetkilerle güvenle çalıştırılabileceğini doğrulayamadı.",
-        "permissionRepairGuide": "Düzeltme adımlarını görüntüle",
         "sidecarFallback": "Hizmet çekirdeği başlatamadı. Sidecar moduna geçildi; hizmet hâlâ kullanılamıyor.",
         "uninstallSuccess": "Hizmet Başarıyla Kaldırıldı"
       },
@@ -847,7 +787,6 @@
   },
   "statuses": {
     "clash": {
-      "stopping": "Çekirdek Durduruluyor...",
       "restarting": "Çekirdek Yeniden Başlatılıyor..."
     },
     "clashService": {
@@ -859,7 +798,6 @@
     "placeholder": "Ayarları ara",
     "clear": "Aramayı temizle",
     "back": "Sonuçlara dön",
-    "results": "Arama sonuçları",
     "empty": "Ayar bulunamadı"
   }
 }

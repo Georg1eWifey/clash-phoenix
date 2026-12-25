@@ -3,16 +3,19 @@ mod ledger;
 
 use crate::{
     config::{Config, IVerge, runtime::IRuntime},
-    core::{CoreManager, handle::Handle, manager::RunningMode},
-    utils::{dirs, help},
+    core::{CoreManager, manager::RunningMode},
+    utils::{
+        connections_stream::{self, ConnectionStream},
+        dirs, help,
+    },
 };
 use anyhow::{Result, ensure};
 use chrono::{DateTime, Local, Utc};
 pub(crate) use ledger::{Bytes, Group, Period, Route};
 use ledger::{History, Session};
-use phoenix_draft::SharedDraft;
 use phoenix_logging::{Type, logging};
-use phoenix_mihomo::models::Connections;
+
+use phoenix_task::draft::SharedDraft;
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 use std::{
@@ -117,40 +120,24 @@ impl Recorder {
         true
     }
 
-    async fn record<F, G>(
-        &self,
-        began: DateTime<Utc>,
-        mut subscribe: impl FnMut() -> F + Send,
-        running_config: impl Fn() -> G + Send,
-    ) where
-        F: Future<Output = phoenix_mihomo::Result<tokio::sync::mpsc::Receiver<Connections>>> + Send,
+    async fn record<G>(&self, began: DateTime<Utc>, stream: ConnectionStream, running_config: impl Fn() -> G + Send)
+    where
         G: Future<Output = SharedDraft<IRuntime>> + Send,
     {
         let mut session = Session::new(began);
         let mut config = SharedDraft::<IRuntime>::default();
         let storage = self.storage().await;
-        let mut backoff = Duration::from_millis(300);
-        loop {
-            match subscribe().await {
-                Ok(mut stream) => {
-                    while let Some(frame) = stream.recv().await {
-                        backoff = Duration::from_millis(300);
-                        let running = running_config().await;
-                        if !Arc::ptr_eq(&config, &running) {
-                            session.direct_nodes = direct_nodes(&running);
-                            config = running;
-                        }
-                        let mut store = storage.lock().await;
-                        if *self.session.borrow() != Some(began) {
-                            return;
-                        }
-                        store.dirty |= session.record(&mut store.file.history, frame, Local::now().date_naive());
-                    }
-                }
-                Err(err) => logging!(debug, Type::Core, "Could not subscribe to connection history: {err}"),
+        while let Some(frame) = stream.recv().await {
+            let running = running_config().await;
+            if !Arc::ptr_eq(&config, &running) {
+                session.direct_nodes = direct_nodes(&running);
+                config = running;
             }
-            tokio::time::sleep(backoff).await;
-            backoff = (backoff * 2).min(Duration::from_secs(5));
+            let mut store = storage.lock().await;
+            if *self.session.borrow() != Some(began) {
+                return;
+            }
+            store.dirty |= session.record(&mut store.file.history, &frame, Local::now().date_naive());
         }
     }
 }
@@ -182,7 +169,7 @@ pub(crate) async fn init() {
                 _ = changes.changed() => {}
                 () = recorder.record(
                     began,
-                    || Handle::mihomo().stream("/connections"),
+                    connections_stream::connections(),
                     || async { Config::runtime().await.data_arc() },
                 ) => {}
             }
@@ -268,7 +255,8 @@ pub(crate) async fn totals(period: Period, group: Group, route: Route) -> Vec<(O
 #[cfg(test)]
 mod tests {
     use super::*;
-    use phoenix_mihomo::models::Connection;
+    use crate::utils::connections_stream::ConnectionFrame;
+    use phoenix_mihomo::models::{Connection, Connections};
 
     fn frame(download: u64) -> Connections {
         Connections {
@@ -292,19 +280,18 @@ mod tests {
             storage: OnceCell::new(),
         };
         let storage = recorder.storage().await;
+        let hub = parking_lot::Mutex::new(std::sync::Weak::new());
         let mut counters = [12, 22].into_iter();
-        let record = recorder.record(
-            began,
-            || {
-                let (send, receive) = tokio::sync::mpsc::channel(1);
-                send.try_send(frame(counters.next().unwrap())).unwrap();
-                std::future::ready(Ok(receive))
-            },
-            || std::future::ready(SharedDraft::<IRuntime>::default()),
-        );
+        let stream = connections_stream::subscribe(&hub, move || {
+            let (send, receive) = tokio::sync::mpsc::channel(1);
+            if let Some(n) = counters.next() {
+                let _ = send.try_send(frame(n));
+            }
+            std::future::ready(Ok(receive))
+        });
+        let record = recorder.record(began, stream, || std::future::ready(SharedDraft::<IRuntime>::default()));
         // Each socket closes after one frame, with 300 ms between subscriptions.
         assert!(tokio::time::timeout(Duration::from_millis(500), record).await.is_err());
-        assert!(counters.next().is_none());
         let rows =
             storage
                 .lock()
@@ -335,17 +322,17 @@ mod tests {
         let read = |store: &Storage| store.file.history.totals(today, Period::Today, Group::Apps, Route::All);
         assert!(read(&store).is_empty());
         let mut session = Session::new(DateTime::UNIX_EPOCH);
-        store.dirty = session.record(&mut store.file.history, frame(12), today);
+        store.dirty = session.record(&mut store.file.history, &ConnectionFrame::from(frame(12)), today);
         store.save(&path).await?;
         assert_eq!(read(&Storage::load(&path).await)[0].1.down, 12);
-        store.dirty = session.record(&mut store.file.history, frame(23), today);
+        store.dirty = session.record(&mut store.file.history, &ConnectionFrame::from(frame(23)), today);
         store.clear(&path).await?;
         store.save(&path).await?;
         assert!(read(&store).is_empty());
         assert!(!path.exists());
         let mut restarted = Session::new(Utc::now());
-        assert!(!restarted.record(&mut store.file.history, frame(50), today));
-        assert!(restarted.record(&mut store.file.history, frame(52), today));
+        assert!(!restarted.record(&mut store.file.history, &ConnectionFrame::from(frame(50)), today));
+        assert!(restarted.record(&mut store.file.history, &ConnectionFrame::from(frame(52)), today));
         assert_eq!(read(&store)[0].1.down, 2);
         Ok(())
     }

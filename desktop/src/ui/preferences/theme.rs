@@ -20,13 +20,19 @@ use gpui_component::{
 pub(super) use self::editor::SchemeEditor;
 use self::scheme::{Colors, Group, Item};
 use super::{
-    Preferences,
-    fields::InputKey,
+    InputKey, Preferences,
     interaction::mark,
-    model::{THEME_COLOR_DEFS, ThemePaletteDraft, parse_hex_color},
-    widgets::field_error,
+    model::{self, FONT, THEME_FIELDS},
+    widgets::{field_error, reset_button},
 };
-use crate::{config::IVerge, ui::kit};
+use crate::{
+    config::{IVerge, IVergeTheme},
+    ui::{
+        kit,
+        locale::{t, tr_dynamic},
+        style::{self, RADIUS_SM},
+    },
+};
 
 /// Fixed parts around the scrolling body of the dialog.
 pub(super) struct Layout {
@@ -71,7 +77,7 @@ fn preview(colors: &Colors, height: f32) -> Div {
         .w_full()
         .h(px(height))
         .overflow_hidden()
-        .rounded(px(6.))
+        .rounded(px(RADIUS_SM))
         .border_1()
         .border_color(gpui::Hsla::from(text).opacity(0.18))
         .bg(base)
@@ -118,29 +124,10 @@ impl Preferences {
         self.is_pending("theme_setting")
     }
 
-    fn commit_theme(
-        &mut self,
-        payload: IVerge,
-        done: impl FnOnce(&mut Self, Option<String>, &mut Context<Self>) + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        self.commit_then(
-            "theme_setting",
-            |dst, src| {
-                dst.theme_mode.clone_from(&src.theme_mode);
-                dst.theme_palette.clone_from(&src.theme_palette);
-                dst.custom_schemes.clone_from(&src.custom_schemes);
-            },
-            payload,
-            done,
-            cx,
-        );
-    }
-
     /// Name of the scheme in use, for the Settings page.
     pub(super) fn scheme_name(&self) -> String {
-        scheme::find(&self.draft.theme_mode, &self.draft.custom_schemes).map_or_else(
-            || kit::tr("settings.sections.appearance.system", "System"),
+        scheme::find(model::theme_mode(self.draft()), model::custom_schemes(self.draft())).map_or_else(
+            || t!("settings.sections.appearance.system").into(),
             |scheme| scheme.name.clone(),
         )
     }
@@ -148,32 +135,20 @@ impl Preferences {
     fn select_scheme(&mut self, id: &str, cx: &mut Context<Self>) {
         id.clone_into(&mut self.scheme_cursor);
         cx.notify();
-        if !self.loaded || self.theme_busy() || self.draft.theme_mode == id {
+        if !self.loaded || self.theme_busy() || model::theme_mode(self.draft()) == id {
             return;
         }
-        id.clone_into(&mut self.draft.theme_mode);
-        self.commit_theme(
-            IVerge {
-                theme_mode: Some(id.into()),
-                ..IVerge::default()
-            },
-            |_, _, _| {},
-            cx,
-        );
-    }
-
-    fn show_top(&self) {
-        self.scroll.set_offset(point(px(0.), px(0.)));
+        let patch = IVerge {
+            theme_mode: Some(id.into()),
+            ..IVerge::default()
+        };
+        self.commit("theme_setting", patch, cx);
     }
 
     /// Put the keyboard cursor on a scheme and scroll to it with the next frame.
     fn reveal_scheme(&mut self, id: String) {
         self.scheme_cursor = id;
         self.scheme_reveal.set(true);
-    }
-
-    pub(super) fn focus_input(&self, key: InputKey, window: &mut Window, cx: &mut Context<Self>) {
-        self.input(key).update(cx, |input, cx| input.focus(window, cx));
     }
 
     /// The dialog opens on the gallery unless a scheme has changes that were not saved.
@@ -188,8 +163,8 @@ impl Preferences {
             InputKey::SchemeFilter
         });
         self.overrides_open = false;
-        self.set_input(InputKey::SchemeFilter, String::new(), window, cx);
-        self.reveal_scheme(self.draft.theme_mode.clone());
+        self.set_input(InputKey::SchemeFilter, "", window, cx);
+        self.reveal_scheme(model::theme_mode(self.draft()).to_owned());
     }
 
     /// Bring the row a settings search found into the gallery.
@@ -203,32 +178,24 @@ impl Preferences {
         }
         self.focus_next = None;
         self.scheme_reveal.set(false);
-        self.overrides_open = THEME_COLOR_DEFS
+        self.overrides_open = THEME_FIELDS[..FONT]
             .iter()
-            .any(|def| kit::tr(def.label_key, def.fallback) == title);
+            .any(|field| tr_dynamic(field.label) == title);
     }
 
     // MARK: Font and overrides
 
-    fn read_theme_inputs(&self, cx: &gpui::App) -> ThemePaletteDraft {
-        let mut palette = ThemePaletteDraft {
-            font_family: self.input_value(InputKey::FontFamily, cx),
-            ..ThemePaletteDraft::default()
-        };
-        for (index, def) in THEME_COLOR_DEFS.iter().enumerate() {
-            palette.set_color(def.field, self.input_value(InputKey::ThemeColor(index as u8), cx));
-        }
-        palette
-    }
-
     pub(super) fn save_theme(&mut self, cx: &mut Context<Self>) {
-        match self.read_theme_inputs(cx).normalized() {
-            Ok(palette) => self.set_theme_palette(palette, cx),
-            Err(def) => {
+        let texts: Vec<String> = (0..THEME_FIELDS.len())
+            .map(|index| self.input_value(InputKey::Theme(index), cx))
+            .collect();
+        match model::edited_theme(self.draft(), &texts) {
+            Ok(theme) => self.set_theme(theme, cx),
+            Err(index) => {
                 self.theme_error = Some(format!(
                     "{}: {}",
-                    kit::tr(def.label_key, def.fallback),
-                    kit::tr("shared.validation.invalidColor", "use #RGB, #RRGGBB or #RRGGBBAA"),
+                    tr_dynamic(THEME_FIELDS[index].label),
+                    t!("shared.validation.invalidColor"),
                 ));
                 self.overrides_open = true;
                 cx.notify();
@@ -236,22 +203,30 @@ impl Preferences {
         }
     }
 
+    fn reset_theme(&mut self, cx: &mut Context<Self>) {
+        let mut theme = self.draft().theme_setting.clone().unwrap_or_default();
+        for field in &THEME_FIELDS {
+            (field.set)(&mut theme, None);
+        }
+        self.set_theme(theme, cx);
+    }
+
     /// The fields keep what was typed until it is saved, so a failure can be retried.
-    fn set_theme_palette(&mut self, palette: ThemePaletteDraft, cx: &mut Context<Self>) {
+    fn set_theme(&mut self, theme: IVergeTheme, cx: &mut Context<Self>) {
         if !self.loaded || self.theme_busy() {
             return;
         }
         self.theme_error = None;
-        self.draft.theme_palette = palette;
-        let payload = IVerge {
-            theme_setting: Some(self.draft.theme_setting()),
+        let patch = IVerge {
+            theme_setting: Some(theme),
             ..IVerge::default()
         };
-        self.commit_theme(
-            payload,
+        self.commit_then(
+            "theme_setting",
+            patch,
             |this, error, _| {
                 if error.is_none() {
-                    this.dirty_inputs.retain(|key| !key.is_theme());
+                    this.mark_clean(InputKey::is_theme);
                     this.needs_sync = true;
                 }
             },
@@ -261,7 +236,7 @@ impl Preferences {
 
     fn revert_theme_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.theme_error = None;
-        self.dirty_inputs.retain(|key| !key.is_theme());
+        self.mark_clean(InputKey::is_theme);
         self.needs_sync = true;
         self.sync_widgets(window, cx);
     }
@@ -289,7 +264,7 @@ impl Preferences {
     }
 
     fn gallery_header(&self, cx: &Context<Self>) -> Div {
-        let create = kit::tr("settings.components.verge.theme.actions.create", "New Theme");
+        let create = t!("settings.components.verge.theme.actions.create");
         kit::row()
             .child(
                 div()
@@ -313,7 +288,7 @@ impl Preferences {
     }
 
     fn visible_groups(&self, cx: &gpui::App) -> Vec<Group> {
-        scheme::groups(&self.draft, &self.input_value(InputKey::SchemeFilter, cx))
+        scheme::groups(self.draft(), &self.input_value(InputKey::SchemeFilter, cx))
     }
 
     /// The card the keyboard acts on. A filter can hide it, and then the first match takes over.
@@ -390,30 +365,21 @@ impl Preferences {
         kit::column()
             .id("scheme-gallery")
             .role(Role::ListBox)
-            .aria_label(kit::tr(
-                "settings.components.verge.basic.fields.themeMode",
-                "Color Scheme",
-            ))
+            .aria_label(t!("settings.components.verge.basic.fields.themeMode"))
             .track_focus(&self.scheme_focus)
             .on_key_down(cx.listener(|this, event, window, cx| this.on_gallery_key(false, event, window, cx)))
             .gap(px(14.))
             .when(!self.loaded, |el| el.opacity(0.6))
             .children(sections)
             .when(empty, |el| {
-                el.child(kit::muted(
-                    kit::tr(
-                        "settings.components.verge.theme.messages.noMatch",
-                        "No themes match your search",
-                    ),
-                    cx,
-                ))
+                el.child(kit::muted(t!("settings.components.verge.theme.messages.noMatch"), cx))
             })
     }
 
     fn scheme_card(&self, item: Item, index: usize, cursor: bool, cx: &Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
         let accent = theme.primary;
-        let selected = self.draft.theme_mode == item.id;
+        let selected = model::theme_mode(self.draft()) == item.id;
         let hover = theme.foreground.opacity(0.06);
         let card = div()
             .id(("scheme", index))
@@ -442,7 +408,7 @@ impl Preferences {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(preview(&scheme::preset_colors(id, &self.draft), 50.))
+                    .child(preview(&scheme::preset_colors(id, self.draft()), 50.))
             };
             return card
                 .items_center()
@@ -457,10 +423,7 @@ impl Preferences {
                         .child(half("dark")),
                 )
                 .child(div().flex_1().min_w_0().child(name).child(kit::muted(
-                    kit::tr(
-                        "settings.components.verge.theme.messages.systemHint",
-                        "Follows the light or dark mode of your system",
-                    ),
+                    t!("settings.components.verge.theme.messages.systemHint"),
                     cx,
                 )))
                 .children(check);
@@ -479,7 +442,7 @@ impl Preferences {
                         self.card_button(
                             format!("scheme-edit-{}", item.id),
                             "EditRounded",
-                            format!("{} {}", kit::tr("shared.actions.edit", "Edit"), item.name),
+                            format!("{} {}", t!("shared.actions.edit"), item.name),
                             cx,
                         )
                         .disabled(!self.loaded || self.theme_busy() || self.scheme_editor.is_some())
@@ -492,7 +455,7 @@ impl Preferences {
                         self.card_button(
                             format!("scheme-delete-{}", item.id),
                             "DeleteOutlineRounded",
-                            format!("{} {}", kit::tr("shared.actions.delete", "Delete"), item.name),
+                            format!("{} {}", t!("shared.actions.delete"), item.name),
                             cx,
                         )
                         .disabled(!self.loaded || self.theme_busy())
@@ -520,19 +483,17 @@ impl Preferences {
 
     fn theme_extras(&self, cx: &Context<Self>) -> Div {
         let pending = self.theme_busy();
-        let dirty = self.dirty_inputs.iter().any(|key| key.is_theme());
-        let open = self.overrides_open
-            || self
-                .dirty_inputs
-                .iter()
-                .any(|key| matches!(key, InputKey::ThemeColor(_)));
-        let changed = self.draft.theme_palette != ThemePaletteDraft::default();
-        let font_label = kit::tr("settings.components.verge.theme.fields.fontFamily", "Font Family");
+        let dirty = |index: usize| self.inputs[&InputKey::Theme(index)].dirty;
+        let color_dirty = (0..FONT).any(dirty);
+        let dirty = color_dirty || dirty(FONT);
+        let open = self.overrides_open || color_dirty;
+        let changed = (0..THEME_FIELDS.len()).any(|index| !model::theme_text(self.draft(), index).is_empty());
+        let font_label = tr_dynamic(THEME_FIELDS[FONT].label);
         let font = kit::column()
             .gap_1()
             .child(kit::muted(font_label.clone(), cx))
-            .child(self.text_input(InputKey::FontFamily, None, None, cx));
-        let overrides_label = kit::tr("settings.components.verge.theme.groups.overrides", "Color Overrides");
+            .child(self.text_input(InputKey::Theme(FONT), None, None, cx));
+        let overrides_label = t!("settings.components.verge.theme.groups.overrides");
         let accent = cx.theme().primary;
         let toggle = kit::row()
             .id("theme-overrides")
@@ -541,7 +502,7 @@ impl Preferences {
             .focusable()
             .tab_stop(true)
             .cursor_pointer()
-            .rounded(px(6.))
+            .rounded(px(RADIUS_SM))
             .py(px(4.))
             .focus_visible(move |style| style.bg(accent.opacity(0.16)))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -567,19 +528,10 @@ impl Preferences {
             .child(mark(div().child(toggle), &overrides_label, cx))
             .when(open, |el| {
                 el.child(kit::muted(
-                    kit::tr(
-                        "settings.components.verge.theme.messages.overrideHint",
-                        "Applies to System, Rosé Pine, Rosé Pine Dawn and Rosé Pine Moon. Other themes keep their own colors.",
-                    ),
+                    t!("settings.components.verge.theme.messages.overrideHint"),
                     cx,
                 ))
-                .child(kit::muted(
-                    kit::tr(
-                        "settings.components.verge.theme.messages.colorHint",
-                        "Leave a field empty to use the default color. Use #RGB, #RRGGBB or #RRGGBBAA.",
-                    ),
-                    cx,
-                ))
+                .child(kit::muted(t!("settings.components.verge.theme.messages.colorHint"), cx))
                 .child(self.override_fields(cx))
             })
             .when_some(self.theme_error.clone(), |el, err| el.child(field_error(err, cx)))
@@ -590,29 +542,23 @@ impl Preferences {
                         .justify_end()
                         .when(changed, |row| {
                             row.child(
-                                kit::button(
-                                    "theme-reset",
-                                    kit::tr("shared.actions.resetToDefault", "Reset to Default"),
-                                )
-                                .ghost()
-                                .disabled(!self.loaded || pending)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.set_theme_palette(ThemePaletteDraft::default(), cx);
-                                })),
+                                reset_button("theme-reset")
+                                    .disabled(!self.loaded || pending)
+                                    .on_click(cx.listener(|this, _, _, cx| this.reset_theme(cx))),
                             )
                         })
                         .when(dirty, |row| {
                             row.child(
-                                kit::button("theme-revert", kit::tr("shared.actions.cancel", "Cancel"))
+                                kit::button("theme-revert", t!("shared.actions.cancel"))
                                     .ghost()
                                     .disabled(pending)
                                     .on_click(cx.listener(|this, _, window, cx| this.revert_theme_inputs(window, cx))),
                             )
                             .child(
-                                kit::button("theme-save", kit::tr("shared.actions.save", "Save"))
+                                kit::button("theme-save", t!("shared.actions.save"))
                                     .primary()
-                                    .loading(pending)
                                     .disabled(!self.loaded || pending)
+                                    .when(pending, kit::loading_button)
                                     .on_click(cx.listener(|this, _, _, cx| this.save_theme(cx))),
                             )
                         }),
@@ -621,23 +567,23 @@ impl Preferences {
     }
 
     fn override_fields(&self, cx: &Context<Self>) -> Div {
-        let defaults = scheme::override_defaults(&self.draft.theme_mode, cx.theme().is_dark());
-        let fields = THEME_COLOR_DEFS.iter().enumerate().map(|(index, def)| {
-            let key = InputKey::ThemeColor(index as u8);
+        let defaults = scheme::override_defaults(model::theme_mode(self.draft()), cx.theme().is_dark());
+        let fields = THEME_FIELDS[..FONT].iter().enumerate().map(|(index, field)| {
+            let key = InputKey::Theme(index);
             let raw = self.input_value(key, cx);
             let color = if raw.trim().is_empty() {
                 Some(rgb(defaults[scheme::FIRST_OVERRIDE + index]).into())
             } else {
-                parse_hex_color(&raw)
+                style::parse_hex_color(&raw)
             };
             let swatch = div()
                 .size(px(22.))
                 .flex_shrink_0()
-                .rounded(px(6.))
+                .rounded(px(RADIUS_SM))
                 .border_1()
                 .border_color(cx.theme().border)
                 .when_some(color, |el, color| el.bg(color));
-            let label = kit::tr(def.label_key, def.fallback);
+            let label = tr_dynamic(field.label);
             let field = kit::column()
                 .gap_1()
                 .w(px(166.))

@@ -23,8 +23,7 @@ pub enum FrontendEvent {
 
 /// Operation associated with a pending failure.
 #[allow(clippy::enum_variant_names)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailedOperation {
     SystemProxyEnable,
     SystemProxyDisable,
@@ -53,8 +52,7 @@ impl FailedOperation {
 }
 
 /// Latest unresolved failure for one stable code.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingFailure {
     /// Stable code used as the table key.
     pub code: String,
@@ -221,42 +219,20 @@ pub fn what_was_asked() -> FailedOperation {
 
 static PENDING_FAILURES: LazyLock<FailureTable> = LazyLock::new(FailureTable::default);
 
-/// A removal has a revision too, so a delayed read cannot restore a resolved failure.
-#[derive(Debug, Default, Clone, serde::Serialize)]
-pub struct SidecarFailureSnapshot {
-    pub revision: u64,
-    pub detail: Option<String>,
-}
+static SIDECAR_FAILURE: Mutex<Option<String>> = Mutex::new(None);
 
-impl SidecarFailureSnapshot {
-    fn record(&mut self, detail: String) {
-        self.revision += 1;
-        self.detail = Some(detail);
-    }
-
-    fn recover(&mut self) -> bool {
-        if self.detail.take().is_none() {
-            return false;
-        }
-        self.revision += 1;
-        true
-    }
-}
-
-static SIDECAR_FAILURE: LazyLock<Mutex<SidecarFailureSnapshot>> = LazyLock::new(Mutex::default);
-
-pub fn sidecar_failure_snapshot() -> SidecarFailureSnapshot {
+pub fn sidecar_failure() -> Option<String> {
     SIDECAR_FAILURE.lock().clone()
 }
 
 pub fn record_sidecar_failure(detail: String) {
-    SIDECAR_FAILURE.lock().record(detail);
+    *SIDECAR_FAILURE.lock() = Some(detail);
     notify_pending_failures_changed();
 }
 
 pub fn retire_sidecar_failure() {
-    let changed = SIDECAR_FAILURE.lock().recover();
-    if changed {
+    let resolved = SIDECAR_FAILURE.lock().take();
+    if resolved.is_some() {
         notify_pending_failures_changed();
     }
 }

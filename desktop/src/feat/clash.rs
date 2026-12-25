@@ -1,11 +1,12 @@
+use super::FeatResult;
 use crate::core::notify::NoticeStatus;
 use crate::core::notify::{Refresh, announce};
 use crate::{
-    config::{Config, MixedPort},
+    config::{Config, MixedPort, profiles::save_committed_profiles},
     core::{
         CoreManager, handle,
         manager::{CoreFailure, RunningMode},
-        service::{SERVICE_MANAGER, ServiceStatus},
+        runstate::{RUN_STATE, ServiceHealth},
         tray,
     },
     feat::run_exit_cleanup_flow,
@@ -13,7 +14,7 @@ use crate::{
     utils,
 };
 use bytes::BytesMut;
-use phoenix_logging::{Type, logging};
+use phoenix_logging::{Type, logging, logging_error};
 use phoenix_network::build_webpki_rooted_tls_config;
 use serde_yaml_ng::{Mapping, Value};
 use std::sync::{Arc, LazyLock};
@@ -23,6 +24,33 @@ use tristr::alias::String;
 static TLS_CONFIG: LazyLock<Arc<rustls::ClientConfig>> =
     LazyLock::new(|| Arc::new(build_webpki_rooted_tls_config().expect("Failed to set TLS versions")));
 
+pub async fn restart_core() -> FeatResult {
+    logging_error!(Type::Core, save_committed_profiles().await);
+    CoreManager::global().restart_core().await?;
+    announce(Refresh::Clash);
+    Ok(())
+}
+
+pub async fn change_clash_core(core: &str) -> anyhow::Result<()> {
+    logging!(info, Type::Config, "changing core to {core}");
+    logging_error!(Type::Core, save_committed_profiles().await);
+    let result = CoreManager::global().change_core(&core.into()).await;
+    match &result {
+        Ok(()) => handle::Handle::notice(NoticeStatus::ConfigCoreChangeSuccess, core),
+        // Titled as a failed core change, the notice would say the opposite of what happened.
+        Err(error) if CoreManager::core_was_changed(error) => {
+            logging!(warn, Type::Core, "{error:#}");
+            handle::Handle::notice(NoticeStatus::SetConfigError, format!("{error:#}"));
+        }
+        Err(error) => {
+            logging!(error, Type::Core, "failed to change core: {error:#}");
+            handle::Handle::notice(NoticeStatus::ConfigCoreChangeError, format!("{error:#}"));
+        }
+    }
+    result
+}
+
+/// For the tray, which reports a failure as a notice.
 pub async fn restart_clash_core() {
     match CoreManager::global().restart_core().await {
         Ok(_) => {
@@ -37,23 +65,28 @@ pub async fn restart_clash_core() {
 
 /// Repeats the core part of a launch after a failed start or a takeover by another client.
 /// Unlike a restart, this never stops a core.
-pub async fn retry_core_start() -> anyhow::Result<()> {
+pub async fn retry_core_start() -> FeatResult {
     let manager = CoreManager::global();
     if *manager.get_running_mode() != RunningMode::NotRunning {
         return Ok(());
     }
     // Nothing is attempted then, so the recorded reason for the stopped core still stands.
-    anyhow::ensure!(!manager.is_updating_config(), "configuration update is already running");
+    if manager.is_updating_config() {
+        return Err(anyhow::anyhow!("configuration update is already running").into());
+    }
     let result = async {
         // A start trusts the last reading, which may predate the user's fix.
-        if matches!(SERVICE_MANAGER.current().await, ServiceStatus::Unavailable(_)) {
-            SERVICE_MANAGER.detect_startup_status().await;
+        if matches!(
+            RUN_STATE.settled().await.deciding_health(),
+            Some(ServiceHealth::Unavailable(_))
+        ) {
+            RUN_STATE.observe_current_health().await;
         }
         Config::prepare_core_retry().await?;
         anyhow::ensure!(
             manager.init().await?,
-            "the core did not start; service status: {:?}",
-            SERVICE_MANAGER.current().await
+            "the core did not start; service status: {}",
+            RUN_STATE.settled().await.describe_service()
         );
         Ok(())
     }
@@ -63,7 +96,7 @@ pub async fn retry_core_start() -> anyhow::Result<()> {
         manager.record_startup_error(CoreFailure::StartFailed(format!("{error:#}")));
     }
     announce(Refresh::Clash);
-    result
+    Ok(result?)
 }
 
 pub async fn restart_app() {
@@ -91,7 +124,7 @@ fn after_change_clash_mode() {
 }
 
 /// Propagates mihomo PATCH failures so the frontend can roll back its optimistic mode.
-pub async fn change_clash_mode(mode: String) -> Result<(), String> {
+pub async fn change_clash_mode(mode: String) -> anyhow::Result<()> {
     let mut mapping = Mapping::new();
     mapping.insert(Value::from("mode"), Value::from(mode.as_str()));
     let json_value = serde_json::json!({
@@ -99,7 +132,7 @@ pub async fn change_clash_mode(mode: String) -> Result<(), String> {
     });
     if let Err(err) = handle::Handle::mihomo().patch_base_config(&json_value).await {
         logging!(error, Type::Core, "change clash mode failed: {err}");
-        return Err(err.to_string().into());
+        return Err(err.into());
     }
 
     if mode.as_str() == "global"
@@ -128,17 +161,26 @@ pub async fn change_clash_mode(mode: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Test delay to a URL through proxy.
+const UNREACHABLE_DELAY: u32 = 10_000;
+
+/// Test delay to a URL through proxy, in milliseconds.
+pub async fn test_delay(url: &str) -> u32 {
+    measure_delay(url).await.unwrap_or_else(|error| {
+        logging!(error, Type::Cmd, "get clash delay failed: {error:#}");
+        UNREACHABLE_DELAY
+    })
+}
+
 /// HTTPS: measures TLS handshake time. HTTP: measures HEAD round-trip time.
 #[tracing::instrument(skip_all, level = "trace", fields(url = %url))]
-pub async fn test_delay(url: String) -> anyhow::Result<u32> {
+async fn measure_delay(url: &str) -> anyhow::Result<u32> {
     use std::sync::Arc;
     use std::time::Duration;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::TcpStream;
     use tokio::time::Instant;
 
-    let parsed = url::Url::parse(&url)?;
+    let parsed = url::Url::parse(url)?;
     let is_https = parsed.scheme() == "https";
     let host = parsed
         .host_str()
@@ -195,5 +237,5 @@ pub async fn test_delay(url: String) -> anyhow::Result<u32> {
         Ok((start.elapsed().as_millis() as u32).max(1))
     })
     .await
-    .unwrap_or(Ok(10000u32))
+    .unwrap_or(Ok(UNREACHABLE_DELAY))
 }

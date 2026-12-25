@@ -28,8 +28,7 @@
       "closeConnection": "연결 닫기"
     },
     "columnManager": {
-      "title": "열",
-      "dragHandle": "끌기 핸들"
+      "title": "열"
     }
   },
   "ruleDialog": {
@@ -47,7 +46,6 @@
     "applyFailed": "규칙을 적용하지 못했습니다. 선택한 내용은 그대로 유지됩니다.",
     "unsupportedValue": "이 값에는 빠른 규칙에 쓸 수 없는 문자가 들어 있습니다.",
     "saved": "규칙을 저장하고 설정을 적용했습니다.",
-    "noMetadata": "이 연결에는 규칙을 설정할 도메인, 프로세스, IP 정보가 없습니다.",
     "noProfile": "규칙 확장을 편집할 수 있는 활성 프로필이 없습니다.",
     "entry": "규칙 설정…",
     "modifyTitle": "규칙 수정",

@@ -1,8 +1,7 @@
 use std::process::ExitCode;
 
-#[tokio::main]
-async fn main() -> ExitCode {
-    match xtask::run_from_env().await {
+fn main() -> ExitCode {
+    match xtask::run_from_env() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("xtask error: {error:#}");

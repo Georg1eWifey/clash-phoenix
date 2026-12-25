@@ -4,7 +4,6 @@
       "manual": "Bedienungsanleitung",
       "github": "GitHub-Projektadresse"
     },
-    "actionsGroupLabel": "Einstellungslinks",
     "title": "Einstellungen",
     "sections": {
       "navigation": "Navigation",
@@ -54,9 +53,7 @@
         "tunMode": "Virtual Network Interface-Modus"
       },
       "messages": {
-        "installedCheckProxy": "Der Dienst ist installiert und der Kern läuft über ihn. Prüfen Sie den Systemproxy-Schalter und wiederholen Sie Ihre Änderung, falls sie nicht übernommen wurde.",
-        "installedCoreNotOnService": "Der Dienst ist installiert, der Kern läuft aber nicht über ihn. Prüfen Sie den Kern und versuchen Sie es erneut.",
-        "installedProxyRestored": "Der Dienst ist installiert, der Kern läuft darüber, und Ihre Systemproxy-Änderung wurde angewendet."
+        "installedCoreNotOnService": "Der Dienst ist installiert, der Kern läuft aber nicht über ihn. Prüfen Sie den Kern und versuchen Sie es erneut."
       }
     },
     "externalController": {
@@ -66,17 +63,9 @@
         "address": "Adresse des externen Controllers",
         "secret": "API-Zugangsschlüssel"
       },
-      "placeholders": {
-        "address": "Erforderlich",
-        "secret": "Empfohlene Einstellung"
-      },
-      "tooltips": {
-        "copy": "In die Zwischenablage kopieren"
-      },
       "messages": {
         "addressRequired": "Die Controller-Adresse darf nicht leer sein",
         "secretRequired": "Der API-Zugangsschlüssel darf nicht leer sein",
-        "copyFailed": "Kopieren fehlgeschlagen",
         "controllerCopied": "API-Port in die Zwischenablage kopiert",
         "secretCopied": "API-Schlüssel in die Zwischenablage kopiert"
       }
@@ -92,9 +81,6 @@
       },
       "actions": {
         "add": "Hinzufügen"
-      },
-      "messages": {
-        "alwaysIncluded": "Immer enthaltene Ursprünge: {{urls}}"
       },
       "tooltips": {
         "open": "Einstellungen für externe CORS"
@@ -265,7 +251,6 @@
       "layout": {
         "title": "Layout-Einstellungen",
         "fields": {
-          "preferSystemTitlebar": "System-Titelleiste bevorzugen",
           "trafficGraph": "Verkehrsdiagramm",
           "memoryUsage": "Kern-Speichernutzung",
           "proxyGroupIcon": "Proxy-Gruppen-Symbol",
@@ -280,13 +265,11 @@
           "commonTrayIcon": "Standard-Tray-Symbol",
           "systemProxyTrayIcon": "Systemproxy-Tray-Symbol",
           "tunTrayIcon": "TUN-Modus-Tray-Symbol",
-          "enableTrayIcon": "Tray-Symbol aktivieren",
           "enableTraySpeed": "Tray-Geschwindigkeit aktivieren",
           "pauseRenderTrafficStatsOnBlur": "Rendering der Verkehrsstatistiken bei Fokusverlust pausieren"
         },
         "tooltips": {
-          "hoverNavigator": "Beim Darüberfahren mit der Maus automatisch zur entsprechenden Proxy-Gruppe wechseln",
-          "hoverNavigatorDelay": "Verzögerung vor dem automatischen Wechseln beim Darüberfahren in Millisekunden"
+          "hoverNavigator": "Beim Darüberfahren mit der Maus automatisch zur entsprechenden Proxy-Gruppe wechseln"
         },
         "options": {
           "icon": {
@@ -330,9 +313,7 @@
         "saved": "Port-Einstellungen gespeichert",
         "saveFailed": "Port-Einstellungen konnten nicht gespeichert werden",
         "automaticFallback": "Port {{oldPort}} ist belegt, daher läuft diese Sitzung auf {{newPort}}. Die Einstellung bleibt unverändert und {{oldPort}} wird beim nächsten Start erneut versucht.",
-        "automaticFallbackFailed": "Der automatische Wechsel des gemischten Proxy-Ports ist fehlgeschlagen: {{error}}",
-        "portTooLow": "Der Port muss mindestens 1000 sein",
-        "portTooHigh": "Der Port darf höchstens 65535 sein"
+        "automaticFallbackFailed": "Der automatische Wechsel des gemischten Proxy-Ports ist fehlgeschlagen: {{error}}"
       }
     },
     "clashCore": {
@@ -360,9 +341,6 @@
       },
       "fields": {
         "delay": "Verzögerung beim automatischen Wechsel in den Leichtgewichtigen Modus"
-      },
-      "messages": {
-        "autoEnterHint": "Nach dem Schließen des Fensters wird der Leichtgewichtige Modus automatisch nach {{n}} Minuten aktiviert."
       }
     },
     "vergeImport": {
@@ -393,7 +371,6 @@
         "webdav": "WebDAV-Sicherung"
       },
       "actions": {
-        "selectTarget": "Sicherungsziel auswählen",
         "backup": "Sichern",
         "export": "Exportieren",
         "exportBackup": "Sicherung exportieren",
@@ -405,8 +382,7 @@
       },
       "fields": {
         "webdavUrl": "WebDAV-Serveradresse http(s)://",
-        "username": "Benutzername",
-        "info": "Sicherungen werden lokal im Datenverzeichnis der App gespeichert. Über die Liste unten können Sie sie wiederherstellen oder löschen."
+        "username": "Benutzername"
       },
       "messages": {
         "webdavUrlRequired": "Die WebDAV-Serveradresse darf nicht leer sein",
@@ -436,11 +412,7 @@
         "scheduleHelper": "Erstellt im eingestellten Abstand lokale Sicherungen im Hintergrund.",
         "intervalLabel": "Sicherungsintervall",
         "changeLabel": "Bei wichtigen Änderungen sichern",
-        "changeHelper": "Sichert automatisch, wenn sich die globale Konfig-Erweiterung oder das globale Erweiterungsskript ändert.",
-        "options": {
-          "hours": "Alle {{n}} Stunden",
-          "days": "Alle {{n}} Tage"
-        }
+        "changeHelper": "Sichert automatisch, wenn sich die globale Konfig-Erweiterung oder das globale Erweiterungsskript ändert."
       },
       "manual": {
         "title": "Manuelle Sicherung",
@@ -466,13 +438,6 @@
         "acceptInvalidCerts": "Ungültige Zertifikate erlauben",
         "acceptInvalidCertsHelper": "Nur für einen vertrauenswürdigen Server, z. B. einen Heimserver mit selbstsigniertem Zertifikat.",
         "certificateRejected": "Das Zertifikat des Servers konnte nicht überprüft werden. Bei einem eigenen Server mit selbstsigniertem Zertifikat „Ungültige Zertifikate erlauben“ aktivieren und speichern."
-      },
-      "table": {
-        "filename": "Dateiname",
-        "backupTime": "Sicherungszeit",
-        "actions": "Aktionen",
-        "noBackups": "Keine Sicherungen vorhanden",
-        "rowsPerPage": "Zeilen pro Seite"
       },
       "folder": {
         "title": "Sicherungsordner",
@@ -530,16 +495,6 @@
       "actions": {
         "goToRelease": "Zur Veröffentlichungsseite gehen",
         "update": "Aktualisieren"
-      },
-      "messages": {
-        "available": "Eine neue Version ist verfügbar"
-      },
-      "alerts": {
-        "note": "Hinweis",
-        "tip": "Tipp",
-        "important": "Wichtig",
-        "warning": "Warnung",
-        "caution": "Achtung"
       }
     },
     "sysproxy": {
@@ -548,7 +503,6 @@
         "currentStatus": "Aktueller Systemproxy"
       },
       "fields": {
-        "enableStatus": "Aktivierungsstatus: ",
         "serverAddr": "Serveradresse: ",
         "pacUrl": "PAC-Adresse: ",
         "proxyHost": "Proxy-Host",
@@ -698,7 +652,6 @@
         "configError": "Fehler in der DNS-Konfiguration:"
       },
       "errors": {
-        "invalid": "Ungültige Konfiguration",
         "invalidYaml": "Ungültiges YAML-Format"
       }
     },
@@ -747,7 +700,6 @@
     "networkInterface": {
       "title": "Netzwerkschnittstelle",
       "fields": {
-        "ipAddress": "IP-Adresse",
         "macAddress": "MAC-Adresse"
       }
     },
@@ -795,28 +747,19 @@
   "feedback": {
     "errors": {
       "clash": {
-        "configUpdateFailed": "Kernkonfiguration konnte nicht aktualisiert werden",
-        "modeUpdateFailed": "Proxy-Modus konnte nicht geändert werden",
         "restartFailed": "Kern konnte nicht neu gestartet werden",
         "startFailed": "Kern konnte nicht gestartet werden",
-        "serviceCoreStopped": "Der vom Dienst ausgeführte Kern wurde unerwartet beendet",
-        "stopFailed": "Kern konnte nicht gestoppt werden"
+        "serviceCoreStopped": "Der vom Dienst ausgeführte Kern wurde unerwartet beendet"
       },
       "clashService": {
         "installFailed": "Dienst konnte nicht installiert werden",
         "uninstallFailed": "Dienst konnte nicht deinstalliert werden",
         "reinstallFailed": "Dienst konnte nicht neu installiert werden",
         "repairFailed": "Dienst konnte nicht repariert werden",
-        "sidecarFailed": "Fortsetzung mit Sidecar fehlgeschlagen",
-        "coreAlreadyRunning": "Der Kern kann nicht gestartet werden: Ein Kernprozess läuft bereits. Beenden Sie die zugehörige App oder den verbliebenen Prozess und versuchen Sie es erneut. Wenn das Problem weiterhin besteht, starten Sie den Computer neu."
+        "sidecarFailed": "Fortsetzung mit Sidecar fehlgeschlagen"
       },
       "sysproxy": {
-        "privilegeRequired": "Systemproxy kann nicht gesetzt werden: macOS hat die Änderung mangels Berechtigung abgelehnt. Installieren Sie den Clash-Phoenix-Dienst; als Administrator können Sie in den erweiterten Optionen unter Systemeinstellungen → Datenschutz & Sicherheit auch die Passwortpflicht für systemweite Einstellungen deaktivieren.",
-        "directFallback": "Systemproxy konnte nicht gesetzt werden; der Datenverkehr wurde auf eine direkte Verbindung zurückgesetzt.",
-        "guardStopped": "Der Systemproxy-Wächter wurde nach mehreren Fehlversuchen in Folge gestoppt. Der Systemproxy wird nicht mehr automatisch aufrechterhalten.",
-        "sidecarWhileServiceReady": "Der Systemproxy konnte nicht gesetzt werden: Der Clash-Phoenix-Dienst ist bereit, der Kern läuft aber noch als Sidecar. Starten Sie den Kern neu, um in den Dienstmodus zu wechseln.",
-        "coreNotReady": "Der Systemproxy konnte nicht aktiviert werden, da der Kern nicht läuft. Starten Sie den Kern (oder installieren/reparieren Sie den Clash-Phoenix-Dienst) und versuchen Sie es erneut.",
-        "systemCallFailed": "Der Systemproxy konnte nicht geschrieben werden, da ein Windows-Systemaufruf fehlschlug. Das ist meist vorübergehend, versuchen Sie es erneut."
+        "coreNotReady": "Der Systemproxy konnte nicht aktiviert werden, da der Kern nicht läuft. Starten Sie den Kern (oder installieren/reparieren Sie den Clash-Phoenix-Dienst) und versuchen Sie es erneut."
       }
     },
     "notifications": {
@@ -833,9 +776,6 @@
         "appDataNotOwned": "Der Dienst hat den Start des Kerns abgelehnt, weil der App-Datenordner auf dem Datenträger nicht Ihrem Konto gehört (häufig, wenn der Benutzerordner auf einem externen Laufwerk liegt). Eine Reparatur des Dienstes behebt das nicht. Führen Sie diesen Befehl im Terminal aus und starten Sie die App danach neu:",
         "installSuccess": "Service erfolgreich installiert",
         "permissionFallback": "{{reason}} Zum Sidecar-Modus gewechselt; TUN benötigt Administratorrechte. Reparieren Sie den Dienst gemäß Anleitung und installieren Sie ihn neu, oder starten Sie die App als Administrator ohne Dienstinstallation.",
-        "permissionWritableReason": "Normale Konten können Kerndateien oder übergeordnete Ordner ändern. Daher verweigert der Dienst die Ausführung mit erhöhten Rechten.",
-        "permissionRejectedReason": "Der Dienst konnte nicht bestätigen, dass die Kerndateien und Ordner für die Ausführung mit erhöhten Rechten sicher sind.",
-        "permissionRepairGuide": "Reparaturanleitung öffnen",
         "sidecarFallback": "Der Dienst konnte den Kern nicht starten. Die Anwendung läuft im Sidecar-Modus weiter; der Dienst bleibt nicht verfügbar.",
         "uninstallSuccess": "Service erfolgreich deinstalliert"
       },
@@ -847,7 +787,6 @@
   },
   "statuses": {
     "clash": {
-      "stopping": "Kern wird gestoppt...",
       "restarting": "Kern wird neu gestartet..."
     },
     "clashService": {
@@ -859,7 +798,6 @@
     "placeholder": "Einstellungen suchen",
     "clear": "Suche löschen",
     "back": "Zurück zu Ergebnissen",
-    "results": "Suchergebnisse",
     "empty": "Keine Einstellungen gefunden"
   }
 }

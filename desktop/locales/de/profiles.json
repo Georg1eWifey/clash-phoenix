@@ -9,7 +9,6 @@
     },
     "batch": {
       "actions": {
-        "delete": "Ausgewählte Abonnements löschen",
         "selectAll": "Alle auswählen",
         "deselectAll": "Auswahl aufheben",
         "done": "Fertig"
@@ -45,8 +44,6 @@
       "notifications": {
         "importRetry": "Import des Abonnements fehlgeschlagen. Versuche es mit dem Clash-Proxy erneut...",
         "importFail": "Import des Abonnements auch mit Clash-Proxy fehlgeschlagen",
-        "importNeedsRefresh": "Abonnement importiert, muss aber eventuell manuell aktualisiert werden",
-        "importSuccess": "Abonnement erfolgreich importiert. Falls es nicht angezeigt wird, starten Sie die App bitte neu",
         "profileSwitched": "Abonnement gewechselt",
         "profileReactivated": "Abonnement erneut aktiviert",
         "switchBusy": "Ein Abonnementwechsel läuft bereits",
@@ -56,9 +53,7 @@
         "updateAllSuccess": "Aktualisierte Profile: {{count}}"
       },
       "notices": {
-        "forceRefreshCompleted": "Erzwungene Aktualisierung abgeschlossen",
         "discardedKeys": "Erweiterungen haben {{keys}} gesetzt, die von den Einstellungen verwaltet werden, daher wurden diese Werte verworfen",
-        "emergencyRefreshFailed": "Erzwungene Aktualisierung fehlgeschlagen: {{message}}",
         "savedWhileOff": "Gespeichert. Wirkt, sobald du es einschaltest.",
         "retiredKeys": "{{keys}} in deinen Erweiterungen hat keine Wirkung mehr. Nutze stattdessen im Profil „Regeln bearbeiten“, „Knoten bearbeiten“ oder „Proxy-Gruppen bearbeiten“."
       },
@@ -143,7 +138,6 @@
         "local": "Lokal"
       },
       "errors": {
-        "typeRequired": "Abonnementtyp auswählen",
         "urlRequired": "Abonnement-URL eingeben",
         "uidMissing": "Die Abonnement-Kennung fehlt",
         "saveFailed": "Abonnement konnte nicht gespeichert werden",
@@ -216,9 +210,6 @@
     "editor": {
       "actions": {
         "format": "Dokument formatieren"
-      },
-      "messages": {
-        "readOnly": "Bearbeitung im schreibgeschützten Modus nicht möglich"
       },
       "enhance": {
         "globalMerge": "Gilt für alle Profile, nach den App-Einstellungen. Das globale Skript, die Profilkonfiguration und das Profilskript können das Ergebnis noch ändern.",

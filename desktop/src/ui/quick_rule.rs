@@ -20,8 +20,17 @@ use gpui_component::{
 };
 use phoenix_mihomo::models::Connection;
 
-use super::kit::{self, button, column, muted, row, run, tr};
-use crate::{cmd, config::rules::RuleTarget, core::validate::ValidationOutcome};
+use super::{
+    format,
+    kit::{self, Tone, button, column, muted, row, run},
+    locale::t,
+    style,
+};
+use crate::{
+    config::{Config, rules::RuleTarget},
+    core::validate::ValidationOutcome,
+    feat,
+};
 use logic::{Condition, ExistingRule, Targets};
 
 /// Emitted when the editor should close, after cancelling or saving.
@@ -38,12 +47,12 @@ enum Kind {
 impl Kind {
     const ALL: [Self; 4] = [Self::Domain, Self::Process, Self::Source, Self::Destination];
 
-    fn label(self) -> String {
+    fn label(self) -> SharedString {
         match self {
-            Self::Domain => tr("connections.ruleDialog.domain", "Domain"),
-            Self::Process => tr("connections.components.fields.process", "Process"),
-            Self::Source => tr("connections.ruleDialog.sourceIp", "Source IP"),
-            Self::Destination => tr("connections.ruleDialog.destinationIp", "Destination IP"),
+            Self::Domain => t!("connections.ruleDialog.domain"),
+            Self::Process => t!("connections.components.fields.process"),
+            Self::Source => t!("connections.ruleDialog.sourceIp"),
+            Self::Destination => t!("connections.ruleDialog.destinationIp"),
         }
     }
 
@@ -91,6 +100,7 @@ struct Draft {
 }
 
 pub(crate) struct QuickRule {
+    proxy_source: super::ProxySource,
     connection: Arc<Connection>,
     targets: Targets,
     root_domain: Option<String>,
@@ -107,20 +117,17 @@ pub(crate) struct QuickRule {
 
 impl EventEmitter<Dismiss> for QuickRule {}
 
-fn format_name(template: String, key: &str, value: &str) -> String {
-    template.replace(&format!("{{{{{key}}}}}"), value)
-}
-
-fn policy_label(policy: &str) -> String {
+fn policy_label(policy: &str) -> SharedString {
     match policy {
-        "DIRECT" | "REJECT" => tr(&format!("proxies.components.enums.policies.{policy}"), policy),
-        _ => policy.to_owned(),
+        "DIRECT" => t!("proxies.components.enums.policies.DIRECT"),
+        "REJECT" => t!("proxies.components.enums.policies.REJECT"),
+        _ => policy.to_owned().into(),
     }
 }
 
-// `tr` reads a UI-thread catalog, so translated messages are passed into these futures.
-async fn load(no_profile: String) -> anyhow::Result<Loaded> {
-    let profiles = cmd::get_profiles().await?;
+// `t!` reads a UI-thread catalog, so translated messages are passed into these futures.
+async fn load(no_profile: String, proxies: super::proxy_source::ProxyRead) -> anyhow::Result<Loaded> {
+    let profiles = Config::profiles().await.data_arc();
     let target = RuleTarget::current(&profiles).ok_or_else(|| anyhow!(no_profile))?;
     let profile_name = profiles
         .get_item(&target.profile_uid)?
@@ -130,16 +137,16 @@ async fn load(no_profile: String) -> anyhow::Result<Loaded> {
         .unwrap_or(&target.profile_uid)
         .to_owned();
     let destination = Destination { target, profile_name };
-    let content = cmd::read_profile_file(destination.target.rules_uid.clone()).await?;
+    let content = feat::read_profile_file(&destination.target.rules_uid).await?;
     let rules = logic::rules(&content)?;
     let mut policies = vec!["DIRECT".to_owned(), "REJECT".to_owned()];
     // Like the web dialog, an unavailable proxy view only limits the choices to built-in policies.
-    match cmd::get_proxy_view().await {
+    match proxies.load().await {
         Ok(view) => {
             let groups = if view.groups.is_empty() {
-                view.global.into_iter().collect()
+                view.global.as_slice()
             } else {
-                view.groups
+                view.groups.as_slice()
             };
             for group in groups {
                 let name = group.name.to_string();
@@ -150,7 +157,11 @@ async fn load(no_profile: String) -> anyhow::Result<Loaded> {
         }
         Err(err) => logging!(warn, Type::Config, "quick rule: proxy view unavailable: {err}"),
     }
-    let rule_mode = cmd::get_clash_mode().await?.is_none_or(|mode| mode == "rule");
+    let rule_mode = Config::clash()
+        .await
+        .data_arc()
+        .get_mode()
+        .is_none_or(|mode| mode == "rule");
     Ok(Loaded {
         destination,
         rules,
@@ -165,14 +176,19 @@ async fn save(
     policy: String,
     changed: String,
 ) -> anyhow::Result<ValidationOutcome> {
-    Ok(cmd::update_rules(destination.target, changed, |content| {
+    feat::update_rules(destination.target, changed, |content| {
         logic::save(content, &condition, &policy).context("failed to update the rule extension")
     })
-    .await?)
+    .await
 }
 
 impl QuickRule {
-    pub(crate) fn new(connection: Arc<Connection>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(
+        connection: Arc<Connection>,
+        proxy_source: super::ProxySource,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let targets = logic::targets(&connection.metadata);
         let root_domain = targets
             .domain
@@ -197,6 +213,7 @@ impl QuickRule {
             }
         });
         let mut this = Self {
+            proxy_source,
             connection,
             targets,
             root_domain,
@@ -217,11 +234,13 @@ impl QuickRule {
     fn reload(&mut self, cx: &Context<Self>) {
         self.loading = true;
         self.error = None;
-        let no_profile = tr(
-            "connections.ruleDialog.noProfile",
-            "No active profile with an editable rule extension is available.",
-        );
-        run(cx, load(no_profile), |this, result, _| {
+        let no_profile = t!("connections.ruleDialog.noProfile").to_string();
+        let proxies = self.proxy_source.read();
+        run(cx, load(no_profile, proxies.clone()), move |this, result, cx| {
+            if !this.proxy_source.accepts(&proxies) {
+                this.reload(cx);
+                return;
+            }
             this.loading = false;
             match result {
                 Ok(loaded) => {
@@ -394,36 +413,22 @@ impl QuickRule {
         };
         let unsupported = |value: &str| value.contains(['\r', '\n', ',']);
         if unsupported(&condition.value) || unsupported(&policy) {
-            self.error = Some(tr(
-                "connections.ruleDialog.unsupportedValue",
-                "This value contains characters that cannot be used in a quick rule.",
-            ));
+            self.error = Some(t!("connections.ruleDialog.unsupportedValue").to_string());
             cx.notify();
             return;
         }
         self.saving = true;
         self.error = None;
         cx.notify();
-        let changed = tr(
-            "connections.ruleDialog.profileChanged",
-            "The active profile changed. Close this dialog and add the rule again.",
-        );
+        let changed = t!("connections.ruleDialog.profileChanged").to_string();
         run(cx, save(destination, condition, policy, changed), |this, result, cx| {
             this.saving = false;
             match result {
                 Ok(outcome) if outcome.is_valid() => {
-                    kit::notice(tr(
-                        "connections.ruleDialog.saved",
-                        "Rule saved and configuration applied.",
-                    ));
+                    kit::notice(t!("connections.ruleDialog.saved"));
                     cx.emit(Dismiss);
                 }
-                Ok(_) => {
-                    this.error = Some(tr(
-                        "connections.ruleDialog.applyFailed",
-                        "The rule could not be applied. Your selection has been kept.",
-                    ))
-                }
+                Ok(_) => this.error = Some(t!("connections.ruleDialog.applyFailed").to_string()),
                 Err(err) => this.error = Some(err.to_string()),
             }
         });
@@ -435,10 +440,15 @@ impl QuickRule {
         }
     }
 
-    fn field(label: String, body: impl IntoElement) -> impl IntoElement {
+    fn field(label: SharedString, body: impl IntoElement) -> impl IntoElement {
         column()
             .gap_1()
-            .child(div().text_size(px(12.)).font_weight(FontWeight::MEDIUM).child(label))
+            .child(
+                div()
+                    .text_size(px(style::TEXT_SM))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(label),
+            )
             .child(body)
     }
 
@@ -447,11 +457,11 @@ impl QuickRule {
             .w_full()
             .px_3()
             .py_1p5()
-            .rounded(px(6.))
+            .rounded(px(style::RADIUS_SM))
             .border_1()
             .border_color(cx.theme().border)
             .bg(cx.theme().muted)
-            .text_size(px(13.))
+            .text_size(px(style::TEXT_MD))
             .overflow_hidden()
             .text_ellipsis()
             .whitespace_nowrap()
@@ -460,15 +470,15 @@ impl QuickRule {
 
     fn render_kinds(&self, cx: &Context<Self>) -> impl IntoElement {
         let blocked = self.blocked();
-        let unavailable = tr("connections.ruleDialog.unavailable", "Not available");
+        let unavailable = t!("connections.ruleDialog.unavailable");
         Self::field(
-            tr("connections.ruleDialog.matchBy", "Match by"),
+            t!("connections.ruleDialog.matchBy"),
             row().flex_wrap().children(Kind::ALL.into_iter().map(|kind| {
                 let available = kind.target(&self.targets).is_some();
-                let label = if available {
+                let label: SharedString = if available {
                     kind.label()
                 } else {
-                    format!("{} · {unavailable}", kind.label())
+                    format!("{} · {unavailable}", kind.label()).into()
                 };
                 Button::new(("quick-rule-kind", kind as usize))
                     .small()
@@ -494,7 +504,7 @@ impl QuickRule {
                 })
                 .when_some(selected.filter(|s| s.kind == "PROCESS-PATH"), |el, selected| {
                     el.child(Self::field(
-                        tr("connections.ruleDialog.fullPath", "Full path"),
+                        t!("connections.ruleDialog.fullPath"),
                         Self::read_only(&selected.value, cx),
                     ))
                 })
@@ -503,7 +513,7 @@ impl QuickRule {
         let editing = self.kind.edits_ip() || (self.kind == Kind::Domain && self.scope == Scope::Suffix);
         let domain_scoped = self.kind == Kind::Domain && self.scope != Scope::Exact;
         let label = if domain_scoped {
-            tr("connections.ruleDialog.matchingDomain", "Matching domain")
+            t!("connections.ruleDialog.matchingDomain")
         } else {
             self.kind.label()
         };
@@ -525,28 +535,28 @@ impl QuickRule {
             .child(Self::field(label, value))
             .when(domain_scoped, |el| {
                 el.child(muted(
-                    format_name(
-                        tr(
-                            "connections.ruleDialog.connectionHost",
-                            "Current connection domain: {{host}}",
-                        ),
-                        "host",
-                        self.host(),
+                    format::template(
+                        &t!("connections.ruleDialog.connectionHost"),
+                        &[("{{host}}", self.host())],
                     ),
                     cx,
                 ))
             })
             .when(draft.invalid_domain, |el| {
-                el.child(div().text_size(px(12.)).text_color(danger).child(tr(
-                    "connections.ruleDialog.invalidDomain",
-                    "Enter the current domain or a parent domain with at least two labels.",
-                )))
+                el.child(
+                    div()
+                        .text_size(px(style::TEXT_SM))
+                        .text_color(danger)
+                        .child(t!("connections.ruleDialog.invalidDomain")),
+                )
             })
             .when(draft.invalid_ip, |el| {
-                el.child(div().text_size(px(12.)).text_color(danger).child(tr(
-                    "connections.ruleDialog.invalidIp",
-                    "Enter a valid IP/prefix length: 0–32 for IPv4 or 0–128 for IPv6.",
-                )))
+                el.child(
+                    div()
+                        .text_size(px(style::TEXT_SM))
+                        .text_color(danger)
+                        .child(t!("connections.ruleDialog.invalidIp")),
+                )
             })
             .into_any_element()
     }
@@ -554,33 +564,17 @@ impl QuickRule {
     fn render_scope(&self, cx: &Context<Self>) -> impl IntoElement {
         let blocked = self.blocked();
         let mut options = vec![
-            (
-                Scope::Exact,
-                tr("connections.ruleDialog.exactDomain", "Only this domain"),
-            ),
-            (
-                Scope::Suffix,
-                tr(
-                    "connections.ruleDialog.allSubdomains",
-                    "This domain and all its subdomains",
-                ),
-            ),
+            (Scope::Exact, t!("connections.ruleDialog.exactDomain")),
+            (Scope::Suffix, t!("connections.ruleDialog.allSubdomains")),
         ];
         if let Some(root) = &self.root_domain {
             options.push((
                 Scope::Root,
-                format_name(
-                    tr(
-                        "connections.ruleDialog.rootDomain",
-                        "Root domain and all its subdomains ({{domain}})",
-                    ),
-                    "domain",
-                    root,
-                ),
+                format::template(&t!("connections.ruleDialog.rootDomain"), &[("{{domain}}", root)]).into(),
             ));
         }
         Self::field(
-            tr("connections.ruleDialog.domainScope", "Domain scope"),
+            t!("connections.ruleDialog.domainScope"),
             column().gap_1p5().children(options.into_iter().map(|(scope, label)| {
                 Radio::new(("quick-rule-scope", scope as usize))
                     .label(label)
@@ -603,7 +597,7 @@ impl QuickRule {
             .map(|policy| (policy.clone(), false))
             .chain(policies.iter().map(|policy| (policy.clone(), true)));
         Self::field(
-            tr("rules.modals.editor.form.labels.proxyPolicy", "Proxy Policy"),
+            t!("rules.modals.editor.form.labels.proxyPolicy"),
             column()
                 .gap_1()
                 .child(
@@ -624,32 +618,23 @@ impl QuickRule {
                         })),
                 )
                 .when(unavailable.is_some(), |el| {
-                    el.child(div().text_size(px(12.)).text_color(cx.theme().danger).child(tr(
-                        "connections.ruleDialog.policyUnavailable",
-                        "This policy is no longer available. Choose another policy.",
-                    )))
+                    el.child(
+                        div()
+                            .text_size(px(style::TEXT_SM))
+                            .text_color(cx.theme().danger)
+                            .child(t!("connections.ruleDialog.policyUnavailable")),
+                    )
                 }),
         )
     }
 
     fn render_error(&self, error: &str, cx: &Context<Self>) -> impl IntoElement {
-        let danger = cx.theme().danger;
-        row()
-            .justify_between()
-            .p_3()
-            .rounded(px(8.))
-            .border_1()
-            .border_color(danger.opacity(0.4))
-            .bg(danger.opacity(0.08))
-            .text_size(px(13.))
-            .text_color(danger)
-            .child(div().flex_1().min_w_0().child(error.to_owned()))
-            .when(self.loaded.is_none() && !self.loading, |el| {
-                el.child(
-                    button("quick-rule-retry", tr("shared.actions.retry", "Retry"))
-                        .on_click(cx.listener(|this, _, _, cx| this.reload(cx))),
-                )
-            })
+        let retry = (self.loaded.is_none() && !self.loading).then(|| {
+            button("quick-rule-retry", t!("shared.actions.retry"))
+                .on_click(cx.listener(|this, _, _, cx| this.reload(cx)))
+                .into_any_element()
+        });
+        kit::banner(Tone::Error, None, error.to_owned(), retry, cx)
     }
 }
 
@@ -658,49 +643,33 @@ impl Render for QuickRule {
         let draft = self.draft(cx);
         let modifying = draft.existing.is_some();
         let title = if modifying {
-            tr("connections.ruleDialog.modifyTitle", "Modify rule")
+            t!("connections.ruleDialog.modifyTitle")
         } else {
-            tr("connections.ruleDialog.title", "Add rule…")
+            t!("connections.ruleDialog.title")
         };
         let hint = match self.kind {
-            Kind::Source => Some(tr(
-                "connections.ruleDialog.sourceHint",
-                "Matches all requests from this IP or subnet, including requests from other applications. No port filtering.",
-            )),
-            Kind::Destination => Some(tr(
-                "connections.ruleDialog.destinationHint",
-                "Matches this destination IP or subnet across all domains. No port filtering.",
-            )),
-            Kind::Process if self.targets.process.as_ref().is_some_and(|p| p.kind == "PROCESS-PATH") => Some(tr(
-                "connections.ruleDialog.processPathHint",
-                "Matches all destinations accessed by processes at this path.",
-            )),
-            Kind::Process => Some(tr(
-                "connections.ruleDialog.processNameHint",
-                "Matches all destinations accessed by processes with this name.",
-            )),
+            Kind::Source => Some(t!("connections.ruleDialog.sourceHint")),
+            Kind::Destination => Some(t!("connections.ruleDialog.destinationHint")),
+            Kind::Process if self.targets.process.as_ref().is_some_and(|p| p.kind == "PROCESS-PATH") => {
+                Some(t!("connections.ruleDialog.processPathHint"))
+            }
+            Kind::Process => Some(t!("connections.ruleDialog.processNameHint")),
             Kind::Domain => None,
         };
         let destination = self.loaded.as_ref().map(|loaded| {
-            let (key, fallback) = if modifying {
-                (
-                    "connections.ruleDialog.editDestination",
-                    "Update the existing rule in “{{name}}”, keeping its position.",
-                )
+            let template = if modifying {
+                t!("connections.ruleDialog.editDestination")
             } else {
-                (
-                    "connections.ruleDialog.destination",
-                    "Add to the prepend rules of “{{name}}”.",
-                )
+                t!("connections.ruleDialog.destination")
             };
-            format_name(tr(key, fallback), "name", &loaded.destination.profile_name)
+            format::template(&template, &[("{{name}}", &loaded.destination.profile_name)])
         });
         let rule_mode_hint = self.loaded.as_ref().is_some_and(|loaded| !loaded.rule_mode);
         let can_save = self.can_save(&draft);
         let save_label = if modifying {
-            tr("connections.ruleDialog.saveAndApply", "Save and apply")
+            t!("connections.ruleDialog.saveAndApply")
         } else {
-            tr("connections.ruleDialog.addAndApply", "Add and apply")
+            t!("connections.ruleDialog.addAndApply")
         };
         let theme = cx.theme();
         let (border, background, foreground) = (theme.border, theme.background, theme.foreground);
@@ -711,7 +680,7 @@ impl Render for QuickRule {
             .min_h(px(500.))
             .flex()
             .flex_col()
-            .text_size(px(13.))
+            .text_size(px(style::TEXT_MD))
             .text_color(foreground)
             .bg(background)
             .child(
@@ -726,7 +695,7 @@ impl Render for QuickRule {
                             .small()
                             .ghost()
                             .icon(IconName::ChevronLeft)
-                            .tooltip(tr("shared.actions.cancel", "Cancel"))
+                            .tooltip(t!("shared.actions.cancel"))
                             .disabled(self.saving)
                             .on_click(cx.listener(|this, _, _, cx| this.dismiss(cx))),
                     )
@@ -751,31 +720,20 @@ impl Render for QuickRule {
                             .child(self.render_policies(cx))
                             .when(self.loading, |el| el.child(muted(SharedString::from("…"), cx)))
                             .when(rule_mode_hint, |el| {
-                                el.child(
-                                    div()
-                                        .p_3()
-                                        .rounded(px(8.))
-                                        .border_1()
-                                        .border_color(border)
-                                        .bg(cx.theme().muted)
-                                        .child(tr(
-                                            "connections.ruleDialog.ruleModeHint",
-                                            "Rule-based routing takes effect in Rule mode.",
-                                        )),
-                                )
+                                el.child(kit::banner(
+                                    Tone::Neutral,
+                                    None,
+                                    t!("connections.ruleDialog.ruleModeHint"),
+                                    None,
+                                    cx,
+                                ))
                             })
                             .when_some(self.error.clone(), |el, error| el.child(self.render_error(&error, cx)))
                             .child(
                                 column()
                                     .gap_0p5()
                                     .when_some(destination, |el, text| el.child(muted(text, cx)))
-                                    .child(muted(
-                                        tr(
-                                            "connections.ruleDialog.newConnections",
-                                            "New connections will match the updated configuration.",
-                                        ),
-                                        cx,
-                                    )),
+                                    .child(muted(t!("connections.ruleDialog.newConnections"), cx)),
                             ),
                     ),
             )
@@ -787,7 +745,7 @@ impl Render for QuickRule {
                     .border_t_1()
                     .border_color(border)
                     .child(
-                        button("quick-rule-cancel", tr("shared.actions.cancel", "Cancel"))
+                        button("quick-rule-cancel", t!("shared.actions.cancel"))
                             .ghost()
                             .disabled(self.saving)
                             .on_click(cx.listener(|this, _, _, cx| this.dismiss(cx))),
@@ -795,8 +753,8 @@ impl Render for QuickRule {
                     .child(
                         button("quick-rule-save", save_label)
                             .primary()
-                            .loading(self.saving)
                             .disabled(!can_save)
+                            .when(self.saving, kit::loading_button)
                             .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
                     ),
             )

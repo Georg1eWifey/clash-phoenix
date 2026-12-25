@@ -81,7 +81,7 @@ impl RunStateEnv for RealEnv {
     }
 
     fn is_elevated(&self) -> bool {
-        phoenix_sysinfo::is_admin()
+        crate::core::sysinfo::is_admin()
     }
 
     fn set_pac_available(&self, available: bool) {
@@ -92,7 +92,7 @@ impl RunStateEnv for RealEnv {
         crate::core::traffic_history::reconcile();
         crate::feat::request_tun_reconciliation();
 
-        phoenix_sysinfo::set_app_core_mode(state.mode.to_string());
+        crate::core::sysinfo::set_app_core_mode(state.mode.to_string());
         crate::core::handle::Handle::notify_run_state(&state.to_view());
     }
 

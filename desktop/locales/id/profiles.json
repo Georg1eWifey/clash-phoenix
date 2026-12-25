@@ -9,7 +9,6 @@
     },
     "batch": {
       "actions": {
-        "delete": "Delete Selected Profiles",
         "selectAll": "Select All",
         "deselectAll": "Deselect All",
         "done": "Done"
@@ -45,8 +44,6 @@
       "notifications": {
         "importRetry": "Import failed, retrying with Clash proxy...",
         "importFail": "Import failed even with Clash proxy",
-        "importNeedsRefresh": "Profile imported but may need manual refresh",
-        "importSuccess": "Profile imported successfully, please restart if not visible",
         "profileSwitched": "Profil Beralih",
         "profileReactivated": "Profil Diaktifkan Kembali",
         "switchBusy": "Profile switch is already in progress",
@@ -56,9 +53,7 @@
         "updateAllSuccess": "Profil diperbarui: {{count}}"
       },
       "notices": {
-        "forceRefreshCompleted": "Force refresh completed",
         "discardedKeys": "Ekstensi menulis {{keys}} yang dikelola oleh Pengaturan, sehingga nilai tersebut diabaikan",
-        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}",
         "savedWhileOff": "Disimpan. Berlaku saat dinyalakan.",
         "retiredKeys": "{{keys}} di ekstensi Anda tidak berfungsi lagi. Gunakan Ubah Aturan, Ubah Proksi, atau Ubah Grup Proksi pada profil."
       },
@@ -143,7 +138,6 @@
         "local": "Lokal"
       },
       "errors": {
-        "typeRequired": "Pilih jenis profil",
         "urlRequired": "Masukkan URL langganan",
         "uidMissing": "Pengenal profil tidak ada",
         "saveFailed": "Gagal menyimpan profil",
@@ -216,9 +210,6 @@
     "editor": {
       "actions": {
         "format": "Format dokumen"
-      },
-      "messages": {
-        "readOnly": "Tidak dapat mengedit di editor hanya baca"
       },
       "enhance": {
         "globalMerge": "Berlaku untuk semua profil, setelah pengaturan aplikasi. Skrip global, konfigurasi profil, dan skrip profil masih dapat mengubah hasilnya.",

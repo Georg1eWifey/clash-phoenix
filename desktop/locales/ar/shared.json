@@ -7,13 +7,11 @@
     "delete": "حذف",
     "edit": "تعديل",
     "new": "جديد",
-    "enable": "تمكين",
     "upgrade": "ترقية",
     "restart": "إعادة التشغيل",
     "resetToDefault": "إعادة تعيين إلى الافتراضي",
     "refresh": "تحديث",
     "retry": "Retry",
-    "refreshPage": "Refresh Page",
     "showDetails": "Show Details",
     "hideDetails": "Hide Details",
     "listView": "عرض القائمة",
@@ -32,7 +30,6 @@
   "labels": {
     "updateAt": "التحديث عند",
     "timeout": "Timeout",
-    "icon": "أيقونة",
     "name": "الاسم",
     "readOnly": "للقراءة فقط",
     "expireTime": "وقت الانتهاء",
@@ -40,7 +37,6 @@
     "usedTotal": "المستخدم / الإجمالي",
     "from": "من",
     "password": "كلمة المرور",
-    "retryAttempts": "Retry attempts",
     "downloaded": "تم التنزيل",
     "uploaded": "تم الرفع",
     "unsaved": "غير محفوظ"
@@ -48,7 +44,6 @@
   "statuses": {
     "enabled": "ممكّن",
     "disabled": "معطّل",
-    "saving": "Saving...",
     "empty": "فارغ",
     "loading": "جارٍ التحميل...",
     "unsaved": "تغييرات غير محفوظة",
@@ -86,19 +81,7 @@
   },
   "feedback": {
     "errors": {
-      "unexpected": "حدث خطأ ما",
-      "label": "خطأ",
-      "unknown": "خطأ غير معروف",
-      "details": "تفاصيل الخطأ",
-      "stack": "تتبّع الخطأ",
-      "trafficUnavailable": "بيانات حركة المرور غير متاحة",
-      "operationFailed": "فشلت العملية",
-      "trafficStats": "Traffic Statistics Error",
-      "trafficStatsDescription": "The traffic statistics component encountered an error and has been disabled to prevent crashes."
-    },
-    "notices": {
-      "raw": "{{message}}",
-      "prefixedRaw": "{{prefix}} {{message}}"
+      "label": "خطأ"
     },
     "notifications": {
       "importSuccess": "تم استيراد الملف الشخصي بنجاح",
@@ -110,8 +93,7 @@
       "common": {
         "copySuccess": "تم النسخ بنجاح",
         "saveSuccess": "Configuration saved successfully",
-        "saveFailed": "Failed to save configuration",
-        "refreshFailed": "فشل التحديث"
+        "saveFailed": "Failed to save configuration"
       }
     },
     "validation": {
@@ -140,7 +122,6 @@
   "filters": {
     "logLevels": {
       "all": "ALL",
-      "debug": "DEBUG",
       "info": "INFO",
       "warn": "WARN",
       "error": "ERROR"

@@ -1,4 +1,4 @@
-use super::{Connections, Field, button, tr};
+use super::{Connections, Field, button, close_label};
 use crate::ui::state::Preference;
 use gpui::{
     App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Role, SharedString,
@@ -262,7 +262,7 @@ impl TableDelegate for Grid {
             .aria_label(match direction {
                 Some(true) => format!("{} ↓", field.label()),
                 Some(false) => format!("{} ↑", field.label()),
-                None => field.label(),
+                None => field.label().to_string(),
             })
             .focus_visible(|style| style.rounded(px(6.)).border_1().border_color(theme.ring))
             .child(crate::ui::motion::wash(theme.primary.opacity(0.14), 6.))
@@ -331,8 +331,6 @@ impl TableDelegate for Grid {
                 Field::Host => cx.theme().foreground,
                 _ => cx.theme().muted_foreground,
             };
-            let value = field.text(transfer);
-            let label = value.clone();
             let cell = div()
                 .id(("connection-cell", col))
                 .w_full()
@@ -340,8 +338,11 @@ impl TableDelegate for Grid {
                 .text_size(px(13.))
                 .text_color(tint)
                 .cursor_pointer()
-                .child(crate::ui::kit::name(value))
-                .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(label.clone()).build(window, cx));
+                .child(crate::ui::kit::name(field.text(transfer)))
+                .tooltip(move |window, cx| {
+                    let label = owner.read(cx).row(row).map_or_default(|item| field.text(item));
+                    gpui_component::tooltip::Tooltip::new(label).build(window, cx)
+                });
             return if field.traffic() { cell.text_right() } else { cell }.into_any_element();
         }
         let id = transfer.connection.id.clone();
@@ -349,7 +350,7 @@ impl TableDelegate for Grid {
         let owner = self.owner.clone();
         button(("close", row), "×")
             .ghost()
-            .tooltip(tr("connections.components.actions.closeConnection", "Close connection"))
+            .tooltip(close_label())
             .disabled(blocked)
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();

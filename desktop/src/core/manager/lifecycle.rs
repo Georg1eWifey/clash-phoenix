@@ -1,12 +1,18 @@
 use super::{CoreManager, RunningMode};
-use crate::config::{Config, IVerge};
+use crate::config::{
+    Config, IVerge,
+    runtime::RuntimeSnapshot,
+    snapshot::capture_config_files,
+    transaction::{ConfigTransaction, TransactionEnv},
+};
 use crate::core::handle::Handle;
 use crate::core::manager::CLASH_LOGGER;
 use crate::core::proxy_control::{self, SysproxyFailure};
-use crate::core::service::{SERVICE_MANAGER, ServiceStatus};
+use crate::core::runstate::{PendingAction, RUN_STATE, RunState, ServiceHealth};
 use anyhow::Result;
 use phoenix_logging::{Type, logging};
-use std::{mem::DropGuard, path::Path};
+use phoenix_task::draft::Draft;
+use std::time::Instant;
 use tristr::alias::String;
 
 #[cfg(any(target_os = "windows", test))]
@@ -34,37 +40,13 @@ const fn proxy_stop_intent(is_macos: bool, running_mode: RunningMode, decision: 
     }
 }
 
-const fn startup_decision(status: &ServiceStatus, service_required: bool) -> StartupDecision {
-    match status {
-        ServiceStatus::Ready => StartupDecision::Service,
-        ServiceStatus::NotInstalled if !service_required => StartupDecision::Sidecar,
-        ServiceStatus::SidecarAllowed => StartupDecision::Sidecar,
-        ServiceStatus::Checking
-        | ServiceStatus::NotInstalled
-        | ServiceStatus::NeedsReinstall
-        | ServiceStatus::InstallRequired
-        | ServiceStatus::Unavailable(_) => StartupDecision::Wait,
-        ServiceStatus::UninstallRequired | ServiceStatus::ReinstallRequired | ServiceStatus::ForceReinstallRequired => {
-            StartupDecision::Wait
-        }
+const fn startup_decision(state: &RunState, service_required: bool) -> StartupDecision {
+    match state.deciding_health() {
+        Some(ServiceHealth::Ready) => StartupDecision::Service,
+        Some(ServiceHealth::NotInstalled) if !service_required => StartupDecision::Sidecar,
+        None if state.pending.is_none() => StartupDecision::Sidecar,
+        _ => StartupDecision::Wait,
     }
-}
-
-const fn can_allow_sidecar_for_session(running_mode: &RunningMode, service_status: &ServiceStatus) -> bool {
-    matches!(
-        (running_mode, service_status),
-        (
-            RunningMode::NotRunning,
-            ServiceStatus::NotInstalled
-                | ServiceStatus::NeedsReinstall
-                | ServiceStatus::InstallRequired
-                | ServiceStatus::Unavailable(_)
-                | ServiceStatus::SidecarAllowed
-        ) | (
-            RunningMode::Sidecar,
-            ServiceStatus::InstallRequired | ServiceStatus::Unavailable(_) | ServiceStatus::SidecarAllowed
-        )
-    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,22 +94,14 @@ impl ProxyRestoreExpectation {
     }
 }
 
-async fn run_controlled_stop_transition<StopGuard, StopGuardFuture, Clear, ClearFuture, Stop, StopFuture>(
+async fn run_controlled_stop_transition(
     is_macos: bool,
     running_mode: RunningMode,
     proxy_intent: ProxyStopIntent,
-    stop_guard: StopGuard,
-    clear_proxy: Clear,
-    stop_core: Stop,
-) -> Result<()>
-where
-    StopGuard: FnOnce() -> StopGuardFuture,
-    StopGuardFuture: std::future::Future<Output = bool>,
-    Clear: FnOnce() -> ClearFuture,
-    ClearFuture: std::future::Future<Output = Result<()>>,
-    Stop: FnOnce() -> StopFuture,
-    StopFuture: std::future::Future<Output = Result<()>>,
-{
+    stop_guard: impl AsyncFnOnce() -> bool,
+    clear_proxy: impl AsyncFnOnce() -> Result<()>,
+    stop_core: impl AsyncFnOnce() -> Result<()>,
+) -> Result<()> {
     match (running_mode, proxy_intent) {
         (RunningMode::NotRunning, _) => {}
         // A guard that will not stop must not block the core from stopping.
@@ -148,18 +122,11 @@ fn warn_if_guard_lingers(stopped: bool) {
     }
 }
 
-async fn run_core_start_transition<Start, StartFuture, Ready, Apply, ApplyFuture>(
-    start_core: Start,
-    core_is_ready: Ready,
-    apply_proxy: Apply,
-) -> Result<()>
-where
-    Start: FnOnce() -> StartFuture,
-    StartFuture: std::future::Future<Output = Result<()>>,
-    Ready: FnOnce() -> bool,
-    Apply: FnOnce() -> ApplyFuture,
-    ApplyFuture: std::future::Future<Output = Result<()>>,
-{
+async fn run_core_start_transition(
+    start_core: impl AsyncFnOnce() -> Result<()>,
+    core_is_ready: impl FnOnce() -> bool,
+    apply_proxy: impl AsyncFnOnce() -> Result<()>,
+) -> Result<()> {
     start_core().await?;
     if core_is_ready() {
         apply_proxy().await?;
@@ -167,18 +134,11 @@ where
     Ok(())
 }
 
-async fn run_ready_core_start_transition<Start, StartFuture, Ready, Apply, ApplyFuture>(
-    start_core: Start,
-    core_is_ready: Ready,
-    apply_proxy: Apply,
-) -> Result<()>
-where
-    Start: FnOnce() -> StartFuture,
-    StartFuture: std::future::Future<Output = Result<()>>,
-    Ready: FnOnce() -> bool,
-    Apply: FnOnce() -> ApplyFuture,
-    ApplyFuture: std::future::Future<Output = Result<()>>,
-{
+async fn run_ready_core_start_transition(
+    start_core: impl AsyncFnOnce() -> Result<()>,
+    core_is_ready: impl FnOnce() -> bool,
+    apply_proxy: impl AsyncFnOnce() -> Result<()>,
+) -> Result<()> {
     start_core().await?;
     if !core_is_ready() {
         anyhow::bail!("core did not become ready after start");
@@ -187,20 +147,12 @@ where
 }
 
 #[cfg(any(target_os = "windows", test))]
-async fn run_service_start_with_sidecar_fallback<Start, StartFuture, Check, CheckFuture, Fallback, FallbackFuture>(
-    start_service: Start,
-    confirm_idle: Check,
-    start_sidecar: Fallback,
+async fn run_service_start_with_sidecar_fallback(
+    start_service: impl AsyncFnOnce() -> Result<()>,
+    confirm_idle: impl AsyncFnOnce() -> Result<()>,
+    start_sidecar: impl AsyncFnOnce(anyhow::Error) -> Result<()>,
     record_unavailable: impl FnOnce(std::string::String),
-) -> Result<()>
-where
-    Start: FnOnce() -> StartFuture,
-    StartFuture: std::future::Future<Output = Result<()>>,
-    Check: FnOnce() -> CheckFuture,
-    CheckFuture: std::future::Future<Output = Result<()>>,
-    Fallback: FnOnce(anyhow::Error) -> FallbackFuture,
-    FallbackFuture: std::future::Future<Output = Result<()>>,
-{
+) -> Result<()> {
     let Err(error) = start_service().await else {
         return Ok(());
     };
@@ -232,54 +184,23 @@ where
         .map_err(|error| error.context(format!("Sidecar fallback failed after Service failure: {reason}")))
 }
 
-async fn run_sidecar_termination_transition<Clear, ClearFuture, Terminate, TerminateFuture>(
-    clear_proxy: Clear,
-    terminate_sidecar: Terminate,
-) -> Result<()>
-where
-    Clear: FnOnce() -> ClearFuture,
-    ClearFuture: std::future::Future<Output = Result<()>>,
-    Terminate: FnOnce() -> TerminateFuture,
-    TerminateFuture: std::future::Future<Output = Result<()>>,
-{
+async fn run_sidecar_termination_transition(
+    clear_proxy: impl AsyncFnOnce() -> Result<()>,
+    terminate_sidecar: impl AsyncFnOnce() -> Result<()>,
+) -> Result<()> {
     clear_proxy().await?;
     terminate_sidecar().await
 }
 
-async fn run_service_config_replacement_transition<
-    StopGuard,
-    StopGuardFuture,
-    Clear,
-    ClearFuture,
-    Stop,
-    StopFuture,
-    Start,
-    StartFuture,
-    Ready,
-    Restore,
-    RestoreFuture,
->(
+async fn run_service_config_replacement_transition(
     is_macos: bool,
-    stop_guard: StopGuard,
-    clear_proxy: Clear,
-    stop_core: Stop,
-    start_core: Start,
-    core_is_ready: Ready,
-    restore_proxy: Restore,
-) -> Result<()>
-where
-    StopGuard: FnOnce() -> StopGuardFuture,
-    StopGuardFuture: std::future::Future<Output = bool>,
-    Clear: FnOnce() -> ClearFuture,
-    ClearFuture: std::future::Future<Output = Result<()>>,
-    Stop: FnOnce() -> StopFuture,
-    StopFuture: std::future::Future<Output = Result<()>>,
-    Start: FnOnce() -> StartFuture,
-    StartFuture: std::future::Future<Output = Result<()>>,
-    Ready: FnOnce() -> bool,
-    Restore: FnOnce() -> RestoreFuture,
-    RestoreFuture: std::future::Future<Output = Result<()>>,
-{
+    stop_guard: impl AsyncFnOnce() -> bool,
+    clear_proxy: impl AsyncFnOnce() -> Result<()>,
+    stop_core: impl AsyncFnOnce() -> Result<()>,
+    start_core: impl AsyncFnOnce() -> Result<()>,
+    core_is_ready: impl FnOnce() -> bool,
+    restore_proxy: impl AsyncFnOnce() -> Result<()>,
+) -> Result<()> {
     run_controlled_stop_transition(
         is_macos,
         RunningMode::Service,
@@ -292,37 +213,62 @@ where
     run_ready_core_start_transition(start_core, core_is_ready, restore_proxy).await
 }
 
-pub(super) async fn run_core_replacement_transition<Stop, StopFuture, Start, StartFuture, Restore, RestoreFuture>(
-    stop_core: Stop,
-    start_core: Start,
-    restore_proxy: Restore,
-) -> Result<()>
-where
-    Stop: FnOnce() -> StopFuture,
-    StopFuture: std::future::Future<Output = Result<()>>,
-    Start: FnOnce() -> StartFuture,
-    StartFuture: std::future::Future<Output = Result<()>>,
-    Restore: FnOnce() -> RestoreFuture,
-    RestoreFuture: std::future::Future<Output = Result<()>>,
-{
+async fn run_core_replacement_transition(
+    stop_core: impl AsyncFnOnce() -> Result<()>,
+    start_core: impl AsyncFnOnce() -> Result<()>,
+    restore_proxy: impl AsyncFnOnce() -> Result<()>,
+) -> Result<()> {
     stop_core().await?;
     start_core().await?;
     restore_proxy().await
 }
 
-async fn run_uninstall_transition<Uninstall, UninstallFuture, Prepare, PrepareFuture, Start, StartFuture>(
-    uninstall: Uninstall,
-    prepare_sidecar: Prepare,
-    start_sidecar: Start,
-) -> Result<()>
-where
-    Uninstall: FnOnce() -> UninstallFuture,
-    UninstallFuture: std::future::Future<Output = Result<()>>,
-    Prepare: FnOnce() -> PrepareFuture,
-    PrepareFuture: std::future::Future<Output = Result<()>>,
-    Start: FnOnce() -> StartFuture,
-    StartFuture: std::future::Future<Output = Result<()>>,
-{
+/// The core change itself worked. Only a step after it, which restores the system proxy, failed.
+#[derive(Debug)]
+struct CoreChanged(String);
+
+impl std::fmt::Display for CoreChanged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the core was switched to {}, but the system proxy could not be restored",
+            self.0
+        )
+    }
+}
+
+/// Commits the core choice only once that core serves, and recovers from the committed one otherwise.
+async fn run_core_change_transition<E: TransactionEnv>(
+    transaction: ConfigTransaction<'_, E>,
+    verge: &Draft<IVerge>,
+    clash_core: &String,
+    persist: impl AsyncFnOnce() -> Result<()>,
+    restart: impl AsyncFnOnce() -> Result<()>,
+    recover: impl AsyncFnOnce() -> Result<()>,
+) -> Result<()> {
+    verge.edit_draft(|draft| draft.clash_core = Some(clash_core.to_owned()));
+    // The staged core checks the runtime itself.
+    transaction.render(None).await?;
+    if let Err(rejected) = transaction.check().await? {
+        anyhow::bail!("{rejected}");
+    }
+    persist().await?;
+    match transaction.activate(restart()).await {
+        Err(error) if !transaction.runtime_was_applied() => Err(transaction.fail(error, recover).await),
+        // An error now is about a later step, such as the system proxy. The new core serves, so the
+        // choice stands, and the caller still learns about the failure.
+        result => {
+            transaction.commit();
+            result.map_err(|error| error.context(CoreChanged(clash_core.to_owned())))
+        }
+    }
+}
+
+async fn run_uninstall_transition(
+    uninstall: impl AsyncFnOnce() -> Result<()>,
+    prepare_sidecar: impl AsyncFnOnce() -> Result<()>,
+    start_sidecar: impl AsyncFnOnce() -> Result<()>,
+) -> Result<()> {
     uninstall().await?;
     prepare_sidecar().await?;
     start_sidecar().await
@@ -347,12 +293,7 @@ impl CoreManager {
     }
 
     pub async fn start_core(&self) -> Result<()> {
-        if !self.try_start_config_update() {
-            anyhow::bail!("configuration update is already running");
-        }
-        let _config_update = DropGuard::new((), |()| {
-            self.finish_config_update();
-        });
+        let _config_update = self.claim_update()?;
         self.start_core_during_config_update().await
     }
 
@@ -371,44 +312,38 @@ impl CoreManager {
 
     #[tracing::instrument(skip_all, level = "info", fields(status = tracing::field::Empty, tun_disabled = false, readiness_generation = tracing::field::Empty))]
     pub async fn continue_with_sidecar(&self, service_rejection: Option<&str>) -> Result<()> {
-        if !self.try_start_config_update() {
-            return Err(report_sidecar_failure(
-                anyhow::anyhow!("configuration update is already running"),
-                service_rejection,
-            ));
-        }
-        let _config_update = DropGuard::new((), |()| {
-            self.finish_config_update();
-        });
+        let _config_update = self
+            .claim_update()
+            .map_err(|busy| report_sidecar_failure(busy.into(), service_rejection))?;
         // Lock order is config then lifecycle. disable_tun_and_persist commits the shared Verge
         // draft without claiming it, so without this it can commit another transaction's staged patch.
         let config_write = Config::lock_config_write().await;
         let _life = self.lifecycle_lock.lock().await;
         // Record failures before releasing the lifecycle lock, including preparation and rollback errors.
         let result = async {
-            let status = SERVICE_MANAGER.current().await;
-            tracing::Span::current().record("status", tracing::field::debug(&status));
-            let mode = self.get_running_mode();
-            if !can_allow_sidecar_for_session(&mode, &status) {
-                anyhow::bail!("Sidecar continuation is not allowed from {mode:?} / {status:?}");
+            let state = RUN_STATE.settled().await;
+            tracing::Span::current().record("status", state.describe_service());
+            let mode = state.mode;
+            if !state.sidecar_may_continue() {
+                anyhow::bail!(
+                    "Sidecar continuation is not allowed from {mode:?} / {}",
+                    state.describe_service()
+                );
             }
             #[cfg(target_os = "windows")]
-            if matches!(*mode, RunningMode::NotRunning) {
+            if matches!(mode, RunningMode::NotRunning) {
                 clash_verge_service_ipc::execution::check_sidecar_available()
                     .await
                     .map_err(super::state::explain_core_occupancy)?;
             }
-            if !matches!(status, ServiceStatus::SidecarAllowed) {
-                SERVICE_MANAGER.allow_sidecar_for_session()?;
+            if !state.sidecar_allowed {
+                RUN_STATE.allow_sidecar_for_session()?;
             }
             // Settling on Sidecar is what makes the verdict final, so ask only once it is recorded.
             // Elevation alone carries TUN on Sidecar; a Sidecar that cannot must write it off.
             let prepared = async {
                 let tun_enabled = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
-                if crate::core::runstate::RUN_STATE
-                    .state()
-                    .tun_should_be_disabled(tun_enabled)
-                {
+                if RUN_STATE.state().tun_should_be_disabled(tun_enabled) {
                     tracing::Span::current().record("tun_disabled", true);
                     Config::disable_tun_and_persist().await?;
                 }
@@ -417,7 +352,7 @@ impl CoreManager {
             .await;
             drop(config_write);
             if let Err(error) = prepared {
-                SERVICE_MANAGER.withdraw_sidecar_allowance();
+                RUN_STATE.withdraw_sidecar_allowance();
                 return Err(error);
             }
             // Drop the guard last so an earlier failure cannot leave a running Sidecar unguarded.
@@ -430,7 +365,7 @@ impl CoreManager {
                     anyhow::bail!("Sidecar did not become ready");
                 }
                 // A Sidecar that was already running never loaded this generation.
-                if matches!(*mode, RunningMode::NotRunning) {
+                if matches!(mode, RunningMode::NotRunning) {
                     Config::runtime().await.apply();
                 }
                 tracing::Span::current().record("readiness_generation", self.current_core_readiness_generation());
@@ -439,7 +374,7 @@ impl CoreManager {
             .await;
             if let Err(error) = result {
                 // Revoke only the failed Sidecar allowance; its startup says nothing about Service health.
-                SERVICE_MANAGER.withdraw_sidecar_allowance();
+                RUN_STATE.withdraw_sidecar_allowance();
                 if let Err(cleanup_error) = self.rollback_failed_sidecar_transition().await {
                     return Err(proxy_control::rollback_failure(error, cleanup_error)
                         .context("failed to clear the proxy before rolling back"));
@@ -454,37 +389,25 @@ impl CoreManager {
 
     #[tracing::instrument(skip_all, level = "info", fields(readiness_generation = tracing::field::Empty))]
     pub async fn uninstall_service_and_start_sidecar(&self) -> Result<()> {
-        if !self.try_start_config_update() {
-            anyhow::bail!("configuration update is already running");
-        }
-        let _config_update = DropGuard::new((), |()| {
-            self.finish_config_update();
-        });
+        let _config_update = self.claim_update()?;
         // Lock order is config then lifecycle, for the unclaimed draft write below.
         let _config_write = Config::lock_config_write().await;
         let _life = self.lifecycle_lock.lock().await;
 
-        SERVICE_MANAGER.ensure_uninstall_allowed().await?;
+        crate::core::service::ensure_uninstall_allowed().await?;
         self.controlled_stop_core_inner().await?;
 
         let result = run_uninstall_transition(
-            || async {
-                SERVICE_MANAGER
-                    .handle_service_status(ServiceStatus::UninstallRequired)
-                    .await
-            },
-            || async {
+            || crate::core::service::change_service(PendingAction::Uninstall),
+            async || {
                 // Must be asked after the uninstall: until then the Service still makes TUN capable.
                 let tun_enabled = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
-                if crate::core::runstate::RUN_STATE
-                    .state()
-                    .tun_should_be_disabled(tun_enabled)
-                {
+                if RUN_STATE.state().tun_should_be_disabled(tun_enabled) {
                     Config::disable_tun_and_persist().await?;
                 }
                 Config::generate().await
             },
-            || async {
+            async || {
                 self.start_core_inner().await?;
                 if !matches!(*self.get_running_mode(), RunningMode::Sidecar)
                     || self.current_core_readiness_generation().is_none()
@@ -526,13 +449,13 @@ impl CoreManager {
         result
     }
 
-    pub(super) async fn replace_service_core_with_config(&self, config_file: &Path) -> Result<()> {
+    pub(super) async fn replace_service_core_with_config(&self, runtime: &RuntimeSnapshot) -> Result<()> {
         run_service_config_replacement_transition(
             cfg!(target_os = "macos"),
             proxy_control::stop_guard,
             proxy_control::clear,
             || self.stop_core_unprepared_inner(),
-            || self.start_core_by_service_with_config(config_file),
+            || self.start_core_by_service_with_config(runtime),
             || {
                 matches!(*self.get_running_mode(), RunningMode::Service)
                     && self.current_core_readiness_generation().is_some()
@@ -656,16 +579,13 @@ impl CoreManager {
                 {
                     run_service_start_with_sidecar_fallback(
                         || self.start_core_by_service(),
-                        || async {
+                        async || {
                             clash_verge_service_ipc::execution::check_sidecar_available()
                                 .await
                                 .map_err(super::state::explain_core_occupancy)
                         },
                         |error| self.start_sidecar_after_service_failure(error),
-                        |reason| {
-                            crate::core::runstate::RUN_STATE
-                                .observe(crate::core::runstate::ServiceHealth::Unavailable(reason));
-                        },
+                        |reason| RUN_STATE.observe(ServiceHealth::Unavailable(reason)),
                     )
                     .await
                 }
@@ -689,8 +609,6 @@ impl CoreManager {
 
     #[cfg(target_os = "windows")]
     async fn try_sidecar_after_service_unavailable(&self) -> Result<()> {
-        use crate::core::runstate::{RUN_STATE, ServiceHealth};
-
         let state = RUN_STATE.state();
         if state.pending.is_some() || state.op_in_flight || Handle::global().is_exiting() {
             return Ok(());
@@ -716,8 +634,6 @@ impl CoreManager {
 
     #[cfg(target_os = "windows")]
     async fn start_sidecar_after_service_failure(&self, error: anyhow::Error) -> Result<()> {
-        use crate::core::runstate::RUN_STATE;
-
         if Handle::global().is_exiting() {
             return Err(error.context("application exited before Sidecar fallback"));
         }
@@ -726,7 +642,7 @@ impl CoreManager {
         logging!(warn, Type::Core, "Starting Sidecar with Service unavailable: {reason}");
         let result = self.start_core_by_sidecar().await;
         if result.is_err() {
-            SERVICE_MANAGER.withdraw_sidecar_allowance();
+            RUN_STATE.withdraw_sidecar_allowance();
             self.rollback_failed_start().await;
         } else {
             crate::core::service::notify_service_fallback(&reason);
@@ -782,12 +698,7 @@ impl CoreManager {
 
     #[tracing::instrument(skip_all, level = "info")]
     pub async fn restart_core(&self) -> Result<()> {
-        if !self.try_start_config_update() {
-            anyhow::bail!("configuration update is already running");
-        }
-        let _config_update = DropGuard::new((), |()| {
-            self.finish_config_update();
-        });
+        let _config_update = self.claim_update()?;
         self.restart_core_during_config_update().await
     }
 
@@ -796,7 +707,7 @@ impl CoreManager {
         let proxy_intent = self.proxy_stop_intent().await;
         run_core_replacement_transition(
             || self.controlled_stop_core_with_intent(proxy_intent),
-            || async {
+            async || {
                 self.start_core_inner().await?;
                 if matches!(*self.get_running_mode(), RunningMode::NotRunning)
                     || self.current_core_readiness_generation().is_none()
@@ -810,6 +721,11 @@ impl CoreManager {
         .await
     }
 
+    /// Whether an error of [`Self::change_core`] left the new core selected and running.
+    pub fn core_was_changed(error: &anyhow::Error) -> bool {
+        error.is::<CoreChanged>()
+    }
+
     #[tracing::instrument(skip_all, level = "info", fields(core = %clash_core))]
     pub async fn change_core(&self, clash_core: &String) -> Result<()> {
         if !IVerge::VALID_CLASH_CORES.contains(&clash_core.as_str()) {
@@ -820,18 +736,42 @@ impl CoreManager {
             anyhow::bail!("clash core {clash_core} is not installed");
         }
         // The Service only runs approved copies, which a freshly downloaded core does not have yet.
-        if clash_core != IVerge::BUNDLED_CLASH_CORE && matches!(SERVICE_MANAGER.current().await, ServiceStatus::Ready) {
+        if clash_core != IVerge::BUNDLED_CLASH_CORE
+            && RUN_STATE.settled().await.deciding_health() == Some(&ServiceHealth::Ready)
+        {
             crate::core::service::ensure_approved_core(&core_path).await?;
         }
 
-        Config::verge().await.edit_draft(|d| {
-            d.clash_core = Some(clash_core.to_owned());
-        });
-        Config::verge().await.apply();
-
-        let verge_data = Config::verge().await.latest_arc();
-        verge_data.save_file().await?;
-        self.update_config_checked().await
+        let config_write = Config::lock_config_write().await;
+        let update = self.claim_config_update(&config_write)?;
+        let was_running = !matches!(*self.get_running_mode(), RunningMode::NotRunning);
+        let verge = Config::verge().await;
+        let runtime = Config::runtime().await;
+        if Handle::global().is_exiting() {
+            anyhow::bail!("application is exiting");
+        }
+        self.set_last_update(Instant::now());
+        let mut transaction = ConfigTransaction::begin(&runtime, vec![&verge])?;
+        transaction.restore_on_failure(capture_config_files().await?);
+        let result = Box::pin(run_core_change_transition(
+            transaction,
+            &verge,
+            clash_core,
+            async || verge.latest_arc().save_file().await,
+            || self.restart_core_during_config_update(),
+            async || {
+                if was_running && self.current_core_readiness_generation().is_none() {
+                    self.restart_core_during_config_update().await?;
+                }
+                Ok(())
+            },
+        ))
+        .await;
+        drop(update);
+        drop(config_write);
+        Handle::refresh_verge();
+        Handle::refresh_clash();
+        result
     }
 
     async fn prepare_startup(&self) -> StartupDecision {
@@ -840,21 +780,21 @@ impl CoreManager {
 
         let service_required = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
         if service_required
-            && matches!(SERVICE_MANAGER.current().await, ServiceStatus::NotInstalled)
-            && SERVICE_MANAGER.require_install_for_session().is_err()
+            && RUN_STATE.settled().await.deciding_health() == Some(&ServiceHealth::NotInstalled)
+            && RUN_STATE.require_install_for_session().is_err()
         {
             return StartupDecision::Wait;
         }
-        startup_decision(&SERVICE_MANAGER.current().await, service_required)
+        startup_decision(&RUN_STATE.settled().await, service_required)
     }
 
     #[cfg(target_os = "windows")]
     async fn wait_for_service_if_needed(&self) {
-        use crate::{config::Config, constants::timing};
+        use crate::constants::timing;
 
         let tun_enabled = Config::verge().await.latest_arc().enable_tun_mode.unwrap_or(false);
-        let service_ready = matches!(SERVICE_MANAGER.current().await, ServiceStatus::Ready);
-        let state = crate::core::runstate::RUN_STATE.state();
+        let service_ready = RUN_STATE.settled().await.deciding_health() == Some(&ServiceHealth::Ready);
+        let state = RUN_STATE.state();
         let is_admin = state.is_admin;
 
         if !should_wait_for_service(tun_enabled, service_ready, is_admin) {
@@ -870,7 +810,7 @@ impl CoreManager {
 
         // Waiting cannot bring up a service nothing will start.
         if state.service_usable()
-            || matches!(&state.health, crate::core::runstate::ServiceHealth::Unavailable(reason)
+            || matches!(&state.health, ServiceHealth::Unavailable(reason)
                 if crate::core::service::is_not_auto_started(reason))
         {
             return;
@@ -879,7 +819,7 @@ impl CoreManager {
         // Failing to become ready is not fatal here: the caller falls back to Sidecar, and a
         // transient transport failure must not overwrite the last confirmed install state.
         let attempts = (timing::SERVICE_WAIT_MAX.as_millis() / timing::SERVICE_WAIT_INTERVAL.as_millis()) as usize;
-        let wait = crate::core::runstate::RUN_STATE.await_ready(attempts, timing::SERVICE_WAIT_INTERVAL);
+        let wait = RUN_STATE.await_ready(attempts, timing::SERVICE_WAIT_INTERVAL);
         let _ = tokio::time::timeout(timing::SERVICE_WAIT_MAX, wait).await;
     }
 }
@@ -887,12 +827,15 @@ impl CoreManager {
 #[cfg(test)]
 mod tests {
     use super::{
-        CoreManager, ProxyRestoreExpectation, ProxyStopIntent, StartupDecision, can_allow_sidecar_for_session,
-        run_controlled_stop_transition, run_core_replacement_transition, run_core_start_transition,
+        CoreManager, ProxyRestoreExpectation, ProxyStopIntent, StartupDecision, run_controlled_stop_transition,
+        run_core_change_transition, run_core_replacement_transition, run_core_start_transition,
         run_ready_core_start_transition, run_service_config_replacement_transition, run_sidecar_termination_transition,
         run_uninstall_transition, should_wait_for_service, startup_decision,
     };
-    use crate::core::{manager::RunningMode, service::ServiceStatus};
+    use crate::core::{
+        manager::RunningMode,
+        runstate::{PendingAction, RunState, ServiceHealth},
+    };
     use parking_lot::Mutex;
     use std::{
         future,
@@ -1272,6 +1215,91 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_failed_core_change_leaves_the_previous_core_selected() -> anyhow::Result<()> {
+        use crate::config::{
+            IVerge,
+            transaction::{ConfigTransaction, FakeEnv},
+        };
+        use phoenix_task::draft::Draft;
+
+        let served = ["render", "validate", "persist", "restart", "proxy"];
+        for (fail_at, expected_steps, expected_core) in [
+            (None, &served[..], "verge-mihomo-alpha"),
+            // The new core already serves, so a failed system proxy does not undo the choice.
+            (Some("proxy"), &served[..], "verge-mihomo-alpha"),
+            (Some("validate"), &served[..2], "verge-mihomo"),
+            (Some("persist"), &served[..3], "verge-mihomo"),
+            (
+                Some("restart"),
+                &["render", "validate", "persist", "restart", "recover"][..],
+                "verge-mihomo",
+            ),
+        ] {
+            let verge = Draft::new(IVerge {
+                clash_core: Some("verge-mihomo".into()),
+                ..IVerge::default()
+            });
+            let runtime = Draft::new(FakeEnv::runtime("old"));
+            let env = FakeEnv::failing_at(fail_at);
+            let core = || verge.latest_arc().clash_core.clone();
+
+            let result = run_core_change_transition(
+                ConfigTransaction::begin_in(env.clone(), &runtime, vec![&verge])?,
+                &verge,
+                &"verge-mihomo-alpha".into(),
+                async || {
+                    assert_eq!(core().as_deref(), Some("verge-mihomo-alpha"));
+                    assert_eq!(verge.data_arc().clash_core.as_deref(), Some("verge-mihomo"));
+                    env.step("persist")
+                },
+                async || {
+                    env.step("restart")?;
+                    env.restart_core();
+                    env.step("proxy")
+                },
+                async || {
+                    assert_eq!(core().as_deref(), Some("verge-mihomo"), "recovery starts the old core");
+                    env.step("recover")
+                },
+            )
+            .await;
+
+            assert_eq!(result.is_err(), fail_at.is_some(), "{fail_at:?}");
+            if let Err(error) = &result {
+                let changed = CoreManager::core_was_changed(error);
+                assert_eq!(changed, fail_at == Some("proxy"), "{fail_at:?}");
+                if changed {
+                    assert_eq!(
+                        format!("{error:#}"),
+                        "the core was switched to verge-mihomo-alpha, but the system proxy could not be restored: \
+                         proxy failed"
+                    );
+                }
+            }
+            assert_eq!(env.steps(), expected_steps, "{fail_at:?}");
+            // Neither layer may keep a draft that a later change would commit.
+            assert_eq!(core().as_deref(), Some(expected_core), "{fail_at:?}");
+            assert_eq!(
+                verge.data_arc().clash_core.as_deref(),
+                Some(expected_core),
+                "{fail_at:?}"
+            );
+            let mode = runtime
+                .latest_arc()
+                .config
+                .as_ref()
+                .and_then(|config| config.get("mode").cloned());
+            let expected_mode = if expected_core == "verge-mihomo-alpha" {
+                "new"
+            } else {
+                "old"
+            };
+            assert_eq!(mode, Some(expected_mode.into()), "{fail_at:?}");
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn service_config_replacement_is_controlled_and_generation_safe_on_every_platform() {
         for is_macos in [false, true] {
             let calls = Arc::new(Mutex::new(Vec::new()));
@@ -1342,41 +1370,44 @@ mod tests {
     }
 
     #[test]
-    fn startup_waits_when_a_service_requirement_cannot_be_satisfied() {
-        assert_eq!(startup_decision(&ServiceStatus::Ready, true), StartupDecision::Service);
-        assert_eq!(
-            startup_decision(&ServiceStatus::NotInstalled, true),
-            StartupDecision::Wait
-        );
-        assert_eq!(
-            startup_decision(&ServiceStatus::NotInstalled, false),
-            StartupDecision::Sidecar
-        );
-        assert_eq!(
-            startup_decision(&ServiceStatus::SidecarAllowed, true),
-            StartupDecision::Sidecar
-        );
-        assert_eq!(
-            startup_decision(&ServiceStatus::NeedsReinstall, true),
-            StartupDecision::Wait
-        );
-        assert_eq!(
-            startup_decision(&ServiceStatus::Unavailable("broken".into()), true),
-            StartupDecision::Wait
-        );
-        assert_eq!(startup_decision(&ServiceStatus::Checking, true), StartupDecision::Wait);
-    }
+    fn startup_follows_the_service_and_never_falls_back_silently() {
+        use StartupDecision::{Service, Sidecar, Wait};
 
-    #[test]
-    fn service_evidence_failures_never_silently_fall_back() {
-        assert_eq!(
-            startup_decision(&ServiceStatus::NeedsReinstall, false),
-            StartupDecision::Wait
-        );
-        assert_eq!(
-            startup_decision(&ServiceStatus::Unavailable("missing".into()), false),
-            StartupDecision::Wait
-        );
+        let state = |health, pending, sidecar_allowed| RunState {
+            health,
+            pending,
+            sidecar_allowed,
+            mode: RunningMode::NotRunning,
+            is_admin: false,
+            op_in_flight: false,
+        };
+        // (state, with TUN off, with TUN asking for the Service)
+        for (state, optional, required) in [
+            (state(ServiceHealth::Ready, None, false), Service, Service),
+            (state(ServiceHealth::NotInstalled, None, false), Sidecar, Wait),
+            (state(ServiceHealth::NotInstalled, None, true), Sidecar, Sidecar),
+            (state(ServiceHealth::VersionMismatch, None, false), Wait, Wait),
+            (state(ServiceHealth::VersionMismatch, None, true), Sidecar, Sidecar),
+            (
+                state(ServiceHealth::Unavailable("broken".into()), None, false),
+                Wait,
+                Wait,
+            ),
+            (state(ServiceHealth::Unknown, None, false), Wait, Wait),
+            (
+                state(ServiceHealth::NotInstalled, Some(PendingAction::Install), false),
+                Wait,
+                Wait,
+            ),
+            (
+                state(ServiceHealth::Ready, Some(PendingAction::Reinstall), false),
+                Wait,
+                Wait,
+            ),
+        ] {
+            assert_eq!(startup_decision(&state, false), optional, "{state:?}");
+            assert_eq!(startup_decision(&state, true), required, "{state:?}");
+        }
     }
 
     #[test]
@@ -1385,40 +1416,6 @@ mod tests {
         assert!(!should_wait_for_service(true, false, true));
         assert!(!should_wait_for_service(true, true, false));
         assert!(!should_wait_for_service(false, false, false));
-    }
-
-    #[test]
-    fn sidecar_session_allowance_is_cross_platform_and_explicit() {
-        let allowed_statuses = [
-            ServiceStatus::NotInstalled,
-            ServiceStatus::NeedsReinstall,
-            ServiceStatus::InstallRequired,
-            ServiceStatus::Unavailable("offline".into()),
-            ServiceStatus::SidecarAllowed,
-        ];
-        for status in &allowed_statuses {
-            assert!(can_allow_sidecar_for_session(&RunningMode::NotRunning, status));
-            assert!(!can_allow_sidecar_for_session(&RunningMode::Service, status));
-            if !matches!(
-                status,
-                ServiceStatus::InstallRequired | ServiceStatus::Unavailable(_) | ServiceStatus::SidecarAllowed
-            ) {
-                assert!(!can_allow_sidecar_for_session(&RunningMode::Sidecar, status));
-            } else {
-                assert!(can_allow_sidecar_for_session(&RunningMode::Sidecar, status));
-            }
-        }
-
-        let rejected_statuses = [
-            ServiceStatus::Checking,
-            ServiceStatus::Ready,
-            ServiceStatus::UninstallRequired,
-            ServiceStatus::ReinstallRequired,
-            ServiceStatus::ForceReinstallRequired,
-        ];
-        for status in &rejected_statuses {
-            assert!(!can_allow_sidecar_for_session(&RunningMode::NotRunning, status));
-        }
     }
 
     #[tokio::test]
@@ -1472,14 +1469,6 @@ mod tests {
         .await;
 
         assert!(result.is_err_and(|error| error.is::<crate::core::service::SharedCoreInUse>()));
-    }
-
-    #[test]
-    fn failed_service_install_can_continue_with_an_existing_sidecar() {
-        assert!(can_allow_sidecar_for_session(
-            &RunningMode::Sidecar,
-            &ServiceStatus::InstallRequired,
-        ));
     }
 
     #[test]

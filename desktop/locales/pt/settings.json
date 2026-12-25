@@ -4,7 +4,6 @@
       "manual": "Manual",
       "github": "Repositório do GitHub"
     },
-    "actionsGroupLabel": "Links das configurações",
     "title": "Configurações",
     "sections": {
       "navigation": "Navegação",
@@ -54,9 +53,7 @@
         "tunMode": "Modo Tun"
       },
       "messages": {
-        "installedCheckProxy": "O serviço está instalado e o núcleo está em execução por meio dele. Verifique o interruptor do proxy do sistema e refaça a alteração se ela não tiver sido aplicada.",
-        "installedCoreNotOnService": "O serviço está instalado, mas o núcleo não está em execução por meio dele. Verifique o núcleo e tente novamente.",
-        "installedProxyRestored": "O serviço está instalado, o núcleo está em execução por meio dele e a alteração do proxy do sistema foi aplicada."
+        "installedCoreNotOnService": "O serviço está instalado, mas o núcleo não está em execução por meio dele. Verifique o núcleo e tente novamente."
       }
     },
     "externalController": {
@@ -66,17 +63,9 @@
         "address": "Controlador Externo",
         "secret": "Segredo do Núcleo"
       },
-      "placeholders": {
-        "address": "Obrigatório",
-        "secret": "Recomendado"
-      },
-      "tooltips": {
-        "copy": "Copiar para a área de transferência"
-      },
       "messages": {
         "addressRequired": "O endereço do controlador não pode estar vazio",
         "secretRequired": "O segredo não pode estar vazio",
-        "copyFailed": "Falha ao copiar",
         "controllerCopied": "Endereço do controlador copiado para a área de transferência",
         "secretCopied": "Segredo copiado para a área de transferência"
       }
@@ -92,9 +81,6 @@
       },
       "actions": {
         "add": "Adicionar"
-      },
-      "messages": {
-        "alwaysIncluded": "Origens sempre incluídas: {{urls}}"
       },
       "tooltips": {
         "open": "Configurações de CORS Externo"
@@ -265,7 +251,6 @@
       "layout": {
         "title": "Configurações de Layout",
         "fields": {
-          "preferSystemTitlebar": "Preferir Barra de Título do Sistema",
           "trafficGraph": "Gráfico de Tráfego",
           "memoryUsage": "Uso do Núcleo",
           "proxyGroupIcon": "Ícone do Grupo de Proxy",
@@ -280,13 +265,11 @@
           "commonTrayIcon": "Ícone Comum da Bandeja",
           "systemProxyTrayIcon": "Ícone da Bandeja do Proxy do Sistema",
           "tunTrayIcon": "Ícone da Bandeja do Tun",
-          "enableTrayIcon": "Ativar Ícone da Bandeja",
           "enableTraySpeed": "Ativar Velocidade na Bandeja",
           "pauseRenderTrafficStatsOnBlur": "Pausar a renderização das estatísticas de tráfego quando sem foco"
         },
         "tooltips": {
-          "hoverNavigator": "Alternar automaticamente para um grupo de proxy ao passar o mouse sobre ele",
-          "hoverNavigatorDelay": "Atraso antes de alternar grupos de proxy ao passar o mouse, em milissegundos"
+          "hoverNavigator": "Alternar automaticamente para um grupo de proxy ao passar o mouse sobre ele"
         },
         "options": {
           "icon": {
@@ -330,9 +313,7 @@
         "saved": "Configurações de porta salvas",
         "saveFailed": "Falha ao salvar as configurações de porta",
         "automaticFallback": "A porta {{oldPort}} estava em uso, então esta sessão é executada em {{newPort}}. Sua configuração não foi alterada e {{oldPort}} será tentada novamente na próxima inicialização.",
-        "automaticFallbackFailed": "Falha no fallback automático da porta mista do proxy: {{error}}",
-        "portTooLow": "A porta deve ser 1000 ou maior",
-        "portTooHigh": "A porta deve ser 65535 ou menor"
+        "automaticFallbackFailed": "Falha no fallback automático da porta mista do proxy: {{error}}"
       }
     },
     "clashCore": {
@@ -360,9 +341,6 @@
       },
       "fields": {
         "delay": "Atraso para Entrar Automaticamente no Modo Leve"
-      },
-      "messages": {
-        "autoEnterHint": "Ao fechar a janela, o Modo Leve será ativado automaticamente após {{n}} minutos"
       }
     },
     "vergeImport": {
@@ -393,7 +371,6 @@
         "webdav": "Backup WebDAV"
       },
       "actions": {
-        "selectTarget": "Selecionar destino do backup",
         "backup": "Backup",
         "export": "Exportar",
         "exportBackup": "Exportar Backup",
@@ -405,8 +382,7 @@
       },
       "fields": {
         "webdavUrl": "URL do Servidor WebDAV",
-        "username": "Usuário",
-        "info": "Os backups são armazenados localmente no diretório de dados do aplicativo. Use a lista abaixo para restaurar ou excluir backups."
+        "username": "Usuário"
       },
       "messages": {
         "webdavUrlRequired": "A URL do WebDAV não pode estar vazia",
@@ -436,11 +412,7 @@
         "scheduleHelper": "Cria backups locais em segundo plano no intervalo configurado.",
         "intervalLabel": "Frequência do backup",
         "changeLabel": "Backup em alterações críticas",
-        "changeHelper": "Faz backup automaticamente quando a Configuração/Script Global Estendido é alterado.",
-        "options": {
-          "hours": "A cada {{n}} horas",
-          "days": "A cada {{n}} dias"
-        }
+        "changeHelper": "Faz backup automaticamente quando a Configuração/Script Global Estendido é alterado."
       },
       "manual": {
         "title": "Backup manual",
@@ -466,13 +438,6 @@
         "acceptInvalidCerts": "Permitir certificados inválidos",
         "acceptInvalidCertsHelper": "Apenas para um servidor em que você confia, como um servidor doméstico com certificado autoassinado.",
         "certificateRejected": "Não foi possível verificar o certificado do servidor. Se este for o seu próprio servidor com certificado autoassinado, ative \"Permitir certificados inválidos\" e salve."
-      },
-      "table": {
-        "filename": "Nome do Arquivo",
-        "backupTime": "Hora do Backup",
-        "actions": "Ações",
-        "noBackups": "Nenhum backup disponível",
-        "rowsPerPage": "Linhas por página"
       },
       "folder": {
         "title": "Pasta de backup",
@@ -530,16 +495,6 @@
       "actions": {
         "goToRelease": "Ir para a Página da Release",
         "update": "Atualizar"
-      },
-      "messages": {
-        "available": "Uma nova versão está disponível"
-      },
-      "alerts": {
-        "note": "Nota",
-        "tip": "Dica",
-        "important": "Importante",
-        "warning": "Aviso",
-        "caution": "Cuidado"
       }
     },
     "sysproxy": {
@@ -548,7 +503,6 @@
         "currentStatus": "Proxy do Sistema Atual"
       },
       "fields": {
-        "enableStatus": "Status de Ativação:",
         "serverAddr": "Endereço do Servidor: ",
         "pacUrl": "URL do PAC: ",
         "proxyHost": "Host do Proxy",
@@ -698,7 +652,6 @@
         "configError": "Erro na configuração de DNS:"
       },
       "errors": {
-        "invalid": "Configuração inválida",
         "invalidYaml": "Formato YAML inválido"
       }
     },
@@ -747,7 +700,6 @@
     "networkInterface": {
       "title": "Interface de Rede",
       "fields": {
-        "ipAddress": "Endereço IP",
         "macAddress": "Endereço MAC"
       }
     },
@@ -795,28 +747,19 @@
   "feedback": {
     "errors": {
       "clash": {
-        "configUpdateFailed": "Falha ao atualizar a configuração do núcleo",
-        "modeUpdateFailed": "Falha ao alterar o modo de proxy",
         "restartFailed": "Falha ao reiniciar o núcleo",
         "startFailed": "Falha ao iniciar o núcleo",
-        "serviceCoreStopped": "O núcleo do serviço parou inesperadamente",
-        "stopFailed": "Falha ao parar o núcleo"
+        "serviceCoreStopped": "O núcleo do serviço parou inesperadamente"
       },
       "clashService": {
         "installFailed": "Falha ao instalar o serviço",
         "uninstallFailed": "Falha ao desinstalar o serviço",
         "reinstallFailed": "Falha ao reinstalar o serviço",
         "repairFailed": "Falha ao reparar o serviço",
-        "sidecarFailed": "Falha ao continuar com o Sidecar",
-        "coreAlreadyRunning": "Não é possível iniciar o núcleo: já há um processo do núcleo em execução. Feche o aplicativo correspondente ou encerre o processo remanescente e tente novamente. Se o problema persistir, reinicie o computador."
+        "sidecarFailed": "Falha ao continuar com o Sidecar"
       },
       "sysproxy": {
-        "privilegeRequired": "Não é possível definir o proxy do sistema: o macOS recusou a alteração por falta de privilégios. Instale o serviço do Clash Phoenix; um administrador também pode desativar a exigência de senha de administrador para configurações do sistema, nas opções avançadas em Ajustes do Sistema → Privacidade e Segurança.",
-        "directFallback": "Falha ao definir o proxy do sistema; o tráfego foi revertido para conexão direta.",
-        "guardStopped": "A proteção do proxy do sistema parou após falhar várias vezes ao executar. O proxy do sistema não está mais sendo mantido.",
-        "sidecarWhileServiceReady": "Não foi possível definir o proxy do sistema porque o núcleo ainda está em execução como Sidecar, embora o serviço do Clash Phoenix esteja pronto. Reinicie o núcleo para mudar para o modo serviço.",
-        "coreNotReady": "Não foi possível ativar o proxy do sistema porque o núcleo não está em execução. Inicie o núcleo (ou instale/repare o serviço do Clash Phoenix) e tente novamente.",
-        "systemCallFailed": "Não foi possível gravar o proxy do sistema porque uma chamada de sistema do Windows falhou. Geralmente é temporário, então tente novamente."
+        "coreNotReady": "Não foi possível ativar o proxy do sistema porque o núcleo não está em execução. Inicie o núcleo (ou instale/repare o serviço do Clash Phoenix) e tente novamente."
       }
     },
     "notifications": {
@@ -833,9 +776,6 @@
         "appDataNotOwned": "O serviço se recusou a iniciar o núcleo porque, no disco, a pasta de dados do aplicativo não pertence à sua conta (comum quando a pasta pessoal está em um disco externo). Reparar o serviço não resolverá isso. Execute este comando em um terminal e reinicie o aplicativo:",
         "installSuccess": "Serviço Instalado com Sucesso",
         "permissionFallback": "{{reason}} Mudou para o modo normal (Sidecar); o TUN requer privilégios de administrador. Siga o guia para corrigir e reinstalar o serviço. Se preferir não corrigir ou não souber como, execute o aplicativo como administrador sem instalar o serviço.",
-        "permissionWritableReason": "Contas comuns podem modificar os arquivos do núcleo ou uma pasta superior, então o serviço se recusou a executar o núcleo com privilégios elevados.",
-        "permissionRejectedReason": "O serviço não conseguiu confirmar que os arquivos e pastas do núcleo são seguros para execução com privilégios elevados.",
-        "permissionRepairGuide": "Ver instruções de reparo",
         "sidecarFallback": "O serviço não conseguiu iniciar o núcleo. Mudou para o modo Sidecar; o serviço continua indisponível.",
         "uninstallSuccess": "Serviço Desinstalado com Sucesso"
       },
@@ -847,7 +787,6 @@
   },
   "statuses": {
     "clash": {
-      "stopping": "Parando o Núcleo...",
       "restarting": "Reiniciando o Núcleo..."
     },
     "clashService": {
@@ -859,7 +798,6 @@
     "placeholder": "Pesquisar configurações",
     "clear": "Limpar pesquisa",
     "back": "Voltar aos resultados",
-    "results": "Resultados da pesquisa",
     "empty": "Nenhuma configuração encontrada"
   }
 }

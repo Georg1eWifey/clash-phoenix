@@ -6,26 +6,32 @@ use crate::{
     utils::{dirs, window_manager::WindowManager},
 };
 use anyhow::{Context as _, Result, bail};
+use hyper::{
+    Request, Response, StatusCode,
+    header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue},
+    server::conn::http1,
+    service::service_fn,
+};
+use hyper_util::{
+    rt::{TokioIo, TokioTimer},
+    server::graceful::GracefulShutdown,
+};
 use parking_lot::Mutex;
 use phoenix_logging::{Type, logging};
 use reqwest::ClientBuilder;
 use serde::{Deserialize, Serialize};
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::sync::oneshot;
-use warp::Filter as _;
 
 const INSTANCE_TOKEN_HEADER: &str = "x-instance-token";
+/// A client that never finishes its request must not hold a connection open for good.
+const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 pub(crate) const INSTANCE_RECORD_FILE: &str = "singleton-instance.json";
 pub(crate) const INSTANCE_LOCK_FILE: &str = "singleton-instance.lock";
-
-#[derive(Deserialize, Debug)]
-struct QueryParam {
-    param: String,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct InstanceRecord {
@@ -151,97 +157,129 @@ async fn notify_existing_instance(record: &InstanceRecord) -> bool {
         .is_ok_and(|response| response.status().is_success())
 }
 
-fn instance_auth(token: String) -> impl warp::Filter<Extract = (), Error = warp::Rejection> + Clone {
-    warp::header::optional::<String>(INSTANCE_TOKEN_HEADER)
-        .and_then(move |provided: Option<String>| {
-            let token = token.clone();
-            async move {
-                if provided.as_deref() == Some(token.as_str()) {
-                    Ok::<(), warp::Rejection>(())
-                } else {
-                    Err(warp::reject())
-                }
+fn reply(status: StatusCode, content_type: &'static str, body: impl Into<String>) -> Response<String> {
+    let mut response = Response::new(body.into());
+    *response.status_mut() = status;
+    response
+        .headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    response
+}
+
+fn text(status: StatusCode, body: &str) -> Response<String> {
+    reply(status, "text/plain; charset=utf-8", body)
+}
+
+fn show_window() -> Response<String> {
+    if !COMMANDS_READY.load(Ordering::Acquire) {
+        return text(StatusCode::SERVICE_UNAVAILABLE, "starting");
+    }
+    // Keep blocking UI calls off HTTP workers.
+    AsyncHandler::spawn_blocking(|| {
+        AsyncHandler::block_on(async {
+            logging!(
+                info,
+                Type::Window,
+                "Restoring the application window from a secondary instance"
+            );
+            if !lightweight::exit_lightweight_mode().await {
+                WindowManager::show_main_window().await;
             }
-        })
-        .untuple_one()
+        });
+    });
+    text(StatusCode::OK, "ok")
+}
+
+fn open_scheme(query: &str) -> Response<String> {
+    let Some((_, param)) = url::form_urlencoded::parse(query.as_bytes()).find(|(key, _)| key == "param") else {
+        return text(StatusCode::BAD_REQUEST, "Invalid query string");
+    };
+    if !COMMANDS_READY.load(Ordering::Acquire) {
+        return text(StatusCode::SERVICE_UNAVAILABLE, "starting");
+    }
+    let param = param.into_owned();
+    AsyncHandler::spawn(|| async move {
+        resolve::resolve_scheme(&param).await;
+    });
+    text(StatusCode::OK, "ok")
+}
+
+async fn serve_pac() -> Response<String> {
+    if !PAC_AVAILABLE.load(Ordering::Acquire) {
+        return text(StatusCode::SERVICE_UNAVAILABLE, "PAC endpoint is inactive");
+    }
+    // Browsers fetch the script as soon as the system proxy points here, before the settings that
+    // changed it are committed. The draft port also avoids per-request Core queries.
+    let verge = Config::verge().await.latest_arc();
+    let script = pac_script(&verge, MixedPort::desired().await);
+    let mut response = reply(StatusCode::OK, "application/x-ns-proxy-autoconfig", script);
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    response
+}
+
+/// Only another instance holds the token. Browsers fetch the PAC script without it.
+async fn respond<B: Send>(request: Request<B>, token: &str) -> Response<String> {
+    let authorized = request
+        .headers()
+        .get(INSTANCE_TOKEN_HEADER)
+        .is_some_and(|provided| provided == token);
+    match request.uri().path() {
+        "/commands/visible" if authorized => show_window(),
+        "/commands/scheme" if authorized => open_scheme(request.uri().query().unwrap_or_default()),
+        "/commands/pac" => serve_pac().await,
+        _ => text(StatusCode::NOT_FOUND, ""),
+    }
 }
 
 fn start_embedded_server(listener: tokio::net::TcpListener, token: String) {
     let (shutdown_tx, shutdown_rx) = oneshot::channel();
     let _ = SHUTDOWN_SENDER.set(Mutex::new(Some(shutdown_tx)));
+    AsyncHandler::spawn(move || serve(listener, token.into(), HEADER_READ_TIMEOUT, shutdown_rx));
+}
 
-    let auth = instance_auth(token);
-
-    let visible = warp::path!("commands" / "visible").and_then(|| async {
-        if !COMMANDS_READY.load(Ordering::Acquire) {
-            return Ok::<_, warp::Rejection>(warp::reply::with_status(
-                "starting".to_string(),
-                warp::http::StatusCode::SERVICE_UNAVAILABLE,
-            ));
-        }
-        // Keep blocking UI calls off HTTP workers.
-        AsyncHandler::spawn_blocking(|| {
-            AsyncHandler::block_on(async {
+/// Serves until shutdown is requested, then lets open requests finish.
+async fn serve(
+    listener: tokio::net::TcpListener,
+    token: Arc<str>,
+    header_read_timeout: Duration,
+    mut shutdown: oneshot::Receiver<()>,
+) {
+    let connections = GracefulShutdown::new();
+    let mut http = http1::Builder::new();
+    http.timer(TokioTimer::new()).header_read_timeout(header_read_timeout);
+    loop {
+        let accepted = tokio::select! {
+            _ = &mut shutdown => break,
+            accepted = listener.accept() => accepted,
+        };
+        let stream = match accepted {
+            Ok((stream, _)) => stream,
+            Err(error) => {
                 logging!(
-                    info,
+                    warn,
                     Type::Window,
-                    "Restoring the application window from a secondary instance"
+                    "embedded server failed to accept a connection: {error}"
                 );
-                if !lightweight::exit_lightweight_mode().await {
-                    WindowManager::show_main_window().await;
-                }
-            });
-        });
-        Ok(warp::reply::with_status("ok".to_string(), warp::http::StatusCode::OK))
-    });
-
-    let pac = warp::path!("commands" / "pac").and_then(|| async move {
-        if !PAC_AVAILABLE.load(Ordering::Acquire) {
-            return Ok::<_, warp::Rejection>(
-                warp::http::Response::builder()
-                    .status(warp::http::StatusCode::SERVICE_UNAVAILABLE)
-                    .body("PAC endpoint is inactive".to_string())
-                    .unwrap_or_default(),
-            );
-        }
-        // Browsers fetch the script as soon as the system proxy points here, before the settings that
-        // changed it are committed. The draft port also avoids per-request Core queries.
-        let verge = Config::verge().await.latest_arc();
-        let processed_content = pac_script(&verge, MixedPort::desired().await);
-        Ok::<_, warp::Rejection>(
-            warp::http::Response::builder()
-                .header("Content-Type", "application/x-ns-proxy-autoconfig")
-                .header("Cache-Control", "no-cache")
-                .body(processed_content)
-                .unwrap_or_default(),
-        )
-    });
-
-    let scheme = warp::path!("commands" / "scheme")
-        .and(warp::query::<QueryParam>())
-        .and_then(|query: QueryParam| async move {
-            if !COMMANDS_READY.load(Ordering::Acquire) {
-                return Ok::<_, warp::Rejection>(warp::reply::with_status(
-                    "starting".to_string(),
-                    warp::http::StatusCode::SERVICE_UNAVAILABLE,
-                ));
+                // Running out of handles fails every accept until some are released.
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                continue;
             }
-            AsyncHandler::spawn(|| async move {
-                resolve::resolve_scheme(&query.param).await;
-            });
-            Ok::<_, warp::Rejection>(warp::reply::with_status("ok".to_string(), warp::http::StatusCode::OK))
+        };
+        let token = Arc::clone(&token);
+        let service = service_fn(move |request| {
+            let token = Arc::clone(&token);
+            async move { Ok::<_, std::convert::Infallible>(respond(request, &token).await) }
         });
-
-    let commands = auth.clone().and(visible).or(auth.and(scheme)).or(pac);
-    AsyncHandler::spawn(move || async move {
-        warp::serve(commands)
-            .incoming(listener)
-            .graceful(async {
-                shutdown_rx.await.ok();
-            })
-            .run()
-            .await;
-    });
+        let connection = connections.watch(http.serve_connection(TokioIo::new(stream), service));
+        AsyncHandler::spawn(|| async {
+            // A client that disconnects early is not a server failure.
+            let _ = connection.await;
+        });
+    }
+    drop(listener);
+    connections.shutdown().await;
 }
 
 pub fn set_pac_available(available: bool) {
@@ -431,6 +469,64 @@ fn write_instance_record(path: &Path, record: &InstanceRecord) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn commands_need_the_token_and_a_ready_app() -> Result<()> {
+        let listener = bind_primary_listener(None).await?;
+        let address = listener.local_addr()?;
+        assert!(address.ip().is_loopback());
+        let (shutdown, stopped) = oneshot::channel();
+        let server = tokio::spawn(serve(listener, "secret".into(), HEADER_READ_TIMEOUT, stopped));
+        let client = ClientBuilder::new().no_proxy().build()?;
+
+        for (path, token, status, body) in [
+            ("visible", None, 404, ""),
+            ("visible", Some("wrong"), 404, ""),
+            ("visible", Some("secret"), 503, "starting"),
+            ("scheme?param=clash%3A%2F%2Fx", None, 404, ""),
+            ("scheme?param=clash%3A%2F%2Fx", Some("secret"), 503, "starting"),
+            ("scheme?other=1", Some("secret"), 400, "Invalid query string"),
+            ("unknown", Some("secret"), 404, ""),
+        ] {
+            let mut request = client.get(format!("http://{address}/commands/{path}"));
+            if let Some(token) = token {
+                request = request.header(INSTANCE_TOKEN_HEADER, token);
+            }
+            let response = request.send().await?;
+            assert_eq!(response.status().as_u16(), status, "{path} {token:?}");
+            assert_eq!(response.text().await?, body, "{path} {token:?}");
+        }
+
+        // Other tests switch the script on and off, but browsers must never need the token.
+        let pac = client.get(format!("http://{address}/commands/pac?v=1")).send().await?;
+        assert!(matches!(pac.status().as_u16(), 200 | 503));
+
+        // The client keeps its connection open, which must not hold up the shutdown.
+        shutdown.send(()).ok();
+        tokio::time::timeout(Duration::from_secs(5), server).await??;
+        assert!(tokio::net::TcpStream::connect(address).await.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_request_that_never_finishes_is_dropped() -> Result<()> {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        let listener = bind_primary_listener(None).await?;
+        let address = listener.local_addr()?;
+        let (_shutdown, stopped) = oneshot::channel();
+        let server = tokio::spawn(serve(listener, "secret".into(), Duration::from_millis(200), stopped));
+
+        let mut client = tokio::net::TcpStream::connect(address).await?;
+        client.write_all(b"GET /commands/pac HTTP/1.1\r\nHost: 127").await?;
+        // Ends once the server closes the connection, cleanly or with a reset.
+        let mut reply = Vec::new();
+        let _ = tokio::time::timeout(Duration::from_secs(5), client.read_to_end(&mut reply))
+            .await
+            .context("the connection stayed open")?;
+        server.abort();
+        Ok(())
+    }
 
     #[test]
     fn the_pac_address_follows_the_script_and_its_port() {

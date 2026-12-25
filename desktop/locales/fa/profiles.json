@@ -9,7 +9,6 @@
     },
     "batch": {
       "actions": {
-        "delete": "Delete Selected Profiles",
         "selectAll": "Select All",
         "deselectAll": "Deselect All",
         "done": "Done"
@@ -45,8 +44,6 @@
       "notifications": {
         "importRetry": "Import failed, retrying with Clash proxy...",
         "importFail": "Import failed even with Clash proxy",
-        "importNeedsRefresh": "Profile imported but may need manual refresh",
-        "importSuccess": "Profile imported successfully, please restart if not visible",
         "profileSwitched": "پروفایل تغییر یافت",
         "profileReactivated": "پروفایل مجدداً فعال شد",
         "switchBusy": "Profile switch is already in progress",
@@ -56,9 +53,7 @@
         "updateAllSuccess": "پروفایل‌های به‌روزرسانی‌شده: {{count}}"
       },
       "notices": {
-        "forceRefreshCompleted": "Force refresh completed",
         "discardedKeys": "افزونه‌ها فیلدهای {{keys}} را نوشتند که توسط تنظیمات مدیریت می‌شوند، بنابراین این مقادیر نادیده گرفته شدند",
-        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}",
         "savedWhileOff": "ذخیره شد. پس از روشن کردن اعمال می‌شود.",
         "retiredKeys": "{{keys}} در افزونه‌های شما دیگر اثری ندارد. به‌جای آن از ویرایش قوانین، ویرایش پروکسی‌ها یا ویرایش گروه‌های پروکسی در پروفایل استفاده کنید."
       },
@@ -143,7 +138,6 @@
         "local": "محلی"
       },
       "errors": {
-        "typeRequired": "نوع پروفایل را انتخاب کنید",
         "urlRequired": "نشانی اشتراک را وارد کنید",
         "uidMissing": "شناسه پروفایل موجود نیست",
         "saveFailed": "ذخیره پروفایل ناموفق بود",
@@ -216,9 +210,6 @@
     "editor": {
       "actions": {
         "format": "فرمت‌بندی سند"
-      },
-      "messages": {
-        "readOnly": "نمی‌توان در ویرایشگر فقط خواندنی ویرایش کرد"
       },
       "enhance": {
         "globalMerge": "پس از تنظیمات برنامه روی همهٔ پروفایل‌ها اعمال می‌شود. اسکریپت سراسری، پیکربندی پروفایل و اسکریپت پروفایل همچنان می‌توانند نتیجه را تغییر دهند.",

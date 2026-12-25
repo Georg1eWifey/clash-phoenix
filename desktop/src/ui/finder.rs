@@ -11,8 +11,9 @@ use gpui_component::{
 
 use super::{
     Page, Workspace,
-    kit::{column, material, row, tr},
-    settings,
+    kit::{column, material, row},
+    locale::t,
+    settings, style,
 };
 
 pub(super) const MODIFIER: &str = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
@@ -66,12 +67,8 @@ impl Finder {
             return;
         }
         let workspace = cx.weak_entity();
-        let input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(tr(
-                "layout.components.navigation.findPlaceholder",
-                "Find a page or setting",
-            ))
-        });
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("layout.components.navigation.findPlaceholder")));
         let search = cx.new(|cx: &mut Context<Self>| {
             cx.subscribe(&input, |view, state, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -169,7 +166,7 @@ impl Render for Finder {
                     .min_w_0()
                     .h(px(43.))
                     .gap(px(10.))
-                    .rounded(px(8.))
+                    .rounded(px(style::RADIUS_MD))
                     .px(px(10.))
                     .cursor_pointer()
                     .text_size(px(14.))
@@ -184,7 +181,7 @@ impl Render for Finder {
                         div()
                             .max_w(gpui::relative(0.48))
                             .truncate()
-                            .text_size(px(11.))
+                            .text_size(px(style::TEXT_XS))
                             .text_color(color)
                             .child(entry.hint.clone()),
                     )
@@ -196,7 +193,7 @@ impl Render for Finder {
                         .p_4()
                         .text_center()
                         .text_color(muted)
-                        .child(tr("shared.statuses.empty", "Empty")),
+                        .child(t!("shared.statuses.empty")),
                 )
             });
         let entries = super::kit::scroll_frame(entries, &self.scroll).w_full();
@@ -223,7 +220,7 @@ impl Render for Finder {
                     .child(
                         div()
                             .id("finder-close")
-                            .text_size(px(11.))
+                            .text_size(px(style::TEXT_XS))
                             .text_color(muted)
                             .rounded(px(5.))
                             .px(px(6.))

@@ -19,10 +19,6 @@
   "feedback": {
     "notifications": {
       "provider": {
-        "updateSuccess": "Đã cập nhật {{name}} thành công",
-        "updateFailed": "Cập nhật {{name}} thất bại: {{message}}",
-        "genericError": "Cập nhật thất bại: {{message}}",
-        "none": "Không có nhà cung cấp nào để cập nhật",
         "allUpdated": "Đã cập nhật thành công toàn bộ nhà cung cấp"
       }
     }

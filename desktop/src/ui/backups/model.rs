@@ -1,7 +1,12 @@
 use chrono::{DateTime, Local, NaiveDateTime, TimeZone as _, Utc};
 use tristr::alias::String as TriString;
 
-use crate::{cmd::CommandFailure, config::IVerge, feat::LocalBackupFile, ui::kit};
+use crate::{
+    config::IVerge,
+    core::backup::UntrustedCertificate,
+    feat::LocalBackupFile,
+    ui::{format, locale::t},
+};
 use reqwest_dav::list_cmd::ListFile;
 
 pub(super) const PAGE_SIZE: usize = 8;
@@ -161,7 +166,7 @@ pub(super) fn parse_local_rows(
             build_row(
                 filename,
                 modified,
-                Some(format_bytes(item.content_length)),
+                Some(format::file_size(item.content_length)),
                 unknown_platform,
                 unknown_time,
             )
@@ -272,58 +277,6 @@ const fn is_timestamp_bytes(s: &[u8]) -> bool {
         && s[18].is_ascii_digit()
 }
 
-pub(super) fn format_bytes(bytes: u64) -> String {
-    const KIB: f64 = 1024.0;
-    const MIB: f64 = KIB * 1024.0;
-    const GIB: f64 = MIB * 1024.0;
-
-    let size = bytes as f64;
-    if size >= GIB {
-        format!("{:.2} GiB", size / GIB)
-    } else if size >= MIB {
-        format!("{:.1} MiB", size / MIB)
-    } else if size >= KIB {
-        format!("{:.0} KiB", size / KIB)
-    } else {
-        format!("{bytes} B")
-    }
-}
-
-pub(super) fn format_relative_time(time: DateTime<Utc>, now: DateTime<Utc>) -> String {
-    let secs = (now - time).num_seconds();
-    if secs < 0 {
-        return time.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string();
-    }
-    if secs < 60 {
-        return "just now".to_owned();
-    }
-    let mins = secs / 60;
-    if mins < 60 {
-        return if mins == 1 {
-            "1 minute ago".to_owned()
-        } else {
-            format!("{mins} minutes ago")
-        };
-    }
-    let hours = mins / 60;
-    if hours < 24 {
-        return if hours == 1 {
-            "1 hour ago".to_owned()
-        } else {
-            format!("{hours} hours ago")
-        };
-    }
-    let days = hours / 24;
-    if days < 30 {
-        return if days == 1 {
-            "1 day ago".to_owned()
-        } else {
-            format!("{days} days ago")
-        };
-    }
-    time.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string()
-}
-
 pub(super) fn validate_webdav_credentials(
     url: &str,
     username: &str,
@@ -380,24 +333,10 @@ pub(super) fn parse_interval_hours(raw: &str) -> Option<u64> {
 }
 
 pub(super) fn describe_webdav_failure(error: &anyhow::Error) -> String {
-    let code = error
-        .downcast_ref::<CommandFailure>()
-        .and_then(|failure| failure.code.as_deref());
-    if code == Some("WEBDAV_CERTIFICATE_UNTRUSTED") {
-        return kit::tr(
-            "settings.modals.backup.webdav.certificateRejected",
-            "The server's certificate could not be verified. If this is your own server with a self-signed certificate, turn on \"Allow invalid certificates\" and save.",
-        );
+    if error.is::<UntrustedCertificate>() {
+        return t!("settings.modals.backup.webdav.certificateRejected").to_string();
     }
-    error.to_string()
-}
-
-pub(super) fn format_template(template: &str, replacements: &[(&str, &str)]) -> String {
-    let mut output = template.to_owned();
-    for (needle, value) in replacements {
-        output = output.replace(needle, value);
-    }
-    output
+    format!("{error:#}")
 }
 
 pub(super) fn pagination_bounds(total: usize, page: usize) -> (usize, usize, usize, usize) {

@@ -4,9 +4,9 @@
 
 - For each changed domain rule, find the crate that owns its invariant.
   Implement the change there, extending its API as needed. Callers must not
-  duplicate the rule or override its result. For example, `dns-policy` decides
-  whether confirmation still applies; the app supplies settings and persists
-  the decision.
+  duplicate the rule or override its result. For example,
+  `phoenix-config-render::dns_policy` decides whether confirmation still
+  applies; the app supplies settings and persists the decision.
 - If no crate owns it, assess extraction before adding application-local logic.
   Identify inputs, callers and what a small public API can verify. Extract for
   a real ownership, dependency, portability or testing boundary. Keep a module

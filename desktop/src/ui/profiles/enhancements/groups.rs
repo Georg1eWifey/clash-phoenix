@@ -1,4 +1,6 @@
 //! The form that builds one proxy group for the visual editor.
+use crate::ui::locale::t;
+use crate::ui::style;
 use std::ops::Range;
 
 use gpui::prelude::FluentBuilder as _;
@@ -16,7 +18,7 @@ use serde_yaml_ng::{Mapping, Value};
 use super::super::dialogs;
 use super::super::format::invalid_number;
 use super::{ActiveView, ProfilesPage, SequenceEditorState, item_name, labeled_block, policy_label};
-use crate::ui::kit::{self, tr};
+use crate::ui::kit;
 
 const STRATEGIES: [&str; 5] = ["select", "url-test", "fallback", "load-balance", "relay"];
 const EXCLUDE_TYPES: [&str; 28] = [
@@ -53,29 +55,26 @@ const EXCLUDE_TYPES: [&str; 28] = [
 struct FieldSpec {
     yaml: &'static str,
     key: &'static str,
-    label: &'static str,
     placeholder: &'static str,
     default: &'static str,
     number: bool,
 }
 
 impl FieldSpec {
-    const fn text(yaml: &'static str, key: &'static str, label: &'static str, placeholder: &'static str) -> Self {
+    const fn text(yaml: &'static str, key: &'static str, placeholder: &'static str) -> Self {
         Self {
             yaml,
-            key,
-            label,
+            key: crate::ui::locale::validate_key(key),
             placeholder,
             default: "",
             number: false,
         }
     }
 
-    const fn number(yaml: &'static str, key: &'static str, label: &'static str, default: &'static str) -> Self {
+    const fn number(yaml: &'static str, key: &'static str, default: &'static str) -> Self {
         Self {
             yaml,
-            key,
-            label,
+            key: crate::ui::locale::validate_key(key),
             placeholder: default,
             default,
             number: true,
@@ -83,7 +82,7 @@ impl FieldSpec {
     }
 
     fn label(&self) -> String {
-        tr(self.key, self.label)
+        crate::ui::locale::tr_dynamic(self.key).to_string()
     }
 
     fn value(&self, raw: &str) -> Result<Option<Value>, String> {
@@ -108,41 +107,27 @@ const INTERFACE: usize = 4;
 const ADVANCED_FIELDS: Range<usize> = 5..11;
 
 const FIELDS: [FieldSpec; 11] = [
-    FieldSpec::text(
-        "name",
-        "profiles.modals.groupsEditor.fields.name",
-        "Group Name",
-        "Proxy",
-    ),
+    FieldSpec::text("name", "profiles.modals.groupsEditor.fields.name", "Proxy"),
     FieldSpec::text(
         "url",
         "profiles.modals.groupsEditor.fields.healthCheckUrl",
-        "Health Check Url",
         "http://cp.cloudflare.com/generate_204",
     ),
-    FieldSpec::number(
-        "interval",
-        "profiles.modals.groupsEditor.fields.interval",
-        "Interval",
-        "300",
-    ),
-    FieldSpec::number("timeout", "shared.labels.timeout", "Timeout", "5000"),
+    FieldSpec::number("interval", "profiles.modals.groupsEditor.fields.interval", "300"),
+    FieldSpec::number("timeout", "shared.labels.timeout", "5000"),
     FieldSpec::text(
         "interface-name",
         "profiles.modals.groupsEditor.fields.interfaceName",
-        "Interface Name",
         "",
     ),
     FieldSpec::number(
         "max-failed-times",
         "profiles.modals.groupsEditor.fields.maxFailedTimes",
-        "Max Failed Times",
         "5",
     ),
     FieldSpec::text(
         "expected-status",
         "profiles.modals.groupsEditor.fields.expectedStatus",
-        "Expected Status",
         "*",
     ),
     FieldSpec {
@@ -150,54 +135,43 @@ const FIELDS: [FieldSpec; 11] = [
         ..FieldSpec::number(
             "routing-mark",
             "profiles.modals.groupsEditor.fields.routingMark",
-            "Routing Mark",
             "6666",
         )
     },
-    FieldSpec::text(
-        "icon",
-        "profiles.modals.groupsEditor.fields.icon",
-        "Proxy Group Icon",
-        "https://",
-    ),
-    FieldSpec::text(
-        "filter",
-        "profiles.modals.groupsEditor.fields.filter",
-        "Filter",
-        "(?i)hk|tw",
-    ),
+    FieldSpec::text("icon", "profiles.modals.groupsEditor.fields.icon", "https://"),
+    FieldSpec::text("filter", "profiles.modals.groupsEditor.fields.filter", "(?i)hk|tw"),
     FieldSpec::text(
         "exclude-filter",
         "profiles.modals.groupsEditor.fields.excludeFilter",
-        "Exclude Filter",
         "(?i)expire|traffic",
     ),
 ];
 
-/// YAML field, locale key and fallback label.
-const TOGGLES: [(&str, &str, &str); 6] = [
+const TOGGLES: [(&str, &str); 6] = [
     (
         "include-all",
-        "profiles.modals.groupsEditor.fields.includeAll",
-        "Include All Proxies and Providers",
+        crate::ui::locale::validate_key("profiles.modals.groupsEditor.fields.includeAll"),
     ),
     (
         "include-all-proxies",
-        "profiles.modals.groupsEditor.fields.includeAllProxies",
-        "Include All Proxies",
+        crate::ui::locale::validate_key("profiles.modals.groupsEditor.fields.includeAllProxies"),
     ),
     (
         "include-all-providers",
-        "profiles.modals.groupsEditor.fields.includeAllProviders",
-        "Include All Providers",
+        crate::ui::locale::validate_key("profiles.modals.groupsEditor.fields.includeAllProviders"),
     ),
-    (LAZY, "profiles.modals.groupsEditor.toggles.lazy", "Lazy"),
+    (
+        LAZY,
+        crate::ui::locale::validate_key("profiles.modals.groupsEditor.toggles.lazy"),
+    ),
     (
         "disable-udp",
-        "profiles.modals.groupsEditor.toggles.disableUdp",
-        "Disable UDP",
+        crate::ui::locale::validate_key("profiles.modals.groupsEditor.toggles.disableUdp"),
     ),
-    ("hidden", "profiles.modals.groupsEditor.toggles.hidden", "Hidden"),
+    (
+        "hidden",
+        crate::ui::locale::validate_key("profiles.modals.groupsEditor.toggles.hidden"),
+    ),
 ];
 const LAZY: &str = "lazy";
 /// The first toggles add members on their own.
@@ -232,7 +206,7 @@ impl GroupForm {
             .collect();
         let search = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(tr("shared.placeholders.filter", "Filter"))
+                .placeholder(t!("shared.placeholders.filter"))
                 .clean_on_escape()
         });
         let subscriptions = vec![
@@ -278,17 +252,11 @@ impl GroupForm {
     fn build(&self, cx: &Context<ProfilesPage>) -> Result<(String, Value), String> {
         let name = self.inputs[NAME].read(cx).value().trim().to_owned();
         if name.is_empty() {
-            return Err(tr(
-                "profiles.modals.groupsEditor.errors.nameRequired",
-                "Group Name Required",
-            ));
+            return Err(t!("profiles.modals.groupsEditor.errors.nameRequired").to_string());
         }
         // The core rejects the whole config when a group has no source of members.
         if self.proxies.is_empty() && self.providers.is_empty() && !self.toggles[..INCLUDE_TOGGLES].contains(&true) {
-            return Err(tr(
-                "profiles.modals.groupsEditor.errors.membersRequired",
-                "Choose at least one proxy or provider, or include all of them",
-            ));
+            return Err(t!("profiles.modals.groupsEditor.errors.membersRequired").to_string());
         }
 
         let mut group = Mapping::new();
@@ -337,21 +305,18 @@ impl ProfilesPage {
         let ActiveView::SequenceEditor(seq) = &mut self.active_view else {
             return;
         };
-        if seq.saving {
+        if seq.doc.session.save.busy() {
             return;
         }
         let group = match seq.group.build(cx) {
             Ok((name, _)) if seq.uses_name(&name) => {
-                seq.error_banner = Some(tr(
-                    "profiles.modals.groupsEditor.errors.nameExists",
-                    "Group Name Already Exists",
-                ));
+                seq.doc.session.error = Some(t!("profiles.modals.groupsEditor.errors.nameExists").to_string());
                 cx.notify();
                 return;
             }
             Ok((_, group)) => group,
             Err(message) => {
-                seq.error_banner = Some(message);
+                seq.doc.session.error = Some(message);
                 cx.notify();
                 return;
             }
@@ -377,7 +342,7 @@ fn field(form: &GroupForm, index: usize, unit: Option<String>, cx: &Context<Prof
             .when_some(unit, |input, unit| {
                 input.suffix(
                     div()
-                        .text_size(px(12.))
+                        .text_size(px(style::TEXT_SM))
                         .text_color(cx.theme().muted_foreground)
                         .child(unit),
                 )
@@ -388,8 +353,8 @@ fn field(form: &GroupForm, index: usize, unit: Option<String>, cx: &Context<Prof
 
 fn toggles(form: &GroupForm, range: Range<usize>, cx: &Context<ProfilesPage>) -> Div {
     kit::column().gap(px(6.)).children(range.map(|index| {
-        let (yaml, key, label) = TOGGLES[index];
-        let label = tr(key, label);
+        let (yaml, key) = TOGGLES[index];
+        let label = crate::ui::locale::tr_dynamic(key);
         kit::row()
             .justify_between()
             .child(
@@ -443,7 +408,7 @@ fn interface_field(form: &GroupForm, interfaces: &[String], cx: &Context<Profile
 
 fn proxy_picker(seq: &SequenceEditorState, cx: &Context<ProfilesPage>) -> Div {
     let form = &seq.group;
-    let label = tr("profiles.modals.groupsEditor.fields.proxies", "Use Proxies");
+    let label = t!("profiles.modals.groupsEditor.fields.proxies");
     let matches = form.matches.len();
     let list = uniform_list(
         "group-proxies",
@@ -484,7 +449,7 @@ fn proxy_picker(seq: &SequenceEditorState, cx: &Context<ProfilesPage>) -> Div {
                 Input::new(&form.search)
                     .small()
                     .cleanable(true)
-                    .aria_label(tr("shared.placeholders.filter", "Filter")),
+                    .aria_label(t!("shared.placeholders.filter")),
             )
             .child(list)
             .when(!form.proxies.is_empty(), |column| {
@@ -515,7 +480,7 @@ fn advanced_fields(seq: &SequenceEditorState, cx: &Context<ProfilesPage>) -> Div
         .child(interface_field(form, &seq.interfaces, cx))
         .children(ADVANCED_FIELDS.map(|index| field(form, index, None, cx)))
         .child(labeled_block(
-            tr("profiles.modals.groupsEditor.fields.excludeType", "Exclude Type"),
+            t!("profiles.modals.groupsEditor.fields.excludeType"),
             types,
             cx,
         ))
@@ -532,7 +497,9 @@ pub(super) fn render_groups_builder(seq: &SequenceEditorState, cx: &Context<Prof
                 .outline()
                 .selected(form.strategy == strategy)
                 .label(strategy)
-                .tooltip(tr(&format!("proxies.components.enums.strategies.{strategy}"), strategy))
+                .tooltip(crate::ui::locale::tr_dynamic(&format!(
+                    "proxies.components.enums.strategies.{strategy}"
+                )))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.edit_group_form(cx, |form| form.strategy = strategy);
                 })),
@@ -554,11 +521,7 @@ pub(super) fn render_groups_builder(seq: &SequenceEditorState, cx: &Context<Prof
                     })),
             );
         }
-        labeled_block(
-            tr("profiles.modals.groupsEditor.fields.provider", "Use Provider"),
-            chips,
-            cx,
-        )
+        labeled_block(t!("profiles.modals.groupsEditor.fields.provider"), chips, cx)
     });
 
     let expand_icon = if form.advanced {
@@ -569,11 +532,11 @@ pub(super) fn render_groups_builder(seq: &SequenceEditorState, cx: &Context<Prof
     let advanced = dialogs::focus_ring(kit::row().id("group-advanced"), cx)
         .gap(px(6.))
         .h(px(30.))
-        .rounded(px(6.))
+        .rounded(px(style::RADIUS_SM))
         .cursor_pointer()
-        .text_size(px(13.))
+        .text_size(px(style::TEXT_MD))
         .child(kit::material(expand_icon, 18., cx.theme().muted_foreground))
-        .child(tr("shared.editorModes.advanced", "Advanced"))
+        .child(t!("shared.editorModes.advanced"))
         .on_click(cx.listener(|this, _, _, cx| {
             this.edit_group_form(cx, |form| form.advanced = !form.advanced);
         }));
@@ -581,7 +544,7 @@ pub(super) fn render_groups_builder(seq: &SequenceEditorState, cx: &Context<Prof
     kit::column()
         .gap(px(10.))
         .child(labeled_block(
-            tr("profiles.modals.groupsEditor.fields.type", "Group Type"),
+            t!("profiles.modals.groupsEditor.fields.type"),
             strategies,
             cx,
         ))
@@ -595,8 +558,13 @@ pub(super) fn render_groups_builder(seq: &SequenceEditorState, cx: &Context<Prof
                 .grid()
                 .grid_cols(2)
                 .gap_2()
-                .child(field(form, INTERVAL, Some(tr("shared.units.seconds", "seconds")), cx))
-                .child(field(form, TIMEOUT, Some(tr("shared.units.milliseconds", "ms")), cx)),
+                .child(field(form, INTERVAL, Some(t!("shared.units.seconds").to_string()), cx))
+                .child(field(
+                    form,
+                    TIMEOUT,
+                    Some(t!("shared.units.milliseconds").to_string()),
+                    cx,
+                )),
         )
         .child(toggles(form, INCLUDE_TOGGLES..TOGGLES.len(), cx))
         .child(advanced)
@@ -606,22 +574,16 @@ pub(super) fn render_groups_builder(seq: &SequenceEditorState, cx: &Context<Prof
                 .flex_wrap()
                 .pt_1()
                 .child(
-                    kit::button(
-                        "group-prepend-btn",
-                        tr("profiles.modals.groupsEditor.actions.prepend", "Prepend Group"),
-                    )
-                    .primary()
-                    .icon(IconName::ArrowUp)
-                    .on_click(cx.listener(|this, _, window, cx| this.add_group_entry(true, window, cx))),
+                    kit::button("group-prepend-btn", t!("profiles.modals.groupsEditor.actions.prepend"))
+                        .primary()
+                        .icon(IconName::ArrowUp)
+                        .on_click(cx.listener(|this, _, window, cx| this.add_group_entry(true, window, cx))),
                 )
                 .child(
-                    kit::button(
-                        "group-append-btn",
-                        tr("profiles.modals.groupsEditor.actions.append", "Append Group"),
-                    )
-                    .outline()
-                    .icon(IconName::ArrowDown)
-                    .on_click(cx.listener(|this, _, window, cx| this.add_group_entry(false, window, cx))),
+                    kit::button("group-append-btn", t!("profiles.modals.groupsEditor.actions.append"))
+                        .outline()
+                        .icon(IconName::ArrowDown)
+                        .on_click(cx.listener(|this, _, window, cx| this.add_group_entry(false, window, cx))),
                 ),
         )
 }

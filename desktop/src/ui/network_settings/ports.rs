@@ -1,189 +1,184 @@
 use std::collections::{BTreeMap, HashSet};
 
-use gpui::{App, Context, Div, IntoElement as _, ParentElement as _, Styled as _, Window, div, px};
-use gpui_component::{Disableable as _, Sizable as _, input::Input, switch::Switch};
+use gpui::{
+    Context, Div, IntoElement as _, ParentElement as _, SharedString, Styled as _, Window, prelude::FluentBuilder as _,
+};
+use gpui_component::{Disableable as _, button::ButtonVariants as _, switch::Switch};
 use serde_yaml_ng::{Mapping, Value};
 
-use crate::core::listener::{ListenerProbe, ListenerProbeOutcome, ListenerTransport, SaveProxyPortsOutcome};
-use crate::ui::kit::{self, tr};
+use super::form::{Editable, SectionForm, TextInput, follow};
+use super::validation::{
+    DEFAULT_HTTP_PORT, DEFAULT_MIXED_PORT, DEFAULT_REDIR_PORT, DEFAULT_SOCKS_PORT, DEFAULT_TPROXY_PORT,
+    format_host_port, generate_random_port, parse_port,
+};
+use super::widgets::{card_title, setting, status_pill};
+use super::{NetworkSettings, Snapshot};
+use crate::core::listener::{
+    ListenerProbe, ListenerProbeOutcome, ListenerTransport, ProxyPortSettings, SaveProxyPortsOutcome,
+    ToggleableProxyPort,
+};
+use crate::ui::{
+    format,
+    kit::{self, Tone},
+    locale::{t, tr_dynamic, validate_key as key},
+};
 
-use super::fields::{self, Draft, Field, Queue};
-use super::model::{PortProbeStatus, PortsDraft};
-use super::validation::{format_host_port, generate_random_port, parse_port};
-use super::widgets::{Tone, banner, card_title, ghost_button, setting_row, status_pill};
-use super::{NetworkSettings, SaveState, Snapshot};
-
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Kind {
-    Mixed,
-    Socks,
-    Http,
-    Redir,
-    Tproxy,
+struct Kind {
+    label: &'static str,
+    detail: &'static str,
+    transports: &'static [ListenerTransport],
+    /// Unsupported listeners keep their stored values untouched.
+    available: bool,
+    default: u16,
 }
 
-impl Kind {
-    const ALL: [Self; 5] = [Self::Mixed, Self::Socks, Self::Http, Self::Redir, Self::Tproxy];
-    /// Listeners the platform supports; the others keep their stored values untouched.
-    const AVAILABLE: &'static [Self] = &[
-        Self::Mixed,
-        Self::Socks,
-        Self::Http,
-        #[cfg(not(target_os = "windows"))]
-        Self::Redir,
-        #[cfg(target_os = "linux")]
-        Self::Tproxy,
-    ];
+const TCP: &[ListenerTransport] = &[ListenerTransport::Tcp];
+const BOTH: &[ListenerTransport] = &[ListenerTransport::Tcp, ListenerTransport::Udp];
 
-    const fn index(self) -> usize {
-        self as usize
-    }
+/// Always enabled, unlike the listeners after it.
+const MIXED: usize = 0;
+const KINDS: [Kind; 5] = [
+    Kind {
+        label: key("settings.modals.clashPort.fields.mixed"),
+        detail: "HTTP and SOCKS5, always enabled",
+        transports: BOTH,
+        available: true,
+        default: DEFAULT_MIXED_PORT,
+    },
+    Kind {
+        label: key("settings.modals.clashPort.fields.socks"),
+        detail: "SOCKS5 TCP + UDP",
+        transports: BOTH,
+        available: true,
+        default: DEFAULT_SOCKS_PORT,
+    },
+    Kind {
+        label: key("settings.modals.clashPort.fields.http"),
+        detail: "HTTP / HTTPS proxy",
+        transports: TCP,
+        available: true,
+        default: DEFAULT_HTTP_PORT,
+    },
+    Kind {
+        label: key("settings.modals.clashPort.fields.redir"),
+        detail: "Transparent TCP redirect",
+        transports: TCP,
+        available: cfg!(not(target_os = "windows")),
+        default: DEFAULT_REDIR_PORT,
+    },
+    Kind {
+        label: key("settings.modals.clashPort.fields.tproxy"),
+        detail: "TPROXY TCP + UDP",
+        transports: BOTH,
+        available: cfg!(target_os = "linux"),
+        default: DEFAULT_TPROXY_PORT,
+    },
+];
 
-    fn label(self) -> String {
-        match self {
-            Self::Mixed => tr("settings.modals.clashPort.fields.mixed", "Mixed Port"),
-            Self::Socks => tr("settings.modals.clashPort.fields.socks", "Socks Port"),
-            Self::Http => tr("settings.modals.clashPort.fields.http", "Http(s) Port"),
-            Self::Redir => tr("settings.modals.clashPort.fields.redir", "Redir Port"),
-            Self::Tproxy => tr("settings.modals.clashPort.fields.tproxy", "Tproxy Port"),
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Listener {
+    port: String,
+    enabled: bool,
+}
+follow!(Listener { port, enabled });
+
+/// One listener per entry of [`KINDS`].
+pub(super) type PortsDraft = [Listener; 5];
+
+fn listeners(stored: [(Option<bool>, Option<u16>); 5]) -> PortsDraft {
+    let mut kinds = KINDS.iter();
+    stored.map(|(enabled, port)| {
+        let default = kinds.next().map_or(1, |kind| kind.default);
+        Listener {
+            port: port.unwrap_or(default).to_string(),
+            enabled: enabled.unwrap_or(false),
         }
-    }
-
-    const fn detail(self) -> &'static str {
-        match self {
-            Self::Mixed => "HTTP and SOCKS5, always enabled",
-            Self::Socks => "SOCKS5 TCP + UDP",
-            Self::Http => "HTTP / HTTPS proxy",
-            Self::Redir => "Transparent TCP redirect",
-            Self::Tproxy => "TPROXY TCP + UDP",
-        }
-    }
-
-    fn transports(self) -> Vec<ListenerTransport> {
-        match self {
-            Self::Http | Self::Redir => vec![ListenerTransport::Tcp],
-            Self::Mixed | Self::Socks | Self::Tproxy => vec![ListenerTransport::Tcp, ListenerTransport::Udp],
-        }
-    }
+    })
 }
 
-/// Stored `(port, enabled)` per listener, indexed by [`Kind`].
-fn stored(draft: &PortsDraft) -> [(String, bool); 5] {
-    [
-        (draft.mixed.clone(), true),
-        (draft.socks.clone(), draft.socks_enabled),
-        (draft.http.clone(), draft.http_enabled),
-        (draft.redir.clone(), draft.redir_enabled),
-        (draft.tproxy.clone(), draft.tproxy_enabled),
-    ]
+/// Settings to save; disabled or unsupported listeners keep their stored port.
+fn settings(draft: &PortsDraft, saved: &PortsDraft) -> Result<ProxyPortSettings, SharedString> {
+    let mut used = HashSet::new();
+    let mut listeners = [ToggleableProxyPort {
+        enabled: false,
+        port: 1,
+    }; 5];
+    for (index, kind) in KINDS.iter().enumerate() {
+        let typed = parse_port(&draft[index].port).filter(|_| kind.available);
+        let enabled = kind.available && draft[index].enabled;
+        // The core rejects port 0 even for disabled listeners.
+        let port = if enabled {
+            typed.ok_or_else(|| t!("settings.modals.clashPort.messages.invalidPort"))?
+        } else {
+            typed.or_else(|| parse_port(&saved[index].port)).unwrap_or(kind.default)
+        };
+        if enabled && !used.insert(port) {
+            return Err(t!("settings.modals.clashPort.messages.duplicatePort"));
+        }
+        listeners[index] = ToggleableProxyPort { enabled, port };
+    }
+    let [mixed, socks, http, redir, tproxy] = listeners;
+    Ok(ProxyPortSettings {
+        mixed_port: mixed.port,
+        socks,
+        http,
+        redir,
+        tproxy,
+    })
+}
+
+/// What a check found out about a port.
+enum Probe {
+    /// Bound by the running core; saving releases it first.
+    HeldByCore,
+    Outcome(ListenerProbeOutcome),
+}
+
+impl Probe {
+    fn pill(&self, cx: &gpui::App) -> Div {
+        match self {
+            Self::HeldByCore => status_pill("Used by core", Tone::Primary, cx),
+            Self::Outcome(ListenerProbeOutcome::Available) => status_pill("Available", Tone::Success, cx),
+            Self::Outcome(ListenerProbeOutcome::Conflict { transport, .. }) => {
+                status_pill(format!("In use ({})", transport_label(*transport)), Tone::Error, cx)
+            }
+            Self::Outcome(ListenerProbeOutcome::Invalid { message }) => status_pill(message.clone(), Tone::Error, cx),
+            Self::Outcome(ListenerProbeOutcome::Indeterminate { message }) => {
+                status_pill(message.clone(), Tone::Warning, cx)
+            }
+        }
+    }
 }
 
 pub(super) struct State {
-    ports: [Field; 5],
-    enabled: [Draft<bool>; 5],
-    saving: bool,
-    probing: bool,
-    probe_generation: u64,
-    /// Probe results with the port they were taken for.
-    probes: BTreeMap<Kind, (u16, PortProbeStatus)>,
-    conflict: Option<String>,
+    pub(super) form: SectionForm<PortsDraft>,
+    inputs: [TextInput; 5],
+    probe: kit::AsyncJob,
+    /// Probe results by listener with the port they were taken for.
+    probes: BTreeMap<usize, (u16, Probe)>,
+    pub(super) conflict: Option<SharedString>,
 }
 
 impl State {
-    pub(super) fn new(queue: &Queue, window: &mut Window, cx: &mut Context<NetworkSettings>) -> Self {
-        let defaults = stored(&PortsDraft::default());
+    pub(super) fn new(window: &mut Window, cx: &mut Context<NetworkSettings>) -> Self {
+        let mut index = 0;
+        let mut form = SectionForm::new("ports", listeners([(None, None); 5]), |view| &mut view.ports.form);
         Self {
-            ports: defaults.map(|(port, _)| fields::input(queue, &port, window, cx)),
-            enabled: Default::default(),
-            saving: false,
-            probing: false,
-            probe_generation: 0,
+            inputs: KINDS.map(|kind| {
+                let slot = index;
+                index += 1;
+                form.line(
+                    kind.default.to_string(),
+                    move |ports: &mut PortsDraft| &mut ports[slot].port,
+                    window,
+                    cx,
+                )
+            }),
+            form,
+            probe: kit::AsyncJob::default(),
             probes: BTreeMap::new(),
             conflict: None,
         }
-    }
-
-    pub(super) fn apply(&mut self, snap: &Snapshot, cx: &App) {
-        let next = stored(&PortsDraft::from_configs(&snap.verge, &snap.info));
-        for ((port, enabled), (field, draft)) in next.into_iter().zip(self.ports.iter_mut().zip(&mut self.enabled)) {
-            field.sync(port, cx);
-            draft.sync(enabled);
-        }
-    }
-
-    fn port(&self, kind: Kind, cx: &App) -> Option<u16> {
-        parse_port(&self.ports[kind.index()].value(cx))
-    }
-
-    fn enabled(&self, kind: Kind) -> bool {
-        kind == Kind::Mixed || self.enabled[kind.index()].value
-    }
-
-    pub(super) fn save_state(&self, cx: &App) -> SaveState {
-        SaveState {
-            id: "ports-save",
-            dirty: self.dirty(cx),
-            busy: self.saving,
-            error: self.settings(cx).err(),
-            discard: |this, cx| this.ports.discard(cx),
-            save: NetworkSettings::save_ports,
-        }
-    }
-
-    fn dirty(&self, cx: &App) -> bool {
-        Kind::AVAILABLE
-            .iter()
-            .any(|kind| self.ports[kind.index()].dirty(cx) || self.enabled[kind.index()].dirty())
-    }
-
-    fn discard(&mut self, cx: &App) {
-        for kind in Kind::AVAILABLE {
-            self.ports[kind.index()].reset(cx);
-            self.enabled[kind.index()].reset();
-        }
-        self.conflict = None;
-    }
-
-    /// Settings to save; disabled or unsupported listeners keep their stored port.
-    fn settings(&self, cx: &App) -> Result<crate::core::listener::ProxyPortSettings, String> {
-        let invalid = || {
-            tr(
-                "settings.modals.clashPort.messages.invalidPort",
-                "Enter a port between 1 and 65535",
-            )
-        };
-        let defaults = stored(&PortsDraft::default());
-        let mut ports = [0u16; 5];
-        let mut used = HashSet::new();
-        for kind in Kind::ALL {
-            let available = Kind::AVAILABLE.contains(&kind);
-            let active = available && self.enabled(kind);
-            // The core rejects port 0 even for disabled listeners.
-            let port = if active {
-                self.port(kind, cx).ok_or_else(invalid)?
-            } else {
-                self.port(kind, cx)
-                    .filter(|_| available)
-                    .or_else(|| parse_port(self.ports[kind.index()].base()))
-                    .or_else(|| parse_port(&defaults[kind.index()].0))
-                    .unwrap_or(1)
-            };
-            if active && !used.insert(port) {
-                return Err(tr(
-                    "settings.modals.clashPort.messages.duplicatePort",
-                    "Enabled listeners must use different ports",
-                ));
-            }
-            ports[kind.index()] = port;
-        }
-        let flag = |kind: Kind| Kind::AVAILABLE.contains(&kind) && self.enabled(kind);
-        Ok(PortsDraft::to_settings(
-            ports[0],
-            (flag(Kind::Socks), ports[1]),
-            (flag(Kind::Http), ports[2]),
-            (flag(Kind::Redir), ports[3]),
-            (flag(Kind::Tproxy), ports[4]),
-        ))
     }
 }
 
@@ -205,237 +200,237 @@ const fn transport_label(transport: ListenerTransport) -> &'static str {
     }
 }
 
-fn port_in_use(port: u16, transport: ListenerTransport) -> String {
-    format!(
-        "{} ({})",
-        tr(
-            "settings.modals.clashPort.messages.portInUse",
-            "Port {{port}} is already in use"
-        )
-        .replace("{{port}}", &port.to_string()),
-        transport_label(transport)
-    )
+fn with_port(text: &str, port: u16) -> String {
+    format::template(text, &[("{{port}}", &port.to_string())])
 }
 
-impl NetworkSettings {
-    pub(super) fn render_ports(&self, cx: &Context<Self>) -> Div {
-        let state = &self.ports;
-        let saving = state.saving;
-        let running = self.snap.mixed_port();
-        let configured = self.snap.verge.verge_mixed_port.unwrap_or(self.snap.info.mixed_port);
+pub(super) fn port_in_use(port: u16) -> String {
+    with_port(&t!("settings.modals.clashPort.messages.portInUse"), port)
+}
 
-        let mut column = kit::column();
-        if running != configured {
-            let message = tr(
-                "settings.modals.clashPort.messages.runningPort",
-                "Currently using port {{port}}",
-            )
-            .replace("{{port}}", &running.to_string());
-            column = column.child(banner(
-                Tone::Warning,
-                None,
-                format!("{message} (configured: {configured}). Saving a port replaces the temporary fallback."),
-                None,
-                cx,
-            ));
-        }
-        if let Some(conflict) = &state.conflict {
-            column = column.child(banner(Tone::Danger, None, conflict.clone(), None, cx));
-        }
-
-        let rows = Kind::AVAILABLE.iter().map(|&kind| {
-            let field = &state.ports[kind.index()];
-            let enabled = state.enabled(kind);
-            let probe = state
-                .probes
-                .get(&kind)
-                .filter(|(port, _)| state.port(kind, cx) == Some(*port))
-                .map(|(_, status)| match status {
-                    PortProbeStatus::Available => status_pill("Available", Tone::Success, cx),
-                    PortProbeStatus::HeldByCore => status_pill("Used by core", Tone::Primary, cx),
-                    PortProbeStatus::Conflict { transport, .. } => {
-                        status_pill(format!("In use ({})", transport_label(*transport)), Tone::Danger, cx)
-                    }
-                    PortProbeStatus::Invalid(message) => status_pill(message.clone(), Tone::Danger, cx),
-                    PortProbeStatus::Indeterminate(message) => status_pill(message.clone(), Tone::Warning, cx),
-                });
-            let mut controls = kit::row()
-                .flex_wrap()
-                .justify_end()
-                .children(probe)
-                .child(
-                    div()
-                        .w(px(92.))
-                        .child(Input::new(&field.input).small().disabled(saving || !enabled)),
-                )
-                .child(
-                    ghost_button(
-                        ("ports-random", kind.index()),
-                        tr("settings.modals.clashPort.actions.random", "Random"),
-                    )
-                    .disabled(saving || !enabled)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.ports.ports[kind.index()].set(generate_random_port().to_string(), cx);
-                        cx.notify();
-                    })),
-                );
-            if kind != Kind::Mixed {
-                controls = controls.child(
-                    Switch::new(("ports-enable", kind.index()))
-                        .checked(enabled)
-                        .disabled(saving)
-                        .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-                            this.ports.enabled[kind.index()].value = *checked;
-                            this.ports.conflict = None;
-                            cx.notify();
-                        })),
-                );
-            }
-            setting_row(kind.label(), Some(kind.detail().into()), controls, cx)
-        });
-        let rows: Vec<_> = rows.collect();
-
-        let card = kit::card(cx)
-            .child(card_title(
-                tr("settings.modals.clashPort.title", "Port Config"),
-                Some(
-                    "Saving checks every enabled listener for conflicts and restarts the core when ports change."
-                        .into(),
-                ),
-                Some(
-                    ghost_button("ports-probe", "Check Ports")
-                        .loading(state.probing)
-                        .disabled(saving || state.probing)
-                        .on_click(cx.listener(|this, _, _, cx| this.probe_ports(cx)))
-                        .into_any_element(),
-                ),
-                cx,
-            ))
-            .children(rows);
-        column.child(card)
+impl Editable for PortsDraft {
+    fn load(snap: &Snapshot) -> Self {
+        let verge = &snap.verge;
+        #[cfg(not(target_os = "windows"))]
+        let redir = (verge.verge_redir_enabled, verge.verge_redir_port);
+        #[cfg(target_os = "windows")]
+        let redir = (None, None);
+        #[cfg(target_os = "linux")]
+        let tproxy = (verge.verge_tproxy_enabled, verge.verge_tproxy_port);
+        #[cfg(not(target_os = "linux"))]
+        let tproxy = (None, None);
+        listeners([
+            (Some(true), verge.verge_mixed_port.or(Some(snap.info.mixed_port))),
+            (verge.verge_socks_enabled, verge.verge_socks_port),
+            (verge.verge_http_enabled, verge.verge_port),
+            redir,
+            tproxy,
+        ])
     }
 
-    fn probe_ports(&mut self, cx: &mut Context<Self>) {
-        let host = probe_host(super::running_mapping(&self.snap.runtime));
-        let held: HashSet<u16> = self
-            .snap
-            .live
-            .iter()
-            .flat_map(|live| {
-                [
-                    live.mixed_port,
-                    live.socks_port,
-                    live.port,
-                    live.redir_port,
-                    live.tproxy_port,
-                ]
-            })
-            .filter(|port| *port > 0)
-            .collect();
-        let mut probes = BTreeMap::new();
-        let mut requests = Vec::new();
-        for &kind in Kind::AVAILABLE.iter().filter(|kind| self.ports.enabled(**kind)) {
-            match self.ports.port(kind, cx) {
-                Some(port) if held.contains(&port) => {
-                    probes.insert(kind, (port, PortProbeStatus::HeldByCore));
-                }
-                Some(port) => requests.push((
-                    kind,
-                    port,
-                    ListenerProbe {
-                        address: format_host_port(&host, port),
-                        transports: kind.transports(),
-                    },
-                )),
-                None => {}
-            }
-        }
-        self.ports.probe_generation += 1;
-        let generation = self.ports.probe_generation;
-        self.ports.probing = true;
-        self.ports.probes = probes;
-        kit::run(
-            cx,
-            async move {
-                let mut results = Vec::new();
-                for (kind, port, request) in requests {
-                    let status = match crate::cmd::probe_listener(request).await? {
-                        ListenerProbeOutcome::Available => PortProbeStatus::Available,
-                        ListenerProbeOutcome::Conflict { port, transport } => {
-                            PortProbeStatus::Conflict { port, transport }
-                        }
-                        ListenerProbeOutcome::Invalid { message } => PortProbeStatus::Invalid(message),
-                        ListenerProbeOutcome::Indeterminate { message } => PortProbeStatus::Indeterminate(message),
-                    };
-                    results.push((kind, (port, status)));
-                }
-                Ok(results)
-            },
-            move |this, result, _| {
-                if generation != this.ports.probe_generation {
-                    return;
-                }
-                this.ports.probing = false;
-                match result {
-                    Ok(results) => this.ports.probes.extend(results),
-                    Err(err) => kit::error(err),
-                }
-            },
-        );
-        cx.notify();
+    fn invalid(&self, saved: &Self) -> Option<SharedString> {
+        settings(self, saved).err()
     }
 
-    fn save_ports(&mut self, cx: &mut Context<Self>) {
-        let settings = match self.ports.settings(cx) {
-            Ok(settings) => settings,
-            Err(error) => {
-                kit::error(error);
-                return;
-            }
+    fn save(view: &mut NetworkSettings, cx: &mut Context<NetworkSettings>) {
+        let state = &mut view.ports;
+        let Ok(settings) = settings(state.form.value(), state.form.saved()) else {
+            return;
         };
-        let stored = [
+        // `07897`, or an invalid port on a disabled listener, reads back normalized.
+        let mut stored = state.form.value().clone();
+        let ports = [
             settings.mixed_port,
             settings.socks.port,
             settings.http.port,
             settings.redir.port,
             settings.tproxy.port,
         ];
-        self.ports.saving = true;
-        self.ports.conflict = None;
-        kit::run(
-            cx,
-            async move { Ok(crate::cmd::save_proxy_ports(settings).await?) },
-            move |this, result, cx| {
-                this.ports.saving = false;
-                match result {
+        for ((listener, port), kind) in stored.iter_mut().zip(ports).zip(&KINDS) {
+            if kind.available {
+                listener.port = port.to_string();
+            }
+        }
+        state.conflict = None;
+        state.form.write(
+            async move { crate::feat::save_proxy_ports(&settings).await },
+            move |view, result, _| {
+                let failure = match result {
                     Ok(SaveProxyPortsOutcome::Saved) => {
-                        this.ports.probes.clear();
-                        // `07897`, or an invalid port on a disabled listener, reads back normalized.
-                        for kind in Kind::AVAILABLE {
-                            this.ports.ports[kind.index()].set(stored[kind.index()].to_string(), cx);
-                        }
-                        kit::notice(tr("settings.modals.clashPort.messages.saved", "Port settings saved"));
+                        view.ports.probes.clear();
+                        view.ports.form.show(stored);
+                        kit::notice(t!("settings.modals.clashPort.messages.saved"));
+                        return;
                     }
                     Ok(SaveProxyPortsOutcome::Conflict { port, transport }) => {
-                        let message = port_in_use(port, transport);
-                        kit::error(&message);
-                        this.ports.conflict = Some(message);
+                        format!("{} ({})", port_in_use(port), transport_label(transport))
                     }
-                    Err(err) => {
-                        let message = format!(
-                            "{}: {err}",
-                            tr(
-                                "settings.modals.clashPort.messages.saveFailed",
-                                "Failed to save port settings"
-                            )
-                        );
-                        kit::error(&message);
-                        this.ports.conflict = Some(message);
-                    }
-                }
-                this.refresh(cx);
+                    Err(err) => format!("{}: {err:#}", t!("settings.modals.clashPort.messages.saveFailed")),
+                };
+                kit::error(&failure);
+                view.ports.conflict = Some(failure.into());
             },
+            cx,
         );
-        cx.notify();
+    }
+}
+
+impl NetworkSettings {
+    pub(super) fn render_ports(&self, cx: &Context<Self>) -> Div {
+        let state = &self.ports;
+        let running = self.snap.mixed_port();
+        let configured = self.snap.verge.verge_mixed_port.unwrap_or(self.snap.info.mixed_port);
+        let fallback = (running != configured).then(|| {
+            let message = with_port(&t!("settings.modals.clashPort.messages.runningPort"), running);
+            format!("{message} (configured: {configured}). Saving a port replaces the temporary fallback.").into()
+        });
+        let notes = [(Tone::Warning, fallback), (Tone::Error, state.conflict.clone())];
+        let probing = state.probe.busy();
+        let check = kit::button("ports-probe", "Check Ports")
+            .ghost()
+            .disabled(state.form.busy() || probing)
+            .when(probing, kit::loading_button)
+            .on_click(cx.listener(|this, _, _, cx| this.probe_ports(cx)));
+        let rows = (0..KINDS.len())
+            .filter(|index| KINDS[*index].available)
+            .map(|index| self.port_row(index, cx));
+        let card = kit::card(cx)
+            .child(card_title(
+                t!("settings.modals.clashPort.title"),
+                Some(
+                    "Saving checks every enabled listener for conflicts and restarts the core when ports change."
+                        .into(),
+                ),
+                Some(check.into_any_element()),
+                cx,
+            ))
+            .children(rows);
+        kit::column()
+            .children(
+                notes
+                    .into_iter()
+                    .filter_map(|(tone, note)| Some(kit::banner(tone, None, note?, None, cx))),
+            )
+            .child(card)
+    }
+
+    fn port_row(&self, index: usize, cx: &Context<Self>) -> Div {
+        let state = &self.ports;
+        let Listener { port, enabled } = &state.form.value()[index];
+        let disabled = state.form.busy() || !enabled;
+        let probe = state
+            .probes
+            .get(&index)
+            .filter(|(probed, _)| parse_port(port) == Some(*probed))
+            .map(|(_, probe)| probe.pill(cx));
+        let random = kit::button(("ports-random", index), t!("settings.modals.clashPort.actions.random"))
+            .ghost()
+            .disabled(disabled)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.ports
+                    .form
+                    .edit(|ports| ports[index].port = generate_random_port().to_string());
+                cx.notify();
+            }));
+        let toggle = (index != MIXED).then(|| {
+            Switch::new(("ports-enable", index))
+                .checked(*enabled)
+                .disabled(state.form.busy())
+                .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                    this.ports.form.edit(|ports| ports[index].enabled = *on);
+                    this.ports.conflict = None;
+                    cx.notify();
+                }))
+        });
+        let controls = kit::row()
+            .flex_wrap()
+            .justify_end()
+            .children(probe)
+            .child(state.inputs[index].sized(92., disabled))
+            .child(random)
+            .children(toggle);
+        setting(
+            tr_dynamic(KINDS[index].label),
+            Some(KINDS[index].detail.into()),
+            controls,
+            cx,
+        )
+    }
+
+    fn probe_ports(&mut self, cx: &mut Context<Self>) {
+        let host = probe_host(super::running_mapping(&self.snap.runtime));
+        let held = self.snap.live.as_ref().map_or([0; 5], |live| {
+            [
+                live.mixed_port,
+                live.socks_port,
+                live.port,
+                live.redir_port,
+                live.tproxy_port,
+            ]
+        });
+        self.ports.probes.clear();
+        let mut requests = Vec::new();
+        for (index, listener) in self.ports.form.value().iter().enumerate() {
+            let Some(port) = parse_port(&listener.port).filter(|_| listener.enabled && KINDS[index].available) else {
+                continue;
+            };
+            if held.contains(&port) {
+                self.ports.probes.insert(index, (port, Probe::HeldByCore));
+            } else {
+                let request = ListenerProbe {
+                    address: format_host_port(&host, port),
+                    transports: KINDS[index].transports.to_vec(),
+                };
+                requests.push((index, port, request));
+            }
+        }
+        self.ports.probe.run(
+            cx,
+            async move {
+                let mut results = Vec::new();
+                for (index, port, request) in requests {
+                    let outcome = crate::feat::probe_listener(request).await?;
+                    results.push((index, (port, Probe::Outcome(outcome))));
+                }
+                Ok(results)
+            },
+            |this, results, _| this.ports.probes.extend(results),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stored_ports_fill_in_for_disabled_listeners_only() {
+        crate::ui::locale::select(Some("en"));
+        let mut saved = listeners([
+            (Some(true), Some(7000)),
+            (None, Some(7001)),
+            (None, None),
+            (None, None),
+            (None, None),
+        ]);
+        assert_eq!(saved[2].port, DEFAULT_HTTP_PORT.to_string());
+        let mut draft = saved.clone();
+        draft[1].port = "nope".to_owned();
+        let ports = |draft: &PortsDraft, saved: &PortsDraft| {
+            settings(draft, saved).map(|settings| (settings.mixed_port, settings.socks.port, settings.socks.enabled))
+        };
+        assert_eq!(ports(&draft, &saved), Ok((7000, 7001, false)));
+        draft[1].enabled = true;
+        assert!(ports(&draft, &saved).is_err());
+        draft[1].port = "7000".to_owned();
+        assert!(ports(&draft, &saved).is_err());
+        draft[1].port = " 07005 ".to_owned();
+        assert_eq!(ports(&draft, &saved), Ok((7000, 7005, true)));
+        saved[1].port = "0".to_owned();
+        draft[1] = Listener {
+            port: String::new(),
+            enabled: false,
+        };
+        assert_eq!(ports(&draft, &saved), Ok((7000, DEFAULT_SOCKS_PORT, false)));
     }
 }

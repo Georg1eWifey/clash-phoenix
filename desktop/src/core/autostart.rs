@@ -6,7 +6,7 @@ pub async fn update_launch() -> Result<()> {
     let enabled = Config::verge().await.latest_arc().enable_auto_launch.unwrap_or(false);
     logging!(info, Type::System, "Setting auto-launch enabled state to: {enabled}");
     #[cfg(windows)]
-    crate::utils::schtasks::set_auto_launch(enabled, phoenix_sysinfo::is_admin()).await?;
+    crate::utils::schtasks::set_auto_launch(enabled, crate::core::sysinfo::is_admin()).await?;
 
     #[cfg(not(windows))]
     tokio::task::spawn_blocking(move || -> Result<()> {

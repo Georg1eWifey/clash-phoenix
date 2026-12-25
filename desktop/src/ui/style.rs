@@ -12,16 +12,45 @@ pub(super) fn presets() -> &'static [ColorScheme] {
 
 pub(super) const DEFAULT_FONT: &str = "Maple Mono NF";
 
+pub(super) const TEXT_XS: f32 = 11.;
+pub(super) const TEXT_SM: f32 = 12.;
+pub(super) const TEXT_MD: f32 = 13.;
+pub(super) const TEXT_LG: f32 = 15.;
+pub(super) const TEXT_TITLE: f32 = 20.;
+pub(super) const RADIUS_SM: f32 = 6.;
+pub(super) const RADIUS_MD: f32 = 8.;
+pub(super) const RADIUS_LG: f32 = 12.;
+pub(super) const RADIUS_PILL: f32 = 999.;
+
 /// Windows ships no country flags, so names show letters in their place.
 #[cfg(windows)]
 pub(super) const FLAG_FONT: &str = "Twemoji COLRv0";
 
+pub(super) fn inflate(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
+    use std::io::Read as _;
+    let mut decoder = flate2::read::DeflateDecoder::new(bytes);
+    let mut out = Vec::new();
+    decoder.read_to_end(&mut out)?;
+    Ok(out)
+}
+
+fn inflate_font(bytes: &[u8], label: &str) -> Option<std::borrow::Cow<'static, [u8]>> {
+    match inflate(bytes) {
+        Ok(decompressed) => Some(std::borrow::Cow::Owned(decompressed)),
+        Err(err) => {
+            logging!(warn, Type::Window, "Failed to decompress {label}: {err}");
+            None
+        }
+    }
+}
+
 pub(crate) fn install_fonts(cx: &App) {
-    use std::borrow::Cow;
     #[cfg(windows)]
-    if let Err(err) = cx.text_system().add_fonts(vec![Cow::Borrowed(include_bytes!(
-        "../../assets/fonts/TwemojiFlags.ttf"
-    ))]) {
+    if let Some(flags) = inflate_font(
+        include_bytes!(concat!(env!("OUT_DIR"), "/twemoji_flags.deflate")),
+        "the bundled flags",
+    ) && let Err(err) = cx.text_system().add_fonts(vec![flags])
+    {
         logging!(warn, Type::Window, "Failed to load the bundled flags: {err}");
     }
     if !cx
@@ -29,10 +58,17 @@ pub(crate) fn install_fonts(cx: &App) {
         .all_font_names()
         .iter()
         .any(|name| name == DEFAULT_FONT)
-        && let Err(err) = cx.text_system().add_fonts(vec![
-            Cow::Borrowed(include_bytes!("../../assets/fonts/MapleMono-NF-Regular.ttf")),
-            Cow::Borrowed(include_bytes!("../../assets/fonts/MapleMono-NF-Bold.ttf")),
-        ])
+        && let (Some(regular), Some(bold)) = (
+            inflate_font(
+                include_bytes!(concat!(env!("OUT_DIR"), "/maple_regular.deflate")),
+                "bundled Maple Mono NF Regular",
+            ),
+            inflate_font(
+                include_bytes!(concat!(env!("OUT_DIR"), "/maple_bold.deflate")),
+                "bundled Maple Mono NF Bold",
+            ),
+        )
+        && let Err(err) = cx.text_system().add_fonts(vec![regular, bold])
     {
         logging!(warn, Type::Window, "Failed to load bundled Maple Mono NF: {err}");
     }
@@ -691,6 +727,21 @@ mod tests {
         ThemeMode, contrast_ratio, populate_theme, presets, rgb, syntax_colors,
     };
     use std::collections::HashSet;
+
+    #[test]
+    fn text_and_radius_scales_are_ordered() {
+        use super::{RADIUS_LG, RADIUS_MD, RADIUS_PILL, RADIUS_SM, TEXT_LG, TEXT_MD, TEXT_SM, TEXT_TITLE, TEXT_XS};
+        assert!(
+            [TEXT_XS, TEXT_SM, TEXT_MD, TEXT_LG, TEXT_TITLE]
+                .windows(2)
+                .all(|w| w[0] < w[1])
+        );
+        assert!(
+            [RADIUS_SM, RADIUS_MD, RADIUS_LG, RADIUS_PILL]
+                .windows(2)
+                .all(|w| w[0] < w[1])
+        );
+    }
 
     fn sample_custom(id: &str, dark: bool) -> ColorScheme {
         ColorScheme {

@@ -2,23 +2,14 @@
 members = [
   "desktop",
   "xtask",
-  "crates/phoenix-dns-policy",
-  "crates/phoenix-draft",
   "crates/phoenix-task",
   "crates/phoenix-media-unlock",
   "crates/phoenix-logging",
-  "crates/phoenix-signal",
-  "crates/phoenix-sysinfo",
   "crates/phoenix-mihomo",
   "crates/phoenix-i18n",
-  "crates/phoenix-limiter",
-  "crates/phoenix-subscription",
-  "crates/phoenix-runtime-bundle",
   "crates/phoenix-config-render",
   "crates/phoenix-profile-script",
-  "crates/phoenix-proxy-view",
   "crates/phoenix-profile",
-  "crates/phoenix-backup-archive",
   "crates/phoenix-network",
 ]
 default-members = ["desktop"]
@@ -27,13 +18,19 @@ resolver = "2"
 [profile.release]
 panic = "unwind"
 codegen-units = 1
-lto = "thin"
-opt-level = 3
+lto = "fat"
+opt-level = "s"
 debug = 0
 strip = "symbols"
 overflow-checks = false
 split-debuginfo = "unpacked"
 rpath = false
+
+[profile.release.package.phoenix-config-render]
+opt-level = 3
+
+[profile.release.package.phoenix-mihomo]
+opt-level = 3
 
 [profile.dev]
 incremental = true
@@ -60,36 +57,25 @@ codegen-units = 1
 split-debuginfo = "unpacked"
 
 [workspace.dependencies]
-phoenix-dns-policy = { path = "crates/phoenix-dns-policy" }
 phoenix-config-render = { path = "crates/phoenix-config-render" }
 phoenix-profile-script = { path = "crates/phoenix-profile-script" }
-phoenix-draft = { path = "crates/phoenix-draft" }
 phoenix-task = { path = "crates/phoenix-task" }
 phoenix-media-unlock = { path = "crates/phoenix-media-unlock" }
 phoenix-logging = { path = "crates/phoenix-logging" }
-phoenix-signal = { path = "crates/phoenix-signal" }
 phoenix-i18n = { path = "crates/phoenix-i18n" }
-phoenix-limiter = { path = "crates/phoenix-limiter" }
-phoenix-subscription = { path = "crates/phoenix-subscription" }
-phoenix-runtime-bundle = { path = "crates/phoenix-runtime-bundle" }
-phoenix-proxy-view = { path = "crates/phoenix-proxy-view" }
 phoenix-profile = { path = "crates/phoenix-profile" }
-phoenix-backup-archive = { path = "crates/phoenix-backup-archive" }
 phoenix-network = { path = "crates/phoenix-network" }
 tracing-estuary = { git = "https://github.com/Tunglies/tracing-estuary.git", branch = "main" }
-phoenix-sysinfo = { path = "crates/phoenix-sysinfo" }
 tracing = "0.1.45"
 
 phoenix-mihomo = { path = "crates/phoenix-mihomo" }
-parking_lot = "0.13.0"
+parking_lot = "0.12.5"
 anyhow = "1.0.105"
 base64 = "0.23.1"
 thiserror = "2.0.21"
-zip = "9.9.0"
-boa_engine = "0.22.0"
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
+rquickjs = { version = "0.15.0", default-features = false, features = ["std"] }
 futures = "0.3.34"
-loom = "0.7.3"
-proptest = "1.12.0"
 chrono = "0.4.46"
 criterion = { version = "0.8.2", features = ["async_tokio"] }
 tokio = { version = "1.54.2", features = [
@@ -107,7 +93,6 @@ reqwest = { version = "0.13.5", features = [
   "rustls",
   "form",
 ] }
-rust_iso3166 = "0.2.0"
 
 serde = { version = "1.0.229" }
 tristr = { git = "https://github.com/Tunglies/tristr", rev = "d849e5cff47a570849c2e1bada0a2b6481cf3378", default-features = false, features = ["serde"] }
@@ -117,8 +102,7 @@ sha2 = "0.11.2"
 socket2 = "0.6.7"
 
 # *** For Windows platform only ***
-deelevate = "0.2.0"
-windows-sys = { version = "0.101.0", features = [
+windows-sys = { version = "0.61.2", features = [
   "Win32_Foundation",
   "Win32_NetworkManagement_IpHelper",
   "Win32_Networking_WinSock",
@@ -132,7 +116,6 @@ windows-sys = { version = "0.101.0", features = [
 # *********************************
 
 [workspace.lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
 unreachable_pub = "deny"
 
 [workspace.lints.clippy]

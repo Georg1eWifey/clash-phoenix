@@ -20,11 +20,9 @@
       }
     },
     "rules": {
-      "title": "Vekil Kuralları",
-      "select": "Kural Seç"
+      "title": "Vekil Kuralları"
     },
     "labels": {
-      "proxyCount": "Vekil Sayısı",
       "nodeCount": "{{count}} düğüm",
       "pinned": "Sabit",
       "pinnedTo": "Sabit: {{name}}"
@@ -38,7 +36,6 @@
       "delayCheckUrl": "Gecikme kontrol URL'si",
       "showBasic": "Temel Vekil",
       "showDetail": "Vekil detayı",
-      "filter": "Filtre",
       "unpin": "Bu grubu tek bir düğüme sabitlediniz. Yeniden kendisi seçsin diye tıklayın.",
       "checkNow": "Bu düğümü şimdi test et",
       "delayCheckShown": "Gecikme kontrolü (yalnızca görünen düğümler)",
@@ -68,7 +65,6 @@
         "description": "Görüntülenecek proxy grubu veya düğümü yok. Etkin aboneliğin geçerli proxy grupları ve düğümleri içerdiğini doğrulayın ya da çekirdeği yeniden başlatıp günlükleri inceleyin."
       },
       "actions": {
-        "openProfiles": "Profillere Git",
         "restartCore": "Çekirdeği Yeniden Başlat",
         "openLogs": "Günlükler Klasörünü Aç"
       }
@@ -85,7 +81,6 @@
       "keepDisabled": "Devre dışı kalsın",
       "empty": "Zincir vekil ağ hızını belirgin biçimde düşürür. Açık bir ihtiyacınız yoksa ya da bu yapılandırmayı bilmiyorsanız devre dışı bırakın.",
       "instruction": "Vekil zincirine eklemek için düğümlere sırayla tıklayın",
-      "minimumNodes": "Zincir vekil en az 2 düğüm gerektirir",
       "minimumNodesHint": "Zincir vekil en az 2 düğüm gerektirir. Lütfen bir düğüm daha ekleyin.",
       "unavailable": "Zincir kullanılamıyor. Eksik düğümleri değiştirin.",
       "duplicateNode": "Vekil düğümü zincirde zaten var",

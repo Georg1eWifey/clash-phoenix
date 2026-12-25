@@ -549,7 +549,7 @@ pub fn init_scheme() -> Result<()> {
     };
 
     let app_exe = current_exe()?;
-    let app_exe = dunce::canonicalize(app_exe)?;
+    let app_exe = dirs::strip_verbatim_prefix(std::fs::canonicalize(app_exe)?);
     let app_exe = app_exe.to_string_lossy().into_owned();
     let open_command = format!(r#""{app_exe}" "%1""#);
 

@@ -9,7 +9,6 @@
     },
     "batch": {
       "actions": {
-        "delete": "선택한 프로필 삭제",
         "selectAll": "모두 선택",
         "deselectAll": "모두 선택 해제",
         "done": "완료"
@@ -45,8 +44,6 @@
       "notifications": {
         "importRetry": "가져오기에 실패했습니다. Clash 프록시로 다시 시도 중...",
         "importFail": "Clash 프록시로도 가져오기에 실패했습니다",
-        "importNeedsRefresh": "프로필을 가져왔지만 수동 새로고침이 필요할 수 있습니다",
-        "importSuccess": "프로필을 성공적으로 가져왔습니다. 보이지 않으면 재시작하세요",
         "profileSwitched": "프로필 전환됨",
         "profileReactivated": "프로필 재활성화됨",
         "switchBusy": "프로필 전환이 이미 진행 중입니다",
@@ -56,9 +53,7 @@
         "updateAllSuccess": "업데이트된 프로필: {{count}}"
       },
       "notices": {
-        "forceRefreshCompleted": "강제 새로고침 완료",
         "discardedKeys": "확장 설정 또는 스크립트가 앱 설정이 관리하는 {{keys}} 필드를 작성하여 해당 값은 무시되었습니다",
-        "emergencyRefreshFailed": "긴급 새로고침 실패: {{message}}",
         "savedWhileOff": "저장했습니다. 켜면 적용됩니다.",
         "retiredKeys": "확장 설정의 {{keys}}은(는) 더 이상 작동하지 않습니다. 대신 프로필에서 규칙 편집, 프록시 편집 또는 프록시 그룹 편집을 사용하세요."
       },
@@ -143,7 +138,6 @@
         "local": "로컬"
       },
       "errors": {
-        "typeRequired": "프로필 유형을 선택하세요",
         "urlRequired": "구독 URL을 입력하세요",
         "uidMissing": "프로필 식별자가 없습니다",
         "saveFailed": "프로필을 저장하지 못했습니다",
@@ -216,9 +210,6 @@
     "editor": {
       "actions": {
         "format": "문서 포맷"
-      },
-      "messages": {
-        "readOnly": "읽기 전용 편집기에서는 편집할 수 없습니다"
       },
       "enhance": {
         "globalMerge": "모든 프로필에 적용되며 앱 설정 이후에 병합됩니다. 이후의 전역 스크립트, 프로필 확장 설정 및 스크립트가 결과를 변경할 수 있습니다.",

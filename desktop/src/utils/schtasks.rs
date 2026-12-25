@@ -1,10 +1,9 @@
 use crate::{
     core::owner_identity::{account_sid, current_user_sid},
-    utils::dirs::PathBufExec as _,
+    utils::dirs::{PathBufExec as _, strip_verbatim_prefix},
 };
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use phoenix_logging::{Type, logging};
-use quick_xml::escape::escape;
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::os::windows::ffi::OsStrExt as _;
@@ -85,8 +84,23 @@ async fn cleanup_legacy_shortcuts() -> Result<()> {
     Ok(())
 }
 
+fn escape_xml(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&apos;"),
+            _ => escaped.push(character),
+        }
+    }
+    escaped
+}
+
 fn build_task_xml(mode: TaskMode, user_sid: &str, exe: &Path) -> String {
-    let exe_path = escape(exe.to_string_lossy());
+    let exe_path = escape_xml(&exe.to_string_lossy());
     let run_level = mode.xml_run_level();
     format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
@@ -301,7 +315,7 @@ fn enable_auto_launch(
         mode.name()
     );
     let exe = std::env::current_exe().context("failed to get the app executable path")?;
-    let exe = dunce::simplified(&exe);
+    let exe = &strip_verbatim_prefix(exe);
     let fallback = startup_entry_for_removal()?;
     let is_new_task = target == TaskOwner::Missing;
     let flags = if is_new_task { TASK_CREATE } else { TASK_UPDATE };
@@ -383,4 +397,20 @@ pub async fn set_auto_launch(enabled: bool, is_admin: bool) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TaskMode, build_task_xml};
+    use std::path::Path;
+
+    #[test]
+    fn the_task_command_escapes_xml_characters() {
+        let xml = build_task_xml(
+            TaskMode::User,
+            "S-1-5-21-1000",
+            Path::new(r#"C:\R&D's <"x">\phoenix.exe"#),
+        );
+        assert!(xml.contains(r"<Command>C:\R&amp;D&apos;s &lt;&quot;x&quot;&gt;\phoenix.exe</Command>"));
+    }
 }

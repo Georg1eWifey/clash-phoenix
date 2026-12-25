@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use gpui::SharedString;
+
 use crate::{
     config::IVerge,
     core::{
@@ -7,6 +9,7 @@ use crate::{
         runstate::{PendingAction, RunState, ServiceHealth},
         updater::DownloadEvent,
     },
+    ui::{format, locale::t},
 };
 
 pub(super) const GITHUB_REPO_URL: &str = "https://github.com/Georg1eWifey/clash-phoenix";
@@ -37,17 +40,10 @@ impl CoreVariant {
         }
     }
 
-    pub(super) const fn chip_key(self) -> &'static str {
+    pub(super) fn chip_label(self) -> SharedString {
         match self {
-            Self::Release => "settings.modals.clashCore.variants.release",
-            Self::Alpha => "settings.modals.clashCore.variants.alpha",
-        }
-    }
-
-    pub(super) const fn chip_fallback(self) -> &'static str {
-        match self {
-            Self::Release => "Release Version",
-            Self::Alpha => "Alpha Version",
+            Self::Release => t!("settings.modals.clashCore.variants.release"),
+            Self::Alpha => t!("settings.modals.clashCore.variants.alpha"),
         }
     }
 
@@ -174,12 +170,12 @@ impl DownloadProgress {
         if self.total > 0 {
             format!(
                 "{} / {} ({:.0}%)",
-                format_bytes(self.downloaded),
-                format_bytes(self.total),
+                format::file_size(self.downloaded),
+                format::file_size(self.total),
                 self.percent()
             )
         } else if self.downloaded > 0 {
-            format!("{} downloaded", format_bytes(self.downloaded))
+            format!("{} downloaded", format::file_size(self.downloaded))
         } else {
             "Connecting...".to_owned()
         }
@@ -319,23 +315,6 @@ pub(super) fn parse_diagnostic_lines(raw: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-pub(super) fn format_bytes(bytes: u64) -> String {
-    const KIB: f64 = 1024.0;
-    const MIB: f64 = KIB * 1024.0;
-    const GIB: f64 = MIB * 1024.0;
-
-    let size = bytes as f64;
-    if size >= GIB {
-        format!("{:.2} GiB", size / GIB)
-    } else if size >= MIB {
-        format!("{:.1} MiB", size / MIB)
-    } else if size >= KIB {
-        format!("{:.0} KiB", size / KIB)
-    } else {
-        format!("{bytes} B")
-    }
-}
-
 pub(super) fn format_uptime(duration: Duration) -> String {
     let total_secs = duration.as_secs();
     let days = total_secs / 86_400;
@@ -354,14 +333,6 @@ pub(super) fn format_uptime(duration: Duration) -> String {
     }
 }
 
-pub(super) fn format_template(template: &str, replacements: &[(&str, &str)]) -> String {
-    let mut output = template.to_owned();
-    for (needle, value) in replacements {
-        output = output.replace(needle, value);
-    }
-    output
-}
-
 pub(super) fn release_tag_url(version: &str) -> String {
     let clean = version.trim().trim_start_matches('v');
     format!("{GITHUB_RELEASES_URL}/tag/v{clean}")
@@ -371,7 +342,7 @@ pub(super) fn release_tag_url(version: &str) -> String {
 mod tests {
     use super::{
         CoreVariant, DownloadProgress, ServiceOperation, can_continue_with_sidecar, can_uninstall_service,
-        format_bytes, format_template, format_uptime, parse_diagnostic_lines, primary_service_action, release_tag_url,
+        format_uptime, parse_diagnostic_lines, primary_service_action, release_tag_url,
     };
     use crate::core::{
         manager::RunningMode,
@@ -465,19 +436,11 @@ mod tests {
         assert_eq!(CoreVariant::from_core_id("verge-mihomo"), CoreVariant::Release);
         assert_eq!(CoreVariant::from_core_id("unknown"), CoreVariant::Release);
 
-        assert_eq!(format_bytes(512), "512 B");
-        assert_eq!(format_bytes(2048), "2 KiB");
-        assert_eq!(format_bytes(5 * 1024 * 1024), "5.0 MiB");
-
         assert_eq!(format_uptime(Duration::from_secs(42)), "42s");
         assert_eq!(format_uptime(Duration::from_secs(125)), "2m 5s");
         assert_eq!(format_uptime(Duration::from_secs(7_260)), "2h 1m");
         assert_eq!(format_uptime(Duration::from_secs(90_060)), "1d 1h 1m");
 
-        assert_eq!(
-            format_template("New Version v{{version}}", &[("{{version}}", "2.7.0")]),
-            "New Version v2.7.0"
-        );
         assert_eq!(
             release_tag_url("v2.7.0"),
             "https://github.com/Georg1eWifey/clash-phoenix/releases/tag/v2.7.0"

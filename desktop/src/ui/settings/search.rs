@@ -11,7 +11,8 @@ use gpui_component::{
     input::{Input, InputState},
 };
 
-use super::{Panel, Settings, catalog, kit, tr};
+use super::{Panel, Settings, catalog, kit};
+use crate::ui::{locale::t, style};
 
 pub(super) struct Search {
     pub input: Entity<InputState>,
@@ -45,7 +46,7 @@ impl Search {
     }
 
     pub(super) fn update_language(&mut self) {
-        let placeholder = tr("settings.search.placeholder", "Search settings");
+        let placeholder = t!("settings.search.placeholder").to_string();
         if self.placeholder != placeholder {
             self.placeholder = placeholder;
             self.results = catalog::search(&self.query);
@@ -220,14 +221,14 @@ impl Settings {
                                 .top(px(-11.))
                                 .px(px(4.))
                                 .bg(cx.theme().sidebar)
-                                .text_size(px(12.))
+                                .text_size(px(style::TEXT_SM))
                                 .line_height(px(18.))
                         },
                         |d| {
                             d.left(px(10.))
                                 .right(px(8.))
                                 .truncate()
-                                .text_size(px(if narrow_search { 13. } else { 16. }))
+                                .text_size(px(if narrow_search { style::TEXT_MD } else { 16. }))
                                 .line_height(px(24.))
                         },
                     )
@@ -240,13 +241,8 @@ impl Settings {
             .child(field)
             .when(searching, |d| {
                 d.child(
-                    kit::icon_button(
-                        "settings-clear",
-                        "CloseRounded",
-                        tr("settings.search.clear", "Clear"),
-                        cx,
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| this.clear_search(window, cx))),
+                    kit::icon_button("settings-clear", "CloseRounded", t!("settings.search.clear"), cx)
+                        .on_click(cx.listener(|this, _, window, cx| this.clear_search(window, cx))),
                 )
             })
             .when(show_back, |d| {
@@ -254,9 +250,9 @@ impl Settings {
                     kit::button(
                         "settings-back",
                         if compact {
-                            "↩".to_owned()
+                            gpui::SharedString::from("↩")
                         } else {
-                            tr("settings.search.back", "Back to results")
+                            t!("settings.search.back")
                         },
                     )
                     .ghost()
@@ -281,7 +277,7 @@ impl Settings {
             .pl(px(10.))
             .pr(px(18.))
             .when(self.search.results.is_empty(), |d| {
-                d.child(div().p(px(16.)).child(tr("settings.search.empty", "No settings found")))
+                d.child(div().p(px(16.)).child(t!("settings.search.empty")))
             })
             .children(self.search.results.iter().enumerate().map(|(i, entry)| {
                 kit::column()

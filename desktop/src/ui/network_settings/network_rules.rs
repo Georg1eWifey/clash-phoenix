@@ -1,250 +1,199 @@
-use gpui::{Context, Div, IntoElement as _, ParentElement as _, Styled as _, Window, div, px};
+use gpui::{Context, Div, IntoElement as _, ParentElement as _, SharedString, Styled as _, Window, div, px};
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
-    input::Input,
     menu::{DropdownMenu as _, PopupMenuItem},
 };
 
 use super::{
-    NetworkSettings, SaveState, Snapshot,
-    fields::{self, Draft, Field, Queue},
-    widgets::{card_title, ghost_button, primary_button},
+    NetworkSettings, Snapshot,
+    form::{Editable, SectionForm, TextInput, follow},
+    widgets::card_title,
 };
 use crate::{
-    cmd,
     config::{IVerge, NetworkAction, NetworkRule},
-    ui::{
-        kit::{self, tr},
-        preferences::interaction::mark,
-    },
+    ui::{kit, locale::t, preferences::interaction::mark},
 };
 
+#[derive(Clone, PartialEq)]
+pub(super) struct Rules {
+    entries: Vec<NetworkRule>,
+}
+follow!(Rules { entries });
+
 pub(super) struct State {
-    entries: Draft<Vec<NetworkRule>>,
-    name: Field,
-    busy: bool,
+    pub(super) form: SectionForm<Rules>,
+    /// The network being typed.
+    pub(super) entry: SectionForm<String>,
+    name: TextInput,
 }
 
 impl State {
-    pub(super) fn new(queue: &Queue, window: &mut Window, cx: &mut Context<NetworkSettings>) -> Self {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<NetworkSettings>) -> Self {
+        let mut entry = SectionForm::new("network-name", String::new(), |view| &mut view.rules.entry);
         Self {
-            entries: Draft::default(),
-            name: fields::input(
-                queue,
-                &tr("settings.modals.networkRules.name", "Network name"),
-                window,
-                cx,
-            ),
-            busy: false,
-        }
-    }
-
-    pub(super) fn apply(&mut self, snap: &Snapshot) {
-        let mut rules = snap.verge.network_rules.clone().unwrap_or_default();
-        rules.sort_by_key(|rule| rule.network == "*");
-        self.entries.sync(rules);
-    }
-
-    pub(super) fn save_state(&self) -> SaveState {
-        SaveState {
-            id: "network-rules-save",
-            dirty: self.entries.dirty(),
-            busy: self.busy,
-            error: None,
-            discard: |this, _| this.rules.entries.reset(),
-            save: NetworkSettings::save_network_rules,
+            form: SectionForm::new("network-rules", Rules { entries: Vec::new() }, |view| {
+                &mut view.rules.form
+            }),
+            name: entry.exact_line(t!("settings.modals.networkRules.name"), |name| name, window, cx),
+            entry,
         }
     }
 
     fn can_add(&self, name: &str) -> bool {
-        !self.busy && !name.trim().is_empty() && !self.entries.value.iter().any(|rule| rule.network == name)
+        !self.form.busy()
+            && !name.trim().is_empty()
+            && !self.form.value().entries.iter().any(|rule| rule.network == name)
     }
 
+    /// New rules go before the one for any other network.
     fn add(&mut self, network: String, cx: &mut Context<NetworkSettings>) {
         if self.can_add(&network) {
-            let entries = &mut self.entries.value;
-            let index = entries.partition_point(|rule| rule.network != "*");
-            entries.insert(
-                index,
-                NetworkRule {
-                    network,
-                    action: NetworkAction::Pause,
-                },
-            );
+            self.form.edit(|rules| {
+                let index = rules.entries.partition_point(|rule| rule.network != "*");
+                let action = NetworkAction::Pause;
+                rules.entries.insert(index, NetworkRule { network, action });
+            });
             cx.notify();
         }
     }
 }
 
-fn fallback() -> String {
-    tr("settings.modals.networkRules.other", "Any other network")
+impl Editable for Rules {
+    fn load(snap: &Snapshot) -> Self {
+        let mut entries = snap.verge.network_rules.clone().unwrap_or_default();
+        entries.sort_by_key(|rule| rule.network == "*");
+        Self { entries }
+    }
+
+    fn save(view: &mut NetworkSettings, cx: &mut Context<NetworkSettings>) {
+        let form = &view.rules.form;
+        let patch = IVerge {
+            network_rules: Some(form.value().entries.clone()),
+            ..IVerge::default()
+        };
+        form.write(
+            async move { Ok(crate::feat::patch_verge_config(patch).await?) },
+            |view, result, _| match result {
+                Ok(()) => view.rules.form.commit(),
+                Err(error) => kit::error(error),
+            },
+            cx,
+        );
+    }
 }
 
-fn pause() -> String {
-    tr("settings.modals.networkRules.pause", "Pause proxy")
+fn fallback() -> SharedString {
+    t!("settings.modals.networkRules.other")
+}
+
+fn pause() -> SharedString {
+    t!("settings.modals.networkRules.pause")
 }
 
 impl NetworkSettings {
     pub(super) fn add_named_rule(&mut self, cx: &mut Context<Self>) {
-        let name = self.rules.name.value(cx);
+        let name = self.rules.entry.value().clone();
         if self.rules.can_add(&name) {
             self.rules.add(name, cx);
-            self.rules.name.set("", cx);
+            self.rules.entry.show(String::new());
         }
     }
 
-    fn save_network_rules(&mut self, cx: &mut Context<Self>) {
-        let patch = IVerge {
-            network_rules: Some(self.rules.entries.value.clone()),
-            ..IVerge::default()
-        };
-        self.rules.busy = true;
-        kit::run(
+    /// Shares the slot of the save bar, so the two never run at once.
+    fn resume_network(&self, cx: &mut Context<Self>) {
+        let resume = crate::feat::network_rules::resume();
+        self.rules.form.write(
+            resume,
+            |_, result, _| {
+                if let Err(error) = result {
+                    kit::error(error);
+                }
+            },
             cx,
-            async move { Ok(cmd::patch_verge_config(patch).await?) },
-            Self::rules_saved,
         );
-        cx.notify();
-    }
-
-    fn rules_saved(&mut self, result: anyhow::Result<()>, cx: &mut Context<Self>) {
-        if result.is_ok() {
-            self.rules.entries.commit();
-        }
-        self.rules_done(result, cx);
-    }
-
-    fn rules_done(&mut self, result: anyhow::Result<()>, cx: &mut Context<Self>) {
-        self.rules.busy = false;
-        if let Err(error) = result {
-            kit::error(error);
-        }
-        self.refresh(cx);
     }
 
     pub(super) fn render_network_rules(&self, cx: &Context<Self>) -> Div {
         let state = &self.rules;
-        let title = tr("settings.modals.networkRules.title", "Network Rules");
-        let refresh = kit::icon_button(
-            "network-refresh",
-            "RefreshRounded",
-            tr("shared.actions.refresh", "Refresh"),
-            cx,
-        )
-        .loading(self.loading)
-        .disabled(self.loading)
+        let busy = state.form.busy();
+        let add = kit::row()
+            .flex_wrap()
+            .child(state.name.fill(busy))
+            .child(
+                kit::button("network-add", t!("settings.modals.networkRules.add"))
+                    .primary()
+                    .disabled(!state.can_add(state.entry.value()))
+                    .on_click(cx.listener(|this, _, _, cx| this.add_named_rule(cx))),
+            )
+            .child(
+                kit::button("network-fallback", fallback())
+                    .ghost()
+                    .disabled(!state.can_add("*"))
+                    .on_click(cx.listener(|this, _, _, cx| this.rules.add("*".into(), cx))),
+            );
+        let entries = &state.form.value().entries;
+        let rules = kit::card(cx)
+            .child(kit::muted(t!("settings.modals.networkRules.order"), cx))
+            .child(add)
+            .children((0..entries.len()).map(|index| self.rule_row(index, entries, busy, cx)));
+        kit::column().child(self.current_network(cx)).child(rules)
+    }
+
+    fn current_network(&self, cx: &Context<Self>) -> Div {
+        let state = &self.rules;
+        let label = t!("shared.actions.refresh");
+        let refresh = if self.load.busy() {
+            kit::loading_icon_button("network-refresh", label, 34.)
+        } else {
+            kit::icon_button("network-refresh", "RefreshRounded", label, cx)
+        }
         .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
         let heading = card_title(
-            tr("settings.modals.networkRules.current", "Current network"),
+            t!("settings.modals.networkRules.current"),
             None,
             Some(refresh.into_any_element()),
             cx,
         );
-        let mut current = kit::card(cx).child(mark(heading, &title, cx));
-        match self.snap.networks.as_deref() {
-            None => {
-                current = current.child(kit::muted(
-                    tr(
-                        "settings.modals.networkRules.unavailable",
-                        "Network detection unavailable",
-                    ),
-                    cx,
-                ))
-            }
-            Some([]) => {
-                current = current.child(kit::muted(
-                    tr("settings.modals.networkRules.offline", "No network connected"),
-                    cx,
-                ))
-            }
-            Some(names) => {
-                for (index, name) in names.iter().cloned().enumerate() {
-                    current = current.child(
-                        kit::row()
-                            .flex_wrap()
-                            .justify_between()
-                            .child(div().flex_1().min_w(px(100.)).truncate().child(name.clone()))
-                            .child(
-                                ghost_button(
-                                    ("network-add-current", index),
-                                    tr("settings.modals.networkRules.addCurrent", "Add rule for this network"),
-                                )
-                                .disabled(!state.can_add(&name) || name == "*")
-                                .on_click(cx.listener(move |this, _, _, cx| this.rules.add(name.clone(), cx))),
-                            ),
-                    );
-                }
-            }
-        }
-        if self.snap.verge.network_paused.is_some() {
-            current = current.child(
-                kit::row()
-                    .flex_wrap()
-                    .justify_between()
-                    .child(kit::muted(
-                        tr(
-                            "settings.modals.networkRules.paused",
-                            "A network rule paused the proxy.",
-                        ),
-                        cx,
-                    ))
-                    .child(
-                        primary_button(
-                            "network-resume",
-                            tr("settings.modals.networkRules.resume", "Resume now"),
-                        )
-                        .disabled(state.busy)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.rules.busy = true;
-                            kit::run(cx, crate::feat::network_rules::resume(), Self::rules_done);
-                            cx.notify();
-                        })),
-                    ),
-            );
-        }
-        let add = kit::row()
-            .flex_wrap()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(128.))
-                    .child(Input::new(&state.name.input).small().disabled(state.busy)),
+        let names = self.snap.networks.as_deref();
+        let empty = match names {
+            None => Some(t!("settings.modals.networkRules.unavailable")),
+            Some([]) => Some(t!("settings.modals.networkRules.offline")),
+            Some(_) => None,
+        };
+        let networks = names.into_iter().flatten().enumerate().map(|(index, name)| {
+            let network = name.clone();
+            let add = kit::button(
+                ("network-add-current", index),
+                t!("settings.modals.networkRules.addCurrent"),
             )
-            .child(
-                primary_button("network-add", tr("settings.modals.networkRules.add", "Add rule"))
-                    .disabled(!state.can_add(&state.name.value(cx)))
-                    .on_click(cx.listener(|this, _, _, cx| this.add_named_rule(cx))),
-            )
-            .child(
-                ghost_button("network-fallback", fallback())
-                    .disabled(!state.can_add("*"))
-                    .on_click(cx.listener(|this, _, _, cx| this.rules.add("*".into(), cx))),
-            );
-        let rules = kit::card(cx)
-            .child(kit::muted(
-                tr(
-                    "settings.modals.networkRules.order",
-                    "The first match wins. Any other network is checked last.",
-                ),
-                cx,
-            ))
-            .child(add)
-            .children(
-                state
-                    .entries
-                    .value
-                    .iter()
-                    .enumerate()
-                    .map(|(index, rule)| self.rule_row(index, rule, cx)),
-            );
-        kit::column().child(current).child(rules)
+            .ghost()
+            .disabled(!state.can_add(name) || name == "*")
+            .on_click(cx.listener(move |this, _, _, cx| this.rules.add(network.clone(), cx)));
+            split_row()
+                .child(div().flex_1().min_w(px(100.)).truncate().child(name.clone()))
+                .child(add)
+        });
+        let paused = self.snap.verge.network_paused.is_some().then(|| {
+            let resume = kit::button("network-resume", t!("settings.modals.networkRules.resume"))
+                .primary()
+                .disabled(state.form.busy())
+                .on_click(cx.listener(|this, _, _, cx| this.resume_network(cx)));
+            split_row()
+                .child(kit::muted(t!("settings.modals.networkRules.paused"), cx))
+                .child(resume)
+        });
+        kit::card(cx)
+            .child(mark(heading, &t!("settings.modals.networkRules.title"), cx))
+            .children(empty.map(|text| kit::muted(text, cx)))
+            .children(networks)
+            .children(paused)
     }
 
-    fn rule_row(&self, index: usize, rule: &NetworkRule, cx: &Context<Self>) -> Div {
-        let busy = self.rules.busy;
+    fn rule_row(&self, index: usize, entries: &[NetworkRule], busy: bool, cx: &Context<Self>) -> Div {
+        let rule = &entries[index];
         let other = rule.network == "*";
-        let name = if other { fallback() } else { rule.network.clone() };
+        let name = if other { fallback() } else { rule.network.clone().into() };
         let label = match &rule.action {
             NetworkAction::Pause => Some(pause()),
             NetworkAction::Profile { uid } => self
@@ -252,14 +201,14 @@ impl NetworkSettings {
                 .rule_profiles
                 .iter()
                 .find(|(id, _)| id == uid)
-                .map(|(_, name)| name.clone()),
+                .map(|(_, name)| name.clone().into()),
         };
         let color = if label.is_some() {
             cx.theme().foreground
         } else {
             cx.theme().danger
         };
-        let label = label.unwrap_or_else(|| tr("settings.modals.networkRules.deleted", "Profile deleted"));
+        let label = label.unwrap_or_else(|| t!("settings.modals.networkRules.deleted"));
         let owner = cx.weak_entity();
         let expected = rule.clone();
         let select = Button::new(("network-action", index))
@@ -289,7 +238,7 @@ impl NetworkSettings {
                 let choices = std::iter::once((NetworkAction::Pause, pause())).chain(
                     profiles
                         .iter()
-                        .map(|(uid, name)| (NetworkAction::Profile { uid: uid.clone() }, name.clone())),
+                        .map(|(uid, name)| (NetworkAction::Profile { uid: uid.clone() }, name.clone().into())),
                 );
                 for (action, label) in choices {
                     let owner = owner.clone();
@@ -297,11 +246,12 @@ impl NetworkSettings {
                     menu = menu.item(PopupMenuItem::new(label).checked(expected.action == action).on_click(
                         move |_, _, cx| {
                             let _ = owner.update(cx, |this, cx| {
-                                if !this.rules.busy
-                                    && let Some(entry) = this.rules.entries.value.get_mut(index)
-                                    && entry == &expected
+                                if !this.rules.form.busy()
+                                    && this.rules.form.value().entries.get(index) == Some(&expected)
                                 {
-                                    entry.action = action.clone();
+                                    this.rules
+                                        .form
+                                        .edit(|rules| rules.entries[index].action = action.clone());
                                     cx.notify();
                                 }
                             });
@@ -310,53 +260,44 @@ impl NetworkSettings {
                 }
                 menu
             });
-        let can_move_down = self
-            .rules
-            .entries
-            .value
-            .get(index + 1)
-            .is_some_and(|next| next.network != "*");
+        let can_move_down = entries.get(index + 1).is_some_and(|next| next.network != "*");
+        let button = |name: &'static str,
+                      icon: &str,
+                      label: SharedString,
+                      disabled: bool,
+                      change: fn(&mut Vec<NetworkRule>, usize)| {
+            kit::icon_button((name, index), icon, label, cx)
+                .disabled(busy || disabled)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.rules.form.edit(|rules| change(&mut rules.entries, index));
+                    cx.notify();
+                }))
+        };
         let buttons = kit::row()
             .gap_0()
-            .child(
-                kit::icon_button(
-                    ("network-up", index),
-                    "ArrowUpwardRounded",
-                    tr("settings.modals.networkRules.up", "Move up"),
-                    cx,
-                )
-                .disabled(busy || index == 0 || other)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.rules.entries.value.swap(index, index - 1);
-                    cx.notify();
-                })),
-            )
-            .child(
-                kit::icon_button(
-                    ("network-down", index),
-                    "ArrowDownwardRounded",
-                    tr("settings.modals.networkRules.down", "Move down"),
-                    cx,
-                )
-                .disabled(busy || !can_move_down)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.rules.entries.value.swap(index, index + 1);
-                    cx.notify();
-                })),
-            )
-            .child(
-                kit::icon_button(
-                    ("network-remove", index),
-                    "DeleteOutlineRounded",
-                    tr("shared.actions.delete", "Delete"),
-                    cx,
-                )
-                .disabled(busy)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.rules.entries.value.remove(index);
-                    cx.notify();
-                })),
-            );
+            .child(button(
+                "network-up",
+                "ArrowUpwardRounded",
+                t!("settings.modals.networkRules.up"),
+                index == 0 || other,
+                |rules, index| rules.swap(index, index - 1),
+            ))
+            .child(button(
+                "network-down",
+                "ArrowDownwardRounded",
+                t!("settings.modals.networkRules.down"),
+                !can_move_down,
+                |rules, index| rules.swap(index, index + 1),
+            ))
+            .child(button(
+                "network-remove",
+                "DeleteOutlineRounded",
+                t!("shared.actions.delete"),
+                false,
+                |rules, index| {
+                    rules.remove(index);
+                },
+            ));
         kit::row()
             .flex_wrap()
             .border_t_1()
@@ -366,4 +307,8 @@ impl NetworkSettings {
             .child(div().flex_1().min_w(px(140.)).child(select))
             .child(buttons)
     }
+}
+
+fn split_row() -> Div {
+    kit::row().flex_wrap().justify_between()
 }

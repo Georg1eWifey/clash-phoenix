@@ -4,8 +4,8 @@ use std::{path::PathBuf, time::Duration};
 
 use chrono::Utc;
 use gpui::{
-    App, AppContext as _, Context, Div, Entity, Focusable as _, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
+    App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
     prelude::FluentBuilder as _, px,
 };
 use gpui_component::{
@@ -18,16 +18,21 @@ use gpui_component::{
 };
 
 use crate::{
-    cmd,
     config::{Config, IVerge},
-    ui::kit,
+    feat,
+    ui::{
+        format,
+        kit::{self, AsyncJob, Modal, ModalAction, Tone},
+        locale::t,
+        style,
+    },
 };
 
 use self::model::{
     AutoBackupSnapshot, BackupRow, BackupSource, ConfirmAction, MAX_INTERVAL_HOURS, MIN_INTERVAL_HOURS,
     PendingConfirmation, VergeBackupSnapshot, WebDavFieldError, WebDavSnapshot, WebDavStatus, WebDavValidation,
-    describe_webdav_failure, format_relative_time, format_template, pagination_bounds, parse_interval_hours,
-    parse_local_rows, parse_webdav_rows, validate_webdav_credentials,
+    describe_webdav_failure, pagination_bounds, parse_interval_hours, parse_local_rows, parse_webdav_rows,
+    validate_webdav_credentials,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -38,11 +43,11 @@ pub(super) enum Section {
 }
 
 impl Section {
-    pub(super) fn title(self) -> String {
+    pub(super) fn title(self) -> SharedString {
         match self {
-            Self::Main => kit::tr("settings.modals.backup.title", "Backup Setting"),
-            Self::History => kit::tr("settings.modals.backup.history.title", "Backup history"),
-            Self::WebDav => kit::tr("settings.modals.backup.webdav.title", "WebDAV settings"),
+            Self::Main => t!("settings.modals.backup.title"),
+            Self::History => t!("settings.modals.backup.history.title"),
+            Self::WebDav => t!("settings.modals.backup.webdav.title"),
         }
     }
 }
@@ -52,8 +57,7 @@ pub(crate) struct Backups {
     opened_from_main: bool,
     auto_confirmed: AutoBackupSnapshot,
     auto_backup: AutoBackupSnapshot,
-    auto_patching: bool,
-    auto_patch_gen: u64,
+    auto_job: AsyncJob,
     interval_input: Entity<InputState>,
     interval_dirty: bool,
     pending_interval_sync: Option<String>,
@@ -68,30 +72,29 @@ pub(crate) struct Backups {
     pending_webdav_sync: Option<WebDavSnapshot>,
     webdav_status: WebDavStatus,
     webdav_error: Option<String>,
-    webdav_saving: bool,
-    webdav_backing_up: bool,
-    webdav_loading: bool,
+    webdav_save_job: AsyncJob,
+    webdav_backup_job: AsyncJob,
+    webdav_list_job: AsyncJob,
     webdav_loaded: bool,
     webdav_rows: Vec<BackupRow>,
-    webdav_list_gen: u64,
 
-    local_creating: bool,
-    local_importing: bool,
+    local_create_job: AsyncJob,
+    local_import_job: AsyncJob,
+    local_move_job: AsyncJob,
+    local_list_job: AsyncJob,
     local_exporting: Option<String>,
-    local_loading: bool,
     local_error: Option<String>,
     local_rows: Vec<BackupRow>,
-    local_list_gen: u64,
     /// The local backup folder and whether the user picked it.
     local_folder: Option<(PathBuf, bool)>,
-    local_moving: bool,
 
-    config_gen: u64,
+    config_job: AsyncJob,
     history_source: BackupSource,
     history_page: usize,
     pending_confirmation: Option<PendingConfirmation>,
-    confirming: bool,
-    restarting: bool,
+    confirm_focus: FocusHandle,
+    confirm_job: AsyncJob,
+    restart_job: AsyncJob,
 
     _subscriptions: Vec<Subscription>,
 }
@@ -105,13 +108,12 @@ impl Backups {
                 .placeholder("24")
         });
         let webdav_url_input = cx.new(|cx| InputState::new(window, cx).placeholder("https://dav.example.com/path"));
-        let webdav_username_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(kit::tr("settings.modals.backup.fields.username", "Username"))
-        });
+        let webdav_username_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("settings.modals.backup.fields.username")));
         let webdav_password_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
-                .placeholder(kit::tr("shared.labels.password", "Password"))
+                .placeholder(t!("shared.labels.password"))
         });
 
         let subscriptions = vec![
@@ -126,8 +128,7 @@ impl Backups {
             opened_from_main: true,
             auto_confirmed: auto_defaults,
             auto_backup: auto_defaults,
-            auto_patching: false,
-            auto_patch_gen: 0,
+            auto_job: AsyncJob::default(),
             interval_input,
             interval_dirty: false,
             pending_interval_sync: None,
@@ -142,29 +143,28 @@ impl Backups {
             pending_webdav_sync: None,
             webdav_status: WebDavStatus::Unconfigured,
             webdav_error: None,
-            webdav_saving: false,
-            webdav_backing_up: false,
-            webdav_loading: false,
+            webdav_save_job: AsyncJob::default(),
+            webdav_backup_job: AsyncJob::default(),
+            webdav_list_job: AsyncJob::default(),
             webdav_loaded: false,
             webdav_rows: Vec::new(),
-            webdav_list_gen: 0,
 
-            local_creating: false,
-            local_importing: false,
+            local_create_job: AsyncJob::default(),
+            local_import_job: AsyncJob::default(),
+            local_move_job: AsyncJob::default(),
+            local_list_job: AsyncJob::default(),
             local_exporting: None,
-            local_loading: false,
             local_error: None,
             local_rows: Vec::new(),
-            local_list_gen: 0,
             local_folder: None,
-            local_moving: false,
 
-            config_gen: 0,
+            config_job: AsyncJob::default(),
             history_source: BackupSource::Local,
             history_page: 0,
             pending_confirmation: None,
-            confirming: false,
-            restarting: false,
+            confirm_focus: cx.focus_handle(),
+            confirm_job: AsyncJob::default(),
+            restart_job: AsyncJob::default(),
 
             _subscriptions: subscriptions,
         };
@@ -179,7 +179,7 @@ impl Backups {
             self.history_source = BackupSource::Local;
             self.history_page = 0;
         }
-        if !self.confirming {
+        if !self.confirm_job.busy() {
             self.pending_confirmation = None;
         }
         cx.notify();
@@ -191,7 +191,7 @@ impl Backups {
         self.section = Section::History;
         if source == BackupSource::WebDav
             && !self.webdav_loaded
-            && !self.webdav_loading
+            && !self.webdav_list_job.busy()
             && !self.webdav_dirty
             && self.saved_webdav.is_configured()
         {
@@ -241,7 +241,7 @@ impl Backups {
                 cx.notify();
             }
             InputEvent::PressEnter { .. } => {
-                if self.webdav_dirty && !self.webdav_saving && !self.is_global_busy() {
+                if self.webdav_dirty && !self.webdav_save_job.busy() && !self.is_global_busy() {
                     self.save_webdav(window, cx);
                 }
             }
@@ -262,20 +262,23 @@ impl Backups {
         self.webdav_dirty = self.read_webdav_draft(cx) != self.saved_webdav;
     }
 
-    const fn is_global_busy(&self) -> bool {
-        self.restarting || self.confirming
+    fn is_global_busy(&self) -> bool {
+        self.restart_job.busy() || self.confirm_job.busy()
     }
 
-    const fn is_local_busy(&self) -> bool {
+    fn is_local_busy(&self) -> bool {
         self.is_global_busy()
-            || self.local_creating
-            || self.local_importing
-            || self.local_moving
+            || self.local_create_job.busy()
+            || self.local_import_job.busy()
+            || self.local_move_job.busy()
             || self.local_exporting.is_some()
     }
 
-    const fn is_webdav_busy(&self) -> bool {
-        self.is_global_busy() || self.webdav_saving || self.webdav_backing_up || self.webdav_loading
+    fn is_webdav_busy(&self) -> bool {
+        self.is_global_busy()
+            || self.webdav_save_job.busy()
+            || self.webdav_backup_job.busy()
+            || self.webdav_list_job.busy()
     }
 
     fn apply_pending_input_sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -307,29 +310,23 @@ impl Backups {
         }
     }
 
-    fn load_config(&mut self, cx: &Context<Self>) {
-        self.config_gen = self.config_gen.wrapping_add(1);
-        let generation = self.config_gen;
-        kit::run(
+    fn load_config(&self, cx: &mut Context<Self>) {
+        self.config_job.start(
             cx,
-            Box::pin(async move {
+            async move {
                 let verge = Config::verge().await.latest_arc();
                 Ok::<_, anyhow::Error>(VergeBackupSnapshot::from_verge(&verge))
-            }),
-            move |this, result, cx| {
-                if generation != this.config_gen {
-                    return;
+            },
+            |this, result, cx| {
+                if let Ok(snapshot) = result {
+                    this.apply_loaded_config(snapshot, cx);
                 }
-                let Ok(snapshot) = result else {
-                    return;
-                };
-                this.apply_loaded_config(snapshot, cx);
             },
         );
     }
 
     fn apply_loaded_config(&mut self, snapshot: VergeBackupSnapshot, cx: &App) {
-        if !self.auto_patching {
+        if !self.auto_job.busy() {
             let interval_changed = self.auto_confirmed.interval_hours != snapshot.auto.interval_hours;
             self.auto_confirmed = snapshot.auto;
             self.auto_backup = snapshot.auto;
@@ -341,7 +338,7 @@ impl Backups {
             }
         }
 
-        if !self.webdav_saving {
+        if !self.webdav_save_job.busy() {
             let new_sig = snapshot.webdav.signature();
             let sig_changed = new_sig != self.saved_webdav_signature;
             self.saved_webdav = snapshot.webdav.clone();
@@ -365,8 +362,7 @@ impl Backups {
     }
 
     fn reset_webdav_remote_state(&mut self) {
-        self.webdav_list_gen = self.webdav_list_gen.wrapping_add(1);
-        self.webdav_loading = false;
+        self.webdav_list_job.cancel();
         self.webdav_loaded = false;
         self.webdav_rows.clear();
         self.webdav_error = None;
@@ -380,29 +376,21 @@ impl Backups {
         }
     }
 
-    fn load_local_backups(&mut self, cx: &Context<Self>) {
-        self.local_list_gen = self.local_list_gen.wrapping_add(1);
-        let generation = self.local_list_gen;
-        self.local_loading = true;
+    fn load_local_backups(&mut self, cx: &mut Context<Self>) {
         self.local_error = None;
-        let unknown_platform = kit::tr("settings.modals.backup.history.unknownPlatform", "unknown");
-        let unknown_time = kit::tr("settings.modals.backup.history.unknownTime", "Unknown time");
+        let unknown_platform = t!("settings.modals.backup.history.unknownPlatform");
+        let unknown_time = t!("settings.modals.backup.history.unknownTime");
 
-        kit::run(
+        self.local_list_job.start(
             cx,
-            Box::pin(async move {
-                let folder = cmd::local_backup_folder().await.ok();
-                let rows = cmd::list_local_backup()
+            async move {
+                let folder = crate::utils::dirs::configured_backup_dir().await.ok();
+                let rows = feat::list_local_backup()
                     .await
-                    .map(|items| parse_local_rows(items, &unknown_platform, &unknown_time))
-                    .map_err(anyhow::Error::from);
+                    .map(|items| parse_local_rows(items, &unknown_platform, &unknown_time));
                 Ok((folder, rows))
-            }),
-            move |this, result, _cx| {
-                if generation != this.local_list_gen {
-                    return;
-                }
-                this.local_loading = false;
+            },
+            |this, result, _cx| {
                 let result = result.and_then(|(folder, rows)| {
                     this.local_folder = folder;
                     rows
@@ -427,44 +415,33 @@ impl Backups {
 
     fn load_webdav_backups(&mut self, notify_success: bool, cx: &mut Context<Self>) {
         if self.webdav_dirty {
-            kit::error(kit::tr(
-                "settings.modals.backup.messages.saveBeforeRemote",
-                "Save WebDAV credentials before refreshing remote backups",
-            ));
+            kit::error(t!("settings.modals.backup.messages.saveBeforeRemote"));
             return;
         }
         if !self.saved_webdav.is_configured() {
             self.webdav_status = WebDavStatus::Unconfigured;
             self.webdav_loaded = false;
             self.webdav_rows.clear();
-            self.webdav_error = Some(kit::tr(
-                "settings.modals.backup.manual.webdav",
-                "Upload a snapshot to your WebDAV server once credentials are set.",
-            ));
+            self.webdav_error = Some(t!("settings.modals.backup.manual.webdav").to_string());
             cx.notify();
             return;
         }
 
-        self.webdav_list_gen = self.webdav_list_gen.wrapping_add(1);
-        let generation = self.webdav_list_gen;
         let expected_sig = self.saved_webdav_signature.clone();
-        self.webdav_loading = true;
         self.webdav_error = None;
+        let unknown_platform = t!("settings.modals.backup.history.unknownPlatform");
+        let unknown_time = t!("settings.modals.backup.history.unknownTime");
 
-        let unknown_platform = kit::tr("settings.modals.backup.history.unknownPlatform", "unknown");
-        let unknown_time = kit::tr("settings.modals.backup.history.unknownTime", "Unknown time");
-
-        kit::run(
+        self.webdav_list_job.start(
             cx,
-            Box::pin(async move {
-                let items = cmd::list_webdav_backup().await.map_err(anyhow::Error::from)?;
+            async move {
+                let items = feat::list_wevdav_backup().await?;
                 Ok(parse_webdav_rows(items, &unknown_platform, &unknown_time))
-            }),
+            },
             move |this, result, _cx| {
-                if generation != this.webdav_list_gen || expected_sig != this.saved_webdav_signature {
+                if expected_sig != this.saved_webdav_signature {
                     return;
                 }
-                this.webdav_loading = false;
                 match result {
                     Ok(rows) => {
                         this.webdav_rows = rows;
@@ -473,10 +450,7 @@ impl Backups {
                         this.webdav_error = None;
                         this.clamp_history_page();
                         if notify_success {
-                            kit::notice(kit::tr(
-                                "settings.modals.backup.messages.webdavRefreshSuccess",
-                                "WebDAV refresh succeeded",
-                            ));
+                            kit::notice(t!("settings.modals.backup.messages.webdavRefreshSuccess"));
                         }
                     }
                     Err(err) => {
@@ -486,14 +460,10 @@ impl Backups {
                         this.webdav_status = WebDavStatus::Failed;
                         this.webdav_error = Some(detail.clone());
                         this.clamp_history_page();
-                        let msg = format_template(
-                            &kit::tr(
-                                "settings.modals.backup.messages.webdavRefreshFailed",
-                                "WebDAV refresh failed: {{error}}",
-                            ),
+                        kit::error(format::template(
+                            &t!("settings.modals.backup.messages.webdavRefreshFailed"),
                             &[("{{error}}", &detail)],
-                        );
-                        kit::error(msg);
+                        ));
                     }
                 }
             },
@@ -501,7 +471,7 @@ impl Backups {
     }
 
     fn toggle_auto_schedule(&mut self, checked: bool, cx: &mut Context<Self>) {
-        if self.auto_patching || self.is_global_busy() {
+        if self.auto_job.busy() || self.is_global_busy() {
             return;
         }
         let mut next = self.auto_backup;
@@ -515,7 +485,7 @@ impl Backups {
     }
 
     fn toggle_auto_on_change(&mut self, checked: bool, cx: &mut Context<Self>) {
-        if self.auto_patching || self.is_global_busy() {
+        if self.auto_job.busy() || self.is_global_busy() {
             return;
         }
         let mut next = self.auto_backup;
@@ -528,7 +498,7 @@ impl Backups {
     }
 
     fn commit_interval(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.auto_patching || self.is_global_busy() || !self.auto_backup.schedule_enabled {
+        if self.auto_job.busy() || self.is_global_busy() || !self.auto_backup.schedule_enabled {
             return;
         }
         let raw = self.interval_input.read(cx).value().to_string();
@@ -563,33 +533,22 @@ impl Backups {
     }
 
     fn apply_auto_patch(&mut self, next: AutoBackupSnapshot, payload: IVerge, cx: &mut Context<Self>) {
-        self.auto_patch_gen = self.auto_patch_gen.wrapping_add(1);
-        let generation = self.auto_patch_gen;
-        self.auto_patching = true;
         self.auto_backup = next;
-        self.config_gen = self.config_gen.wrapping_add(1);
-        cx.notify();
-
-        kit::run(
+        self.config_job.cancel();
+        self.auto_job.start(
             cx,
-            Box::pin(async move { cmd::patch_verge_config(payload).await.map_err(anyhow::Error::from) }),
-            move |this, result, _cx| {
-                if generation != this.auto_patch_gen {
-                    return;
+            async move { Ok(feat::patch_verge_config(payload).await?) },
+            move |this, result, _cx| match result {
+                Ok(()) => {
+                    this.auto_confirmed = next;
+                    this.auto_backup = next;
                 }
-                this.auto_patching = false;
-                match result {
-                    Ok(()) => {
-                        this.auto_confirmed = next;
-                        this.auto_backup = next;
+                Err(err) => {
+                    this.auto_backup = this.auto_confirmed;
+                    if !this.interval_dirty {
+                        this.pending_interval_sync = Some(this.auto_confirmed.interval_hours.to_string());
                     }
-                    Err(err) => {
-                        this.auto_backup = this.auto_confirmed;
-                        if !this.interval_dirty {
-                            this.pending_interval_sync = Some(this.auto_confirmed.interval_hours.to_string());
-                        }
-                        kit::error(err);
-                    }
+                    kit::error(err);
                 }
             },
         );
@@ -599,40 +558,28 @@ impl Backups {
         let message = match err {
             WebDavFieldError::UrlRequired => {
                 self.webdav_url_input.read(cx).focus_handle(cx).focus(window, cx);
-                kit::tr(
-                    "settings.modals.backup.messages.webdavUrlRequired",
-                    "WebDAV URL cannot be empty",
-                )
+                t!("settings.modals.backup.messages.webdavUrlRequired")
             }
             WebDavFieldError::InvalidUrl => {
                 self.webdav_url_input.read(cx).focus_handle(cx).focus(window, cx);
-                kit::tr(
-                    "settings.modals.backup.messages.invalidWebdavUrl",
-                    "Invalid WebDAV URL format",
-                )
+                t!("settings.modals.backup.messages.invalidWebdavUrl")
             }
             WebDavFieldError::UsernameRequired => {
                 self.webdav_username_input.read(cx).focus_handle(cx).focus(window, cx);
-                kit::tr(
-                    "settings.modals.backup.messages.usernameRequired",
-                    "Username cannot be empty",
-                )
+                t!("settings.modals.backup.messages.usernameRequired")
             }
             WebDavFieldError::PasswordRequired => {
                 self.webdav_password_input.read(cx).focus_handle(cx).focus(window, cx);
-                kit::tr(
-                    "settings.modals.backup.messages.passwordRequired",
-                    "Password cannot be empty",
-                )
+                t!("settings.modals.backup.messages.passwordRequired")
             }
         };
-        self.webdav_error = Some(message.clone());
+        self.webdav_error = Some(message.to_string());
         kit::error(message);
         cx.notify();
     }
 
     fn save_webdav(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.webdav_saving || self.is_global_busy() {
+        if self.webdav_save_job.busy() || self.is_global_busy() {
             return;
         }
         let draft = self.read_webdav_draft(cx);
@@ -663,57 +610,43 @@ impl Backups {
             },
         };
 
-        self.webdav_saving = true;
         self.webdav_error = None;
-        self.config_gen = self.config_gen.wrapping_add(1);
+        self.config_job.cancel();
         let payload = next_saved.clone();
-        cx.notify();
-
-        kit::run(
+        self.webdav_save_job.start(
             cx,
-            Box::pin(async move {
-                cmd::save_webdav_config(
+            async move {
+                feat::save_webdav_config(
                     payload.url,
                     payload.username,
                     payload.password,
                     payload.accept_invalid_certs,
                 )
                 .await
-                .map_err(anyhow::Error::from)
-            }),
-            move |this, result, _cx| {
-                this.webdav_saving = false;
-                match result {
-                    Ok(()) => {
-                        this.saved_webdav = next_saved.clone();
-                        this.saved_webdav_signature = next_saved.signature();
-                        this.webdav_dirty = false;
-                        this.pending_webdav_sync = Some(next_saved);
-                        this.reset_webdav_remote_state();
-                        kit::notice(kit::tr(
-                            "settings.modals.backup.messages.webdavConfigSaved",
-                            "WebDAV configuration saved successfully",
-                        ));
-                    }
-                    Err(err) => {
-                        let detail = err.to_string();
-                        this.webdav_error = Some(detail.clone());
-                        let msg = format_template(
-                            &kit::tr(
-                                "settings.modals.backup.messages.webdavConfigSaveFailed",
-                                "Failed to save WebDAV configuration: {{error}}",
-                            ),
-                            &[("{{error}}", &detail)],
-                        );
-                        kit::error(msg);
-                    }
+            },
+            move |this, result, _cx| match result {
+                Ok(()) => {
+                    this.saved_webdav = next_saved.clone();
+                    this.saved_webdav_signature = next_saved.signature();
+                    this.webdav_dirty = false;
+                    this.pending_webdav_sync = Some(next_saved);
+                    this.reset_webdav_remote_state();
+                    kit::notice(t!("settings.modals.backup.messages.webdavConfigSaved"));
+                }
+                Err(err) => {
+                    let detail = err.to_string();
+                    this.webdav_error = Some(detail.clone());
+                    kit::error(format::template(
+                        &t!("settings.modals.backup.messages.webdavConfigSaveFailed"),
+                        &[("{{error}}", &detail)],
+                    ));
                 }
             },
         );
     }
 
     fn discard_webdav_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.webdav_saving {
+        if self.webdav_save_job.busy() {
             return;
         }
         let saved = self.saved_webdav.clone();
@@ -730,49 +663,31 @@ impl Backups {
         cx.notify();
     }
 
-    fn create_local_backup(&mut self, cx: &mut Context<Self>) {
+    fn create_local_backup(&self, cx: &mut Context<Self>) {
         if self.is_local_busy() {
             return;
         }
-        self.local_creating = true;
-        cx.notify();
-
-        kit::run(
-            cx,
-            Box::pin(async move { cmd::create_local_backup().await.map_err(anyhow::Error::from) }),
-            |this, result, cx| {
-                this.local_creating = false;
-                match result {
-                    Ok(()) => {
-                        kit::notice(kit::tr(
-                            "settings.modals.backup.messages.localBackupCreated",
-                            "Local backup created successfully",
-                        ));
-                        this.show_history(BackupSource::Local, cx);
-                        this.load_local_backups(cx);
-                    }
-                    Err(err) => {
-                        let base = kit::tr(
-                            "settings.modals.backup.messages.localBackupFailed",
-                            "Local backup failed",
-                        );
-                        kit::error(format!("{base}: {err}"));
-                    }
+        self.local_create_job
+            .start(cx, feat::create_local_backup(), |this, result, cx| match result {
+                Ok(()) => {
+                    kit::notice(t!("settings.modals.backup.messages.localBackupCreated"));
+                    this.show_history(BackupSource::Local, cx);
+                    this.load_local_backups(cx);
                 }
-            },
-        );
+                Err(err) => {
+                    let base = t!("settings.modals.backup.messages.localBackupFailed");
+                    kit::error(format!("{base}: {err}"));
+                }
+            });
     }
 
-    fn import_local_backup(&mut self, cx: &mut Context<Self>) {
+    fn import_local_backup(&self, cx: &mut Context<Self>) {
         if self.is_local_busy() {
             return;
         }
-        self.local_importing = true;
-        cx.notify();
-
-        kit::run(
+        self.local_import_job.start(
             cx,
-            Box::pin(async move {
+            async move {
                 let Some(handle) = rfd::AsyncFileDialog::new()
                     .add_filter("Backup File", &["zip"])
                     .pick_file()
@@ -781,32 +696,22 @@ impl Backups {
                     return Ok(None);
                 };
                 let path = handle.path().to_string_lossy().into_owned();
-                let imported = cmd::import_local_backup(path).await.map_err(anyhow::Error::from)?;
+                let imported = feat::import_local_backup(path.into()).await?;
                 Ok(Some(imported))
-            }),
-            |this, result, cx| {
-                this.local_importing = false;
-                match result {
-                    Ok(Some(_)) => {
-                        kit::notice(kit::tr(
-                            "settings.modals.backup.messages.localBackupImported",
-                            "Local backup imported successfully",
-                        ));
-                        this.show_history(BackupSource::Local, cx);
-                        this.load_local_backups(cx);
-                    }
-                    Ok(None) => {}
-                    Err(err) => {
-                        let detail = err.to_string();
-                        let msg = format_template(
-                            &kit::tr(
-                                "settings.modals.backup.messages.localBackupImportFailed",
-                                "Failed to import local backup: {{error}}",
-                            ),
-                            &[("{{error}}", &detail)],
-                        );
-                        kit::error(msg);
-                    }
+            },
+            |this, result, cx| match result {
+                Ok(Some(_)) => {
+                    kit::notice(t!("settings.modals.backup.messages.localBackupImported"));
+                    this.show_history(BackupSource::Local, cx);
+                    this.load_local_backups(cx);
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    let detail = err.to_string();
+                    kit::error(format::template(
+                        &t!("settings.modals.backup.messages.localBackupImportFailed"),
+                        &[("{{error}}", &detail)],
+                    ));
                 }
             },
         );
@@ -831,26 +736,16 @@ impl Backups {
                     return Ok(false);
                 };
                 let dest = handle.path().to_string_lossy().into_owned();
-                cmd::export_local_backup(filename, dest)
-                    .await
-                    .map_err(anyhow::Error::from)?;
+                feat::export_local_backup(filename.into(), dest.into()).await?;
                 Ok(true)
             }),
             |this, result, _cx| {
                 this.local_exporting = None;
                 match result {
-                    Ok(true) => {
-                        kit::notice(kit::tr(
-                            "settings.modals.backup.messages.localBackupExported",
-                            "Local backup exported successfully",
-                        ));
-                    }
+                    Ok(true) => kit::notice(t!("settings.modals.backup.messages.localBackupExported")),
                     Ok(false) => {}
                     Err(err) => {
-                        let base = kit::tr(
-                            "settings.modals.backup.messages.localBackupExportFailed",
-                            "Failed to export local backup",
-                        );
+                        let base = t!("settings.modals.backup.messages.localBackupExportFailed");
                         kit::error(format!("{base}: {err}"));
                     }
                 }
@@ -859,16 +754,13 @@ impl Backups {
     }
 
     /// `pick` asks for a folder first; otherwise backups return to the default one.
-    fn change_backup_folder(&mut self, pick: bool, cx: &mut Context<Self>) {
+    fn change_backup_folder(&self, pick: bool, cx: &mut Context<Self>) {
         if self.is_local_busy() {
             return;
         }
-        self.local_moving = true;
-        cx.notify();
-
-        kit::run(
+        self.local_move_job.start(
             cx,
-            Box::pin(async move {
+            async move {
                 let dir = if pick {
                     let Some(folder) = rfd::AsyncFileDialog::new().pick_folder().await else {
                         return Ok(false);
@@ -878,33 +770,26 @@ impl Backups {
                 } else {
                     None
                 };
-                cmd::set_local_backup_dir(dir).await.map_err(anyhow::Error::from)?;
+                feat::set_local_backup_dir(dir.map(Into::into)).await?;
                 Ok(true)
-            }),
-            |this, result, cx| {
-                this.local_moving = false;
-                match result {
-                    Ok(true) => {
-                        this.history_page = 0;
-                        this.load_local_backups(cx);
-                    }
-                    Ok(false) => {}
-                    Err(err) => kit::error(err),
+            },
+            |this, result, cx| match result {
+                Ok(true) => {
+                    this.history_page = 0;
+                    this.load_local_backups(cx);
                 }
+                Ok(false) => {}
+                Err(err) => kit::error(err),
             },
         );
     }
 
     fn open_backup_folder(cx: &Context<Self>) {
-        kit::run(
-            cx,
-            Box::pin(async move { cmd::open_local_backup_folder().await.map_err(anyhow::Error::from) }),
-            |_, result, _| {
-                if let Err(err) = result {
-                    kit::error(err);
-                }
-            },
-        );
+        kit::run(cx, feat::open_local_backup_folder(), |_, result, _| {
+            if let Err(err) = result {
+                kit::error(err);
+            }
+        });
     }
 
     fn create_webdav_backup(&mut self, cx: &mut Context<Self>) {
@@ -913,24 +798,15 @@ impl Backups {
         }
         if !self.saved_webdav.is_configured() {
             self.webdav_status = WebDavStatus::Unconfigured;
-            self.webdav_error = Some(kit::tr(
-                "settings.modals.backup.manual.webdav",
-                "Upload a snapshot to your WebDAV server once credentials are set.",
-            ));
+            self.webdav_error = Some(t!("settings.modals.backup.manual.webdav").to_string());
             cx.notify();
             return;
         }
 
         let expected_sig = self.saved_webdav_signature.clone();
-        self.webdav_backing_up = true;
         self.webdav_error = None;
-        cx.notify();
-
-        kit::run(
-            cx,
-            Box::pin(async move { cmd::create_webdav_backup().await.map_err(anyhow::Error::from) }),
-            move |this, result, cx| {
-                this.webdav_backing_up = false;
+        self.webdav_backup_job
+            .start(cx, feat::create_backup_and_upload_webdav(), move |this, result, cx| {
                 if expected_sig != this.saved_webdav_signature {
                     return;
                 }
@@ -938,10 +814,7 @@ impl Backups {
                     Ok(()) => {
                         this.webdav_status = WebDavStatus::Ready;
                         this.webdav_error = None;
-                        kit::notice(kit::tr(
-                            "settings.modals.backup.messages.backupCreated",
-                            "Backup created successfully",
-                        ));
+                        kit::notice(t!("settings.modals.backup.messages.backupCreated"));
                         this.section = Section::History;
                         this.history_source = BackupSource::WebDav;
                         this.history_page = 0;
@@ -951,18 +824,13 @@ impl Backups {
                         let detail = describe_webdav_failure(&err);
                         this.webdav_status = WebDavStatus::Failed;
                         this.webdav_error = Some(detail.clone());
-                        let msg = format_template(
-                            &kit::tr(
-                                "settings.modals.backup.messages.backupFailed",
-                                "Backup failed: {{error}}",
-                            ),
+                        kit::error(format::template(
+                            &t!("settings.modals.backup.messages.backupFailed"),
                             &[("{{error}}", &detail)],
-                        );
-                        kit::error(msg);
+                        ));
                     }
                 }
-            },
-        );
+            });
     }
 
     fn request_confirm(
@@ -984,55 +852,45 @@ impl Backups {
     }
 
     fn cancel_confirm(&mut self, cx: &mut Context<Self>) {
-        if self.confirming {
+        if self.confirm_job.busy() {
             return;
         }
         self.pending_confirmation = None;
         cx.notify();
     }
 
-    fn execute_confirm(&mut self, cx: &mut Context<Self>) {
-        if self.confirming || self.restarting {
+    fn execute_confirm(&self, cx: &mut Context<Self>) {
+        if self.is_global_busy() {
             return;
         }
         let Some(confirm) = self.pending_confirmation.clone() else {
             return;
         };
 
-        self.confirming = true;
         let expected_sig = self.saved_webdav_signature.clone();
         let confirm_for_done = confirm.clone();
-        cx.notify();
-
-        kit::run(
+        self.confirm_job.start(
             cx,
-            Box::pin(async move {
+            async move {
+                let filename = confirm.filename.into();
                 match (confirm.action, confirm.source) {
-                    (ConfirmAction::Delete, BackupSource::Local) => cmd::delete_local_backup(confirm.filename).await,
-                    (ConfirmAction::Delete, BackupSource::WebDav) => cmd::delete_webdav_backup(confirm.filename).await,
-                    (ConfirmAction::Restore, BackupSource::Local) => cmd::restore_local_backup(confirm.filename).await,
-                    (ConfirmAction::Restore, BackupSource::WebDav) => {
-                        cmd::restore_webdav_backup(confirm.filename).await
-                    }
+                    (ConfirmAction::Delete, BackupSource::Local) => feat::delete_local_backup(filename).await,
+                    (ConfirmAction::Delete, BackupSource::WebDav) => feat::delete_webdav_backup(filename).await,
+                    (ConfirmAction::Restore, BackupSource::Local) => feat::restore_local_backup(filename).await,
+                    (ConfirmAction::Restore, BackupSource::WebDav) => feat::restore_webdav_backup(filename).await,
                 }
-                .map_err(anyhow::Error::from)
-            }),
-            move |this, result, cx| {
-                this.confirming = false;
-                match result {
-                    Ok(()) => {
-                        this.pending_confirmation = None;
-                        this.on_confirm_success(confirm_for_done, &expected_sig, cx);
-                    }
-                    Err(err) => {
-                        kit::error(describe_webdav_failure(&err));
-                    }
+            },
+            move |this, result, cx| match result {
+                Ok(()) => {
+                    this.pending_confirmation = None;
+                    this.on_confirm_success(confirm_for_done, &expected_sig, cx);
                 }
+                Err(err) => kit::error(describe_webdav_failure(&err)),
             },
         );
     }
 
-    fn on_confirm_success(&mut self, confirm: PendingConfirmation, expected_sig: &str, cx: &Context<Self>) {
+    fn on_confirm_success(&mut self, confirm: PendingConfirmation, expected_sig: &str, cx: &mut Context<Self>) {
         match (confirm.action, confirm.source) {
             (ConfirmAction::Delete, BackupSource::Local) => {
                 self.local_rows.retain(|row| row.filename != confirm.filename);
@@ -1046,26 +904,22 @@ impl Backups {
                 }
             }
             (ConfirmAction::Restore, _) => {
-                kit::notice(kit::tr(
-                    "settings.modals.backup.messages.restoreSuccess",
-                    "Restore Success, App will restart in 1s",
-                ));
+                kit::notice(t!("settings.modals.backup.messages.restoreSuccess"));
                 self.schedule_restart(cx);
             }
         }
     }
 
-    fn schedule_restart(&mut self, cx: &Context<Self>) {
-        self.restarting = true;
-        kit::run(
+    fn schedule_restart(&self, cx: &mut Context<Self>) {
+        self.restart_job.start(
             cx,
-            Box::pin(async move {
+            async move {
                 tokio::time::sleep(Duration::from_secs(1)).await;
-                cmd::restart_app().await.map_err(anyhow::Error::from)
-            }),
-            |this, result, _cx| {
+                feat::restart_app().await;
+                Ok(())
+            },
+            |_this, result, _cx| {
                 if let Err(err) = result {
-                    this.restarting = false;
                     kit::error(err);
                 }
             },
@@ -1085,165 +939,106 @@ impl Backups {
         self.history_page = page;
     }
 
-    fn history_summary(&self) -> String {
+    fn history_summary(&self) -> SharedString {
         if self.history_source == BackupSource::WebDav {
             if !self.saved_webdav.is_configured() {
-                return kit::tr(
-                    "settings.modals.backup.manual.webdav",
-                    "Upload a snapshot to your WebDAV server once credentials are set.",
-                );
+                return t!("settings.modals.backup.manual.webdav");
             }
             if !self.webdav_loaded {
-                return kit::tr(
-                    "settings.modals.backup.history.loadHint",
-                    "Click Refresh to load remote WebDAV backups.",
-                );
+                return t!("settings.modals.backup.history.loadHint");
             }
             if self.webdav_status == WebDavStatus::Failed {
-                return self.webdav_error.clone().unwrap_or_else(|| {
-                    kit::tr(
-                        "settings.modals.backup.manual.webdav",
-                        "Upload a snapshot to your WebDAV server once credentials are set.",
-                    )
-                });
+                return self
+                    .webdav_error
+                    .clone()
+                    .map_or_else(|| t!("settings.modals.backup.manual.webdav"), SharedString::from);
             }
         }
 
         let rows = self.active_rows();
         let Some(latest) = rows.first() else {
-            return kit::tr("settings.modals.backup.history.empty", "No backups available");
+            return t!("settings.modals.backup.history.empty");
         };
         let recent = latest.backup_time.map_or_else(
             || latest.display_time.clone(),
-            |dt| format_relative_time(dt, Utc::now()),
+            |dt| format::relative_time(dt, Utc::now()),
         );
-        format_template(
-            &kit::tr(
-                "settings.modals.backup.history.summary",
-                "{{count}} backups • latest {{recent}}",
-            ),
+        format::template(
+            &t!("settings.modals.backup.history.summary"),
             &[("{{count}}", &rows.len().to_string()), ("{{recent}}", &recent)],
         )
+        .into()
     }
 
     fn render_auto_backup_card(&self, cx: &Context<Self>) -> Div {
-        let controls_disabled = self.auto_patching || self.is_global_busy();
+        let controls_disabled = self.auto_job.busy() || self.is_global_busy();
         let interval_disabled = self.is_global_busy() || !self.auto_backup.schedule_enabled;
         let border = cx.theme().border;
+        let schedule_checked = self.auto_backup.schedule_enabled;
+        let change_checked = self.auto_backup.on_change;
+        let view = cx.entity().downgrade();
+        let schedule_view = view.clone();
+        let change_view = view;
 
-        let schedule_row = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_4()
-            .pb_3()
-            .border_b_1()
-            .border_color(border)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .min_w_0()
-                    .child(div().font_weight(FontWeight::MEDIUM).child(kit::tr(
-                        "settings.modals.backup.auto.scheduleLabel",
-                        "Enable scheduled backup",
-                    )))
-                    .child(kit::muted(
-                        kit::tr(
-                            "settings.modals.backup.auto.scheduleHelper",
-                            "Create local backups in the background at the configured interval.",
-                        ),
-                        cx,
-                    )),
-            )
-            .child(
+        let schedule_row = kit::setting_row(
+            t!("settings.modals.backup.auto.scheduleLabel"),
+            Some(t!("settings.modals.backup.auto.scheduleHelper")),
+            controls_disabled,
+            move |disabled| {
                 Switch::new("backups-auto-schedule")
                     .small()
-                    .checked(self.auto_backup.schedule_enabled)
-                    .disabled(controls_disabled)
-                    .on_change(cx.listener(|this, checked: &bool, _window, cx| {
-                        this.toggle_auto_schedule(*checked, cx);
-                    })),
-            );
+                    .checked(schedule_checked)
+                    .disabled(disabled)
+                    .on_change(move |checked: &bool, _window, cx| {
+                        let _ = schedule_view.update(cx, |this, cx| this.toggle_auto_schedule(*checked, cx));
+                    })
+            },
+            cx,
+        )
+        .pb_3()
+        .border_b_1()
+        .border_color(border);
 
-        let interval_row = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_4()
-            .py_3()
-            .border_b_1()
-            .border_color(border)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(kit::tr("settings.modals.backup.auto.intervalLabel", "Backup frequency")),
-                    )
-                    .child(kit::muted(
-                        format!(
-                            "{MIN_INTERVAL_HOURS}–{MAX_INTERVAL_HOURS} {}",
-                            kit::tr("shared.units.hours", "hrs")
-                        ),
-                        cx,
-                    )),
-            )
-            .child(
+        let interval_input = self.interval_input.clone();
+        let hours = t!("shared.units.hours");
+        let interval_row = kit::setting_row(
+            t!("settings.modals.backup.auto.intervalLabel"),
+            Some(format!("{MIN_INTERVAL_HOURS}–{MAX_INTERVAL_HOURS} {hours}").into()),
+            interval_disabled,
+            move |disabled| {
                 kit::row()
-                    .flex_shrink_0()
                     .child(
                         div()
                             .w(px(110.))
-                            .child(Input::new(&self.interval_input).small().disabled(interval_disabled)),
+                            .child(Input::new(&interval_input).small().disabled(disabled)),
                     )
-                    .child(kit::muted(kit::tr("shared.units.hours", "hrs"), cx)),
-            );
+                    .child(kit::muted(hours, cx))
+            },
+            cx,
+        )
+        .py_3()
+        .border_b_1()
+        .border_color(border);
 
-        let change_row = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_4()
-            .pt_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .min_w_0()
-                    .child(div().font_weight(FontWeight::MEDIUM).child(kit::tr(
-                        "settings.modals.backup.auto.changeLabel",
-                        "Backup on critical changes",
-                    )))
-                    .child(kit::muted(
-                        kit::tr(
-                            "settings.modals.backup.auto.changeHelper",
-                            "Automatically backup when Global Extend Config/Script changes.",
-                        ),
-                        cx,
-                    )),
-            )
-            .child(
+        let change_row = kit::setting_row(
+            t!("settings.modals.backup.auto.changeLabel"),
+            Some(t!("settings.modals.backup.auto.changeHelper")),
+            controls_disabled,
+            move |disabled| {
                 Switch::new("backups-auto-on-change")
                     .small()
-                    .checked(self.auto_backup.on_change)
-                    .disabled(controls_disabled)
-                    .on_change(cx.listener(|this, checked: &bool, _window, cx| {
-                        this.toggle_auto_on_change(*checked, cx);
-                    })),
-            );
+                    .checked(change_checked)
+                    .disabled(disabled)
+                    .on_change(move |checked: &bool, _window, cx| {
+                        let _ = change_view.update(cx, |this, cx| this.toggle_auto_on_change(*checked, cx));
+                    })
+            },
+            cx,
+        )
+        .pt_3();
 
         kit::card(cx)
-            .child(kit::heading(kit::tr(
-                "settings.modals.backup.auto.title",
-                "Automatic backup",
-            )))
+            .child(kit::heading(t!("settings.modals.backup.auto.title")))
             .child(
                 div()
                     .flex()
@@ -1257,32 +1052,23 @@ impl Backups {
     fn render_manual_backup_card(&self, cx: &Context<Self>) -> Div {
         let local_busy = self.is_local_busy();
         let remote_busy = self.is_webdav_busy();
-        let history = kit::tr("settings.modals.backup.actions.viewHistory", "View History");
-        let backup = kit::tr("settings.modals.backup.actions.backup", "Backup");
+        let history = t!("settings.modals.backup.actions.viewHistory");
+        let backup = t!("settings.modals.backup.actions.backup");
         kit::card(cx)
-            .child(kit::heading(kit::tr(
-                "settings.modals.backup.manual.title",
-                "Manual backup",
-            )))
+            .child(kit::heading(t!("settings.modals.backup.manual.title")))
             .child(
                 kit::column()
                     .gap_1()
-                    .child(kit::tr("settings.modals.backup.tabs.local", "Local backup"))
-                    .child(kit::muted(
-                        kit::tr(
-                            "settings.modals.backup.manual.local",
-                            "Creates a snapshot on this device.",
-                        ),
-                        cx,
-                    ))
+                    .child(t!("settings.modals.backup.tabs.local"))
+                    .child(kit::muted(t!("settings.modals.backup.manual.local"), cx))
                     .child(
                         kit::row()
                             .flex_wrap()
                             .child(
                                 kit::button("backups-local-create", backup.clone())
                                     .primary()
-                                    .loading(self.local_creating)
                                     .disabled(local_busy)
+                                    .when(self.local_create_job.busy(), kit::loading_button)
                                     .on_click(cx.listener(|this, _, _, cx| this.create_local_backup(cx))),
                             )
                             .child(
@@ -1294,11 +1080,11 @@ impl Backups {
                             .child(
                                 kit::button(
                                     "backups-local-import",
-                                    kit::tr("settings.modals.backup.actions.importBackup", "Import Backup"),
+                                    t!("settings.modals.backup.actions.importBackup"),
                                 )
                                 .ghost()
-                                .loading(self.local_importing)
                                 .disabled(local_busy)
+                                .when(self.local_import_job.busy(), kit::loading_button)
                                 .on_click(cx.listener(|this, _, _, cx| this.import_local_backup(cx))),
                             ),
                     ),
@@ -1312,24 +1098,18 @@ impl Backups {
                     .child(
                         kit::row()
                             .justify_between()
-                            .child(kit::tr("settings.modals.backup.tabs.webdav", "WebDAV backup"))
+                            .child(t!("settings.modals.backup.tabs.webdav"))
                             .child(self.render_webdav_status_badge(cx)),
                     )
-                    .child(kit::muted(
-                        kit::tr(
-                            "settings.modals.backup.manual.webdav",
-                            "Upload a snapshot to your WebDAV server.",
-                        ),
-                        cx,
-                    ))
+                    .child(kit::muted(t!("settings.modals.backup.manual.webdav"), cx))
                     .child(
                         kit::row()
                             .flex_wrap()
                             .child(
                                 kit::button("backups-remote-create", backup)
                                     .primary()
-                                    .loading(self.webdav_backing_up)
                                     .disabled(remote_busy)
+                                    .when(self.webdav_backup_job.busy(), kit::loading_button)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if this.webdav_dirty || !this.saved_webdav.is_configured() {
                                             this.section = Section::WebDav;
@@ -1350,7 +1130,7 @@ impl Backups {
                             .child(
                                 kit::button(
                                     "backups-remote-config",
-                                    kit::tr("settings.modals.backup.manual.configureWebdav", "Configure WebDAV"),
+                                    t!("settings.modals.backup.manual.configureWebdav"),
                                 )
                                 .ghost()
                                 .disabled(remote_busy)
@@ -1366,44 +1146,35 @@ impl Backups {
     fn render_webdav_status_badge(&self, cx: &App) -> Div {
         let (label, color) = match self.webdav_status {
             WebDavStatus::Unconfigured => (
-                kit::tr("settings.modals.backup.webdav.unconfigured", "Not configured"),
+                t!("settings.modals.backup.webdav.unconfigured"),
                 cx.theme().muted_foreground,
             ),
-            WebDavStatus::Unknown => (
-                kit::tr("settings.modals.backup.webdav.unchecked", "Not checked"),
-                cx.theme().info,
-            ),
-            WebDavStatus::Ready => (
-                kit::tr("settings.modals.backup.webdav.ready", "Connected"),
-                cx.theme().success,
-            ),
-            WebDavStatus::Failed => (
-                kit::tr("settings.modals.backup.webdav.failed", "Connection failed"),
-                cx.theme().danger,
-            ),
+            WebDavStatus::Unknown => (t!("settings.modals.backup.webdav.unchecked"), cx.theme().info),
+            WebDavStatus::Ready => (t!("settings.modals.backup.webdav.ready"), cx.theme().success),
+            WebDavStatus::Failed => (t!("settings.modals.backup.webdav.failed"), cx.theme().danger),
         };
 
         div()
             .px_2()
             .py_0p5()
-            .rounded(px(999.))
+            .rounded(px(style::RADIUS_PILL))
             .border_1()
             .border_color(color.opacity(0.35))
             .bg(color.opacity(0.12))
-            .text_size(px(11.))
+            .text_size(px(style::TEXT_XS))
             .font_weight(FontWeight::MEDIUM)
             .text_color(color)
             .child(label)
     }
 
     fn render_webdav_card(&self, cx: &Context<Self>) -> Div {
-        let fields_disabled = self.webdav_saving || self.is_global_busy();
+        let fields_disabled = self.webdav_save_job.busy() || self.is_global_busy();
         let save_disabled = !self.webdav_dirty || fields_disabled;
         let remote_disabled = self.is_webdav_busy() || self.webdav_dirty || !self.saved_webdav.is_configured();
+        let certs_checked = self.webdav_accept_invalid_certs;
+        let certs_view = cx.entity().downgrade();
 
-        let header = div()
-            .flex()
-            .items_center()
+        let header = kit::row()
             .justify_between()
             .gap_3()
             .child(
@@ -1412,44 +1183,25 @@ impl Backups {
                     .flex_col()
                     .gap_0p5()
                     .min_w_0()
-                    .child(kit::heading(kit::tr(
-                        "settings.modals.backup.webdav.title",
-                        "WebDAV settings",
-                    )))
-                    .child(kit::muted(
-                        kit::tr(
-                            "settings.modals.backup.manual.webdav",
-                            "Upload a snapshot to your WebDAV server once credentials are set.",
-                        ),
-                        cx,
-                    )),
+                    .child(kit::heading(t!("settings.modals.backup.webdav.title")))
+                    .child(kit::muted(t!("settings.modals.backup.manual.webdav"), cx)),
             )
             .child(self.render_webdav_status_badge(cx));
 
-        let url_field = div()
-            .flex()
-            .flex_col()
+        let url_field = kit::column()
             .gap_1()
-            .child(kit::muted(
-                kit::tr("settings.modals.backup.fields.webdavUrl", "WebDAV Server URL"),
-                cx,
-            ))
+            .child(kit::muted(t!("settings.modals.backup.fields.webdavUrl"), cx))
             .child(Input::new(&self.webdav_url_input).small().disabled(fields_disabled));
 
         let credentials_row = div()
             .flex()
             .gap_3()
             .child(
-                div()
+                kit::column()
                     .flex_1()
                     .min_w_0()
-                    .flex()
-                    .flex_col()
                     .gap_1()
-                    .child(kit::muted(
-                        kit::tr("settings.modals.backup.fields.username", "Username"),
-                        cx,
-                    ))
+                    .child(kit::muted(t!("settings.modals.backup.fields.username"), cx))
                     .child(
                         Input::new(&self.webdav_username_input)
                             .small()
@@ -1457,13 +1209,11 @@ impl Backups {
                     ),
             )
             .child(
-                div()
+                kit::column()
                     .flex_1()
                     .min_w_0()
-                    .flex()
-                    .flex_col()
                     .gap_1()
-                    .child(kit::muted(kit::tr("shared.labels.password", "Password"), cx))
+                    .child(kit::muted(t!("shared.labels.password"), cx))
                     .child(
                         Input::new(&self.webdav_password_input)
                             .small()
@@ -1472,59 +1222,28 @@ impl Backups {
                     ),
             );
 
-        let certificates_row = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .min_w_0()
-                    .child(div().font_weight(FontWeight::MEDIUM).child(kit::tr(
-                        "settings.modals.backup.webdav.acceptInvalidCerts",
-                        "Allow invalid certificates",
-                    )))
-                    .child(kit::muted(
-                        kit::tr(
-                            "settings.modals.backup.webdav.acceptInvalidCertsHelper",
-                            "Only for a server you trust, such as a home server with a self-signed certificate.",
-                        ),
-                        cx,
-                    )),
-            )
-            .child(
+        let certificates_row = kit::setting_row(
+            t!("settings.modals.backup.webdav.acceptInvalidCerts"),
+            Some(t!("settings.modals.backup.webdav.acceptInvalidCertsHelper")),
+            fields_disabled,
+            move |disabled| {
                 Switch::new("backups-webdav-invalid-certs")
                     .small()
-                    .checked(self.webdav_accept_invalid_certs)
-                    .disabled(fields_disabled)
-                    .on_change(cx.listener(|this, checked: &bool, _window, cx| {
-                        this.webdav_accept_invalid_certs = *checked;
-                        this.recompute_webdav_dirty(cx);
-                        this.webdav_error = None;
-                        cx.notify();
-                    })),
-            );
+                    .checked(certs_checked)
+                    .disabled(disabled)
+                    .on_change(move |checked: &bool, _window, cx| {
+                        let _ = certs_view.update(cx, |this, cx| {
+                            this.webdav_accept_invalid_certs = *checked;
+                            this.recompute_webdav_dirty(cx);
+                            this.webdav_error = None;
+                            cx.notify();
+                        });
+                    })
+            },
+            cx,
+        );
 
-        let error_banner = self.webdav_error.as_ref().map(|message| {
-            let danger = cx.theme().danger;
-            div()
-                .px_3()
-                .py_2()
-                .rounded(px(8.))
-                .border_1()
-                .border_color(danger.opacity(0.35))
-                .bg(danger.opacity(0.1))
-                .text_size(px(12.))
-                .text_color(danger)
-                .child(message.clone())
-        });
-
-        let actions = div()
-            .flex()
-            .items_center()
+        let actions = kit::row()
             .justify_between()
             .gap_3()
             .flex_wrap()
@@ -1532,17 +1251,17 @@ impl Backups {
                 kit::row()
                     .flex_wrap()
                     .child(
-                        kit::button("backups-webdav-save", kit::tr("shared.actions.save", "Save"))
+                        kit::button("backups-webdav-save", t!("shared.actions.save"))
                             .primary()
-                            .loading(self.webdav_saving)
                             .disabled(save_disabled)
+                            .when(self.webdav_save_job.busy(), kit::loading_button)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.save_webdav(window, cx);
                             })),
                     )
                     .when(self.webdav_dirty, |el| {
                         el.child(
-                            kit::button("backups-webdav-discard", kit::tr("shared.actions.cancel", "Cancel"))
+                            kit::button("backups-webdav-discard", t!("shared.actions.cancel"))
                                 .ghost()
                                 .disabled(fields_disabled)
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -1555,23 +1274,21 @@ impl Backups {
                 kit::row()
                     .flex_wrap()
                     .child(
-                        kit::button(
-                            "backups-webdav-backup",
-                            kit::tr("settings.modals.backup.actions.backup", "Backup"),
-                        )
-                        .primary()
-                        .loading(self.webdav_backing_up)
-                        .disabled(remote_disabled)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.create_webdav_backup(cx);
-                        })),
+                        kit::button("backups-webdav-backup", t!("settings.modals.backup.actions.backup"))
+                            .primary()
+                            .disabled(remote_disabled)
+                            .when(self.webdav_backup_job.busy(), kit::loading_button)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.create_webdav_backup(cx);
+                            })),
                     )
                     .child(
-                        kit::button("backups-webdav-refresh", kit::tr("shared.actions.refresh", "Refresh"))
+                        kit::button("backups-webdav-refresh", t!("shared.actions.refresh"))
                             .outline()
-                            .icon(IconName::RefreshCw)
-                            .loading(self.webdav_loading)
                             .disabled(remote_disabled)
+                            .when_else(self.webdav_list_job.busy(), kit::loading_button, |button| {
+                                button.icon(IconName::RefreshCw)
+                            })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.load_webdav_backups(true, cx);
                             })),
@@ -1583,15 +1300,11 @@ impl Backups {
             .child(url_field)
             .child(credentials_row)
             .child(certificates_row)
-            .when_some(error_banner, |el, banner| el.child(banner))
+            .when_some(self.webdav_error.as_ref(), |el, message| {
+                el.child(kit::banner(Tone::Error, None, message.clone(), None, cx))
+            })
             .when(self.webdav_dirty, |el| {
-                el.child(kit::muted(
-                    kit::tr(
-                        "settings.modals.backup.webdav.unsavedHint",
-                        "Save changes before backing up or refreshing WebDAV. Clear all fields and save to remove credentials.",
-                    ),
-                    cx,
-                ))
+                el.child(kit::muted(t!("settings.modals.backup.webdav.unsavedHint"), cx))
             })
             .child(actions)
     }
@@ -1600,7 +1313,7 @@ impl Backups {
         let is_local = self.history_source == BackupSource::Local;
         let selected_index = usize::from(!is_local);
         let busy = if is_local {
-            self.is_local_busy() || self.local_loading
+            self.is_local_busy() || self.local_list_job.busy()
         } else {
             self.is_webdav_busy()
         };
@@ -1608,22 +1321,22 @@ impl Backups {
         let (current_page, page_count, start, end) = pagination_bounds(rows.len(), self.history_page);
         let visible_rows = &rows[start..end];
 
+        let refreshing = if is_local {
+            self.local_list_job.busy()
+        } else {
+            self.webdav_list_job.busy()
+        };
         let refresh_disabled = if is_local {
             busy
         } else {
             busy || self.webdav_dirty || !self.saved_webdav.is_configured()
         };
 
-        let header = div()
-            .flex()
-            .items_center()
+        let header = kit::row()
             .justify_between()
             .gap_3()
             .flex_wrap()
-            .child(kit::heading(kit::tr(
-                "settings.modals.backup.history.title",
-                "Backup history",
-            )))
+            .child(kit::heading(t!("settings.modals.backup.history.title")))
             .child(
                 kit::row()
                     .child(
@@ -1646,25 +1359,22 @@ impl Backups {
                             }))
                             .child(
                                 Tab::new()
-                                    .label(kit::tr("settings.modals.backup.tabs.local", "Local backup"))
+                                    .label(t!("settings.modals.backup.tabs.local"))
                                     .disabled(self.is_global_busy()),
                             )
                             .child(
                                 Tab::new()
-                                    .label(kit::tr("settings.modals.backup.tabs.webdav", "WebDAV backup"))
+                                    .label(t!("settings.modals.backup.tabs.webdav"))
                                     .disabled(self.is_global_busy()),
                             ),
                     )
                     .child(
-                        kit::button("backups-history-refresh", kit::tr("shared.actions.refresh", "Refresh"))
+                        kit::button("backups-history-refresh", t!("shared.actions.refresh"))
                             .outline()
-                            .icon(IconName::RefreshCw)
-                            .loading(if is_local {
-                                self.local_loading
-                            } else {
-                                self.webdav_loading
-                            })
                             .disabled(refresh_disabled)
+                            .when_else(refreshing, kit::loading_button, |button| {
+                                button.icon(IconName::RefreshCw)
+                            })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if this.history_source == BackupSource::Local {
                                     this.load_local_backups(cx);
@@ -1675,24 +1385,6 @@ impl Backups {
                     ),
             );
 
-        let local_error_banner = if is_local {
-            self.local_error.as_ref().map(|message| {
-                let danger = cx.theme().danger;
-                div()
-                    .px_3()
-                    .py_2()
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(danger.opacity(0.35))
-                    .bg(danger.opacity(0.1))
-                    .text_size(px(12.))
-                    .text_color(danger)
-                    .child(message.clone())
-            })
-        } else {
-            None
-        };
-
         let list_body = if visible_rows.is_empty() {
             self.render_history_empty(is_local, cx)
         } else {
@@ -1700,7 +1392,7 @@ impl Backups {
             div()
                 .flex()
                 .flex_col()
-                .rounded(px(8.))
+                .rounded(px(style::RADIUS_MD))
                 .border_1()
                 .border_color(border)
                 .overflow_hidden()
@@ -1716,7 +1408,10 @@ impl Backups {
             .child(header)
             .when(is_local, |el| el.child(self.render_backup_folder(cx)))
             .child(kit::muted(self.history_summary(), cx))
-            .when_some(local_error_banner, |el, banner| el.child(banner))
+            .when_some(
+                is_local.then_some(self.local_error.as_ref()).flatten(),
+                |el, message| el.child(kit::banner(Tone::Error, None, message.clone(), None, cx)),
+            )
             .child(list_body)
             .when(page_count > 1, |el| {
                 el.child(self.render_pagination(current_page, page_count, busy, cx))
@@ -1724,7 +1419,7 @@ impl Backups {
     }
 
     fn render_backup_folder(&self, cx: &Context<Self>) -> Div {
-        let busy = self.is_local_busy() || self.local_loading;
+        let busy = self.is_local_busy() || self.local_list_job.busy();
         let picked = self.local_folder.as_ref().is_some_and(|(_, picked)| *picked);
         let path = self
             .local_folder
@@ -1739,55 +1434,40 @@ impl Backups {
             .child(
                 div()
                     .font_weight(FontWeight::MEDIUM)
-                    .child(kit::tr("settings.modals.backup.folder.title", "Backup folder")),
+                    .child(t!("settings.modals.backup.folder.title")),
             )
             // A long path wraps instead of widening the card.
             .child(div().w_full().min_w_0().child(path))
-            .child(kit::muted(
-                kit::tr(
-                    "settings.modals.backup.folder.hint",
-                    "Changing the folder does not move existing backups.",
-                ),
-                cx,
-            ))
+            .child(kit::muted(t!("settings.modals.backup.folder.hint"), cx))
             .child(
                 kit::row()
                     .flex_wrap()
                     .child(
-                        kit::button(
-                            "backups-folder-change",
-                            kit::tr("settings.modals.backup.folder.change", "Change…"),
-                        )
-                        .outline()
-                        .loading(self.local_moving)
-                        .disabled(busy)
-                        .on_click(cx.listener(|this, _, _, cx| this.change_backup_folder(true, cx))),
+                        kit::button("backups-folder-change", t!("settings.modals.backup.folder.change"))
+                            .outline()
+                            .disabled(busy)
+                            .when(self.local_move_job.busy(), kit::loading_button)
+                            .on_click(cx.listener(|this, _, _, cx| this.change_backup_folder(true, cx))),
                     )
                     .child(
-                        kit::button(
-                            "backups-folder-open",
-                            kit::tr("settings.modals.backup.folder.open", "Open"),
-                        )
-                        .ghost()
-                        .disabled(busy)
-                        .on_click(cx.listener(|_, _, _, cx| Self::open_backup_folder(cx))),
+                        kit::button("backups-folder-open", t!("settings.modals.backup.folder.open"))
+                            .ghost()
+                            .disabled(busy)
+                            .on_click(cx.listener(|_, _, _, cx| Self::open_backup_folder(cx))),
                     )
                     .when(picked, |el| {
                         el.child(
-                            kit::button(
-                                "backups-folder-default",
-                                kit::tr("settings.modals.backup.folder.useDefault", "Use default"),
-                            )
-                            .ghost()
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, _, _, cx| this.change_backup_folder(false, cx))),
+                            kit::button("backups-folder-default", t!("settings.modals.backup.folder.useDefault"))
+                                .ghost()
+                                .disabled(busy)
+                                .on_click(cx.listener(|this, _, _, cx| this.change_backup_folder(false, cx))),
                         )
                     }),
             )
     }
 
     fn render_history_empty(&self, is_local: bool, cx: &Context<Self>) -> Div {
-        let mut container = div()
+        let container = div()
             .flex()
             .flex_col()
             .items_center()
@@ -1795,47 +1475,32 @@ impl Backups {
             .gap_2()
             .py_6()
             .px_4()
-            .rounded(px(8.))
+            .rounded(px(style::RADIUS_MD))
             .border_1()
             .border_color(cx.theme().border);
 
         if is_local {
-            if self.local_loading {
-                container = container.child(kit::muted(kit::tr("shared.statuses.loading", "Loading..."), cx));
+            let label = if self.local_list_job.busy() {
+                t!("shared.statuses.loading")
             } else {
-                container = container.child(kit::muted(
-                    kit::tr("settings.modals.backup.history.empty", "No backups available"),
-                    cx,
-                ));
-            }
-            return container;
+                t!("settings.modals.backup.history.empty")
+            };
+            return container.child(kit::muted(label, cx));
         }
 
-        if self.webdav_loading {
-            return container.child(kit::muted(kit::tr("shared.statuses.loading", "Loading..."), cx));
+        if self.webdav_list_job.busy() {
+            return container.child(kit::muted(t!("shared.statuses.loading"), cx));
         }
 
         if !self.saved_webdav.is_configured() {
-            return container.child(kit::muted(
-                kit::tr(
-                    "settings.modals.backup.manual.webdav",
-                    "Upload a snapshot to your WebDAV server once credentials are set.",
-                ),
-                cx,
-            ));
+            return container.child(kit::muted(t!("settings.modals.backup.manual.webdav"), cx));
         }
 
         if !self.webdav_loaded {
             return container
-                .child(kit::muted(
-                    kit::tr(
-                        "settings.modals.backup.history.loadHint",
-                        "Click Refresh to load remote WebDAV backups.",
-                    ),
-                    cx,
-                ))
+                .child(kit::muted(t!("settings.modals.backup.history.loadHint"), cx))
                 .child(
-                    kit::button("backups-webdav-load", kit::tr("shared.actions.refresh", "Refresh"))
+                    kit::button("backups-webdav-load", t!("shared.actions.refresh"))
                         .outline()
                         .icon(IconName::RefreshCw)
                         .disabled(self.webdav_dirty || self.is_webdav_busy())
@@ -1847,12 +1512,9 @@ impl Backups {
 
         if self.webdav_status == WebDavStatus::Failed {
             return container
-                .child(kit::muted(
-                    kit::tr("settings.modals.backup.webdav.failed", "Connection failed"),
-                    cx,
-                ))
+                .child(kit::muted(t!("settings.modals.backup.webdav.failed"), cx))
                 .child(
-                    kit::button("backups-webdav-retry", kit::tr("shared.actions.retry", "Retry"))
+                    kit::button("backups-webdav-retry", t!("shared.actions.retry"))
                         .outline()
                         .disabled(self.webdav_dirty || self.is_webdav_busy())
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -1861,10 +1523,7 @@ impl Backups {
                 );
         }
 
-        container.child(kit::muted(
-            kit::tr("settings.modals.backup.history.empty", "No backups available"),
-            cx,
-        ))
+        container.child(kit::muted(t!("settings.modals.backup.history.empty"), cx))
     }
 
     fn render_history_row(
@@ -1892,9 +1551,7 @@ impl Backups {
         };
         let border = cx.theme().border;
 
-        div()
-            .flex()
-            .items_center()
+        kit::row()
             .justify_between()
             .gap_3()
             .px_3()
@@ -1922,11 +1579,11 @@ impl Backups {
                         el.child(
                             kit::button(
                                 SharedString::from(format!("backups-row-export-{idx}")),
-                                kit::tr("settings.modals.backup.actions.export", "Export"),
+                                t!("settings.modals.backup.actions.export"),
                             )
                             .ghost()
-                            .loading(is_exporting)
                             .disabled(busy)
+                            .when(is_exporting, kit::loading_button)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.export_local_backup(filename_export.clone(), cx);
                             })),
@@ -1935,7 +1592,7 @@ impl Backups {
                     .child(
                         kit::button(
                             SharedString::from(format!("backups-row-restore-{idx}")),
-                            kit::tr("settings.modals.backup.actions.restore", "Restore"),
+                            t!("settings.modals.backup.actions.restore"),
                         )
                         .ghost()
                         .icon(IconName::Undo2)
@@ -1947,7 +1604,7 @@ impl Backups {
                     .child(
                         kit::button(
                             SharedString::from(format!("backups-row-delete-{idx}")),
-                            kit::tr("shared.actions.delete", "Delete"),
+                            t!("shared.actions.delete"),
                         )
                         .ghost()
                         .icon(IconName::Delete)
@@ -1960,14 +1617,11 @@ impl Backups {
     }
 
     fn render_pagination(&self, current_page: usize, page_count: usize, busy: bool, cx: &Context<Self>) -> Div {
-        div()
-            .flex()
-            .items_center()
+        kit::row()
             .justify_end()
-            .gap_2()
             .child(kit::muted(format!("{} / {page_count}", current_page + 1), cx))
             .child(
-                kit::button("backups-page-prev", kit::tr("shared.actions.previous", "Previous"))
+                kit::button("backups-page-prev", t!("shared.actions.previous"))
                     .ghost()
                     .icon(IconName::ChevronLeft)
                     .disabled(busy || current_page == 0)
@@ -1977,7 +1631,7 @@ impl Backups {
                     })),
             )
             .child(
-                kit::button("backups-page-next", kit::tr("shared.actions.next", "Next"))
+                kit::button("backups-page-next", t!("shared.actions.next"))
                     .ghost()
                     .icon(IconName::ChevronRight)
                     .disabled(busy || current_page + 1 >= page_count)
@@ -1988,105 +1642,58 @@ impl Backups {
             )
     }
 
-    fn render_confirmation_overlay(&self, confirm: &PendingConfirmation, cx: &Context<Self>) -> impl IntoElement {
+    fn render_confirmation_overlay(
+        &self,
+        confirm: &PendingConfirmation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let is_delete = confirm.action == ConfirmAction::Delete;
         let title = if is_delete {
-            kit::tr("settings.modals.backup.actions.deleteBackup", "Delete Backup")
+            t!("settings.modals.backup.actions.deleteBackup")
         } else {
-            kit::tr("settings.modals.backup.actions.restoreBackup", "Restore Backup")
+            t!("settings.modals.backup.actions.restoreBackup")
         };
         let message = if is_delete {
-            kit::tr(
-                "settings.modals.backup.messages.confirmDelete",
-                "Confirm to delete this backup file?",
-            )
+            t!("settings.modals.backup.messages.confirmDelete")
         } else {
-            kit::tr(
-                "settings.modals.backup.messages.confirmRestore",
-                "Confirm to restore this backup file?",
-            )
+            t!("settings.modals.backup.messages.confirmRestore")
         };
-        let confirm_btn = kit::button("backups-confirm-ok", kit::tr("shared.actions.confirm", "Confirm"))
-            .loading(self.confirming)
-            .disabled(self.confirming)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.execute_confirm(cx);
-            }));
-        let confirm_btn = if is_delete {
-            confirm_btn.danger()
-        } else {
-            confirm_btn.primary()
-        };
-        let overlay = cx.theme().overlay;
-        let border = cx.theme().border;
-        let background = cx.theme().background;
-        let muted_bg = cx.theme().muted;
-        let muted_fg = cx.theme().muted_foreground;
-
-        div()
-            .id("backups-confirm-backdrop")
-            .absolute()
-            .inset_0()
-            .bg(overlay)
-            .flex()
-            .items_center()
-            .justify_center()
-            .p_4()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.cancel_confirm(cx);
-                }),
-            )
+        let body = kit::column()
+            .child(div().text_size(px(style::TEXT_MD)).child(message))
             .child(
                 div()
-                    .id("backups-confirm-card")
-                    .w(px(420.))
-                    .max_w_full()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .p_5()
-                    .rounded(px(12.))
+                    .px_3()
+                    .py_2()
+                    .rounded(px(style::RADIUS_MD))
                     .border_1()
-                    .border_color(border)
-                    .bg(background)
-                    .shadow_lg()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                        cx.stop_propagation();
-                    })
-                    .child(kit::heading(title))
-                    .child(div().text_size(px(13.)).child(message))
-                    .child(
-                        div()
-                            .px_3()
-                            .py_2()
-                            .rounded(px(8.))
-                            .border_1()
-                            .border_color(border)
-                            .bg(muted_bg)
-                            .text_size(px(12.))
-                            .text_color(muted_fg)
-                            .child(confirm.filename.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_end()
-                            .gap_2()
-                            .pt_1()
-                            .child(
-                                kit::button("backups-confirm-cancel", kit::tr("shared.actions.cancel", "Cancel"))
-                                    .ghost()
-                                    .disabled(self.confirming)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.cancel_confirm(cx);
-                                    })),
-                            )
-                            .child(confirm_btn),
-                    ),
-            )
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().muted)
+                    .text_size(px(style::TEXT_SM))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(confirm.filename.clone()),
+            );
+        let view = cx.entity().downgrade();
+        kit::confirm_dialog(
+            Modal {
+                id: "backups-confirm",
+                focus: &self.confirm_focus,
+                title,
+                width: 420.,
+                busy: self.confirm_job.busy(),
+            },
+            body,
+            t!("shared.actions.confirm"),
+            is_delete,
+            move |command, _window, cx| {
+                let _ = view.update(cx, |this, cx| match command {
+                    ModalAction::Cancel => this.cancel_confirm(cx),
+                    ModalAction::Confirm => this.execute_confirm(cx),
+                });
+            },
+            window,
+            cx,
+        )
     }
 }
 
@@ -2103,29 +1710,17 @@ impl Render for Backups {
             .size_full()
             .overflow_y_scrollbar()
             .child(
-                div()
+                kit::column()
                     .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
                     .px(px(4.))
-                    .when(self.restarting, |el| {
-                        let warning = cx.theme().warning;
-                        el.child(
-                            div()
-                                .px_3()
-                                .py_2()
-                                .rounded(px(8.))
-                                .border_1()
-                                .border_color(warning.opacity(0.35))
-                                .bg(warning.opacity(0.12))
-                                .text_size(px(12.))
-                                .text_color(warning)
-                                .child(kit::tr(
-                                    "settings.modals.backup.messages.restoreSuccess",
-                                    "Restore Success, App will restart in 1s",
-                                )),
-                        )
+                    .when(self.restart_job.busy(), |el| {
+                        el.child(kit::banner(
+                            Tone::Warning,
+                            None,
+                            t!("settings.modals.backup.messages.restoreSuccess"),
+                            None,
+                            cx,
+                        ))
                     })
                     .when(self.section != Section::Main && self.opened_from_main, |el| {
                         el.child(
@@ -2153,11 +1748,11 @@ impl Render for Backups {
         div()
             .relative()
             .size_full()
-            .text_size(px(13.))
+            .text_size(px(style::TEXT_MD))
             .text_color(cx.theme().foreground)
             .child(content)
             .when_some(self.pending_confirmation.clone(), |el, confirm| {
-                el.child(self.render_confirmation_overlay(&confirm, cx))
+                el.child(self.render_confirmation_overlay(&confirm, window, cx))
             })
     }
 }

@@ -21,6 +21,25 @@ enum ProxyApplyStep {
     Autoproxy,
 }
 
+/// What the operating system uses right now. Without a network service nothing is configured, which
+/// reads as disabled.
+pub async fn current_system_proxy() -> Result<Sysproxy> {
+    Sysopt::global().wait_idle().await;
+    match Sysproxy::get_system_proxy() {
+        Err(error) if proxy_control::is_missing_network_service(&error) => Ok(Sysproxy::default()),
+        other => Ok(other?),
+    }
+}
+
+/// The PAC counterpart of [`current_system_proxy`].
+pub async fn current_auto_proxy() -> Result<Autoproxy> {
+    Sysopt::global().wait_idle().await;
+    match Autoproxy::get_auto_proxy() {
+        Err(error) if proxy_control::is_missing_network_service(&error) => Ok(Autoproxy::default()),
+        other => Ok(other?),
+    }
+}
+
 const fn proxy_apply_steps(sys_enabled: bool, auto_enabled: bool) -> [ProxyApplyStep; 2] {
     // Disabling PAC clears WinINET proxy flags on Windows, so pure global
     // proxy mode must clear PAC before enabling Sysproxy.
@@ -370,7 +389,7 @@ impl Sysopt {
     /// subsequent read of OS-level sysproxy state sees a fully applied
     /// configuration instead of a partially-applied one (e.g. SOCKS already
     /// disabled but HTTP still enabled mid-transition).
-    pub(crate) async fn wait_idle(&self) {
+    async fn wait_idle(&self) {
         let _ = self.proxy_state_lock.lock().await;
     }
 

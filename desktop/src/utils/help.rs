@@ -145,7 +145,7 @@ pub fn get_uid(prefix: &str) -> String {
     format!("{prefix}{id}")
 }
 
-pub use phoenix_subscription::{mask_err, mask_url};
+pub use phoenix_profile::subscription::{mask_err, mask_url};
 
 pub fn open_file(path: PathBuf) -> Result<()> {
     open::that_detached(path.as_os_str())?;

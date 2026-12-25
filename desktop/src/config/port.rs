@@ -1,4 +1,4 @@
-use super::{Config, IClashTemp, IVerge, MixedPort};
+use super::{Config, IClashTemp, IVerge, MixedPort, transaction::ConfigTransaction};
 use crate::core::notify::NoticeStatus;
 use crate::{
     constants::timing,
@@ -6,15 +6,13 @@ use crate::{
         handle::Handle,
         listener::{ListenerBindScope, ListenerProbeOutcome, MIXED_PORT_KEY, proxy_listener_keys},
         owner_identity::current_owner_credentials,
-        service::{SERVICE_MANAGER, ServiceStatus},
-        validate::CoreConfigValidator,
+        runstate::{RUN_STATE, ServiceHealth},
     },
     process::AsyncHandler,
     utils::port::find_next_available_port,
 };
 use anyhow::{Context as _, Result, anyhow, bail};
 use parking_lot::Mutex;
-use phoenix_draft::DraftTransaction;
 use phoenix_logging::{Type, logging};
 use serde_yaml_ng::Value;
 use std::{collections::HashSet, net::SocketAddr, str::FromStr as _};
@@ -91,17 +89,14 @@ impl Config {
     /// asks for it again.
     async fn apply_startup_mixed_port_fallback(old_port: u16, new_port: u16) -> Result<()> {
         let runtime = Self::runtime().await;
-        let transaction = DraftTransaction::begin(vec![&runtime])?;
+        let transaction = ConfigTransaction::begin(&runtime, Vec::new())?;
 
         // On a later hop the uncommitted transaction restores the Runtime Config to the previous
         // hop, so restore the override to match rather than dropping to what is on disk.
         let previous_port = MixedPort::session_fallback();
         MixedPort::set_session_fallback(new_port);
-        if let Err(error) = Self::stage_fallback_runtime().await {
-            match previous_port {
-                Some(port) => MixedPort::set_session_fallback(port),
-                None => MixedPort::clear_session_fallback(),
-            }
+        if let Err(error) = Self::stage_fallback_runtime(&transaction).await {
+            MixedPort::restore_session_fallback(previous_port);
             return Err(error);
         }
 
@@ -118,23 +113,22 @@ impl Config {
         Ok(())
     }
 
-    async fn stage_fallback_runtime() -> Result<()> {
-        Self::generate()
+    /// The core is started later, so nothing is activated here.
+    async fn stage_fallback_runtime(transaction: &ConfigTransaction<'_>) -> Result<()> {
+        transaction
+            .render(None)
             .await
             .context("failed to materialize runtime configuration with fallback port")?;
-
-        let yaml = Self::runtime_config_yaml()
+        let runtime = match transaction
+            .check()
             .await
-            .context("failed to validate runtime configuration with fallback port")?;
-        let validation = CoreConfigValidator::global()
-            .validate_config_outcome_with(&yaml)
-            .await
-            .context("failed to validate runtime configuration with fallback port")?;
-        if !validation.is_valid() {
-            bail!("runtime configuration with fallback port is invalid: {validation}");
-        }
-
-        Self::generate_file()
+            .context("failed to validate runtime configuration with fallback port")?
+        {
+            Ok(runtime) => runtime,
+            Err(rejected) => bail!("runtime configuration with fallback port is invalid: {rejected}"),
+        };
+        transaction
+            .write(&runtime)
             .await
             .context("failed to write Runtime Configuration")?;
         Ok(())
@@ -205,12 +199,13 @@ fn report_fallback_error(message: String) {
 // Only a service-managed core can still be running during startup. Every exit here decides
 // whether the app may renumber a port the user chose, so each one logs why.
 async fn owned_service_core_uses_port(port: u16) -> bool {
-    let service_status = SERVICE_MANAGER.current().await;
-    if !matches!(service_status, ServiceStatus::Ready) {
+    let state = RUN_STATE.settled().await;
+    if state.deciding_health() != Some(&ServiceHealth::Ready) {
         logging!(
             info,
             Type::Service,
-            "Service is {service_status:?}, so no managed core can hold mixed proxy port {port}"
+            "Service is {}, so no managed core can hold mixed proxy port {port}",
+            state.describe_service()
         );
         return false;
     }

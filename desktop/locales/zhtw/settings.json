@@ -4,7 +4,6 @@
       "manual": "使用手冊",
       "github": "GitHub 專案位址"
     },
-    "actionsGroupLabel": "設定相關連結",
     "title": "設定",
     "sections": {
       "navigation": "導覽",
@@ -54,9 +53,7 @@
         "tunMode": "虛擬網路介面卡模式"
       },
       "messages": {
-        "installedCheckProxy": "服務已安裝，內核已透過服務執行。請檢查系統代理開關，若剛才的變更未生效請重新操作一次。",
-        "installedCoreNotOnService": "服務已安裝，但內核未透過服務執行。請檢查內核狀態後重試。",
-        "installedProxyRestored": "服務已安裝，核心已透過服務執行，剛才的系統代理變更已重新套用。"
+        "installedCoreNotOnService": "服務已安裝，但內核未透過服務執行。請檢查內核狀態後重試。"
       }
     },
     "externalController": {
@@ -66,17 +63,9 @@
         "address": "外部控制器監聽位址",
         "secret": "API 存取金鑰"
       },
-      "placeholders": {
-        "address": "必填",
-        "secret": "建議設定"
-      },
-      "tooltips": {
-        "copy": "複製到剪貼簿"
-      },
       "messages": {
         "addressRequired": "控制器位址不能為空",
         "secretRequired": "存取金鑰不能為空",
-        "copyFailed": "複製失敗",
         "controllerCopied": "API 連接埠已複製到剪貼簿",
         "secretCopied": "API 金鑰已複製到剪貼簿"
       }
@@ -92,9 +81,6 @@
       },
       "actions": {
         "add": "新增"
-      },
-      "messages": {
-        "alwaysIncluded": "始終包含來源：{{urls}}"
       },
       "tooltips": {
         "open": "外部跨來源資源共享設定"
@@ -265,7 +251,6 @@
       "layout": {
         "title": "介面設定",
         "fields": {
-          "preferSystemTitlebar": "優先使用系統標題欄",
           "trafficGraph": "流量圖表",
           "memoryUsage": "內核佔用",
           "proxyGroupIcon": "代理組圖示",
@@ -280,13 +265,11 @@
           "commonTrayIcon": "一般系統匣圖示",
           "systemProxyTrayIcon": "系統代理系統匣圖示",
           "tunTrayIcon": "虛擬網路介面卡模式系統匣圖示",
-          "enableTrayIcon": "啟用系統匣圖示",
           "enableTraySpeed": "啟用系統匣速率",
           "pauseRenderTrafficStatsOnBlur": "失去焦點時暫停渲染流量統計"
         },
         "tooltips": {
-          "hoverNavigator": "滑鼠懸停在代理組上時自動切換至該代理組",
-          "hoverNavigatorDelay": "懸停切換代理組前的延遲時間（毫秒）"
+          "hoverNavigator": "滑鼠懸停在代理組上時自動切換至該代理組"
         },
         "options": {
           "icon": {
@@ -330,9 +313,7 @@
         "saved": "連結埠設定已儲存",
         "saveFailed": "連結埠設定儲存失敗",
         "automaticFallback": "連結埠 {{oldPort}} 已被佔用，本次執行改用 {{newPort}}。設定未變更，下次啟動會重新嘗試 {{oldPort}}。",
-        "automaticFallbackFailed": "混合代理連結埠自動切換失敗：{{error}}",
-        "portTooLow": "連結埠不能小於 1000",
-        "portTooHigh": "連結埠不能大於 65535"
+        "automaticFallbackFailed": "混合代理連結埠自動切換失敗：{{error}}"
       }
     },
     "clashCore": {
@@ -360,9 +341,6 @@
       },
       "fields": {
         "delay": "自動進入輕量模式延遲"
-      },
-      "messages": {
-        "autoEnterHint": "關閉視窗後，輕量模式將在 {{n}} 分鐘後自動啟用"
       }
     },
     "vergeImport": {
@@ -393,7 +371,6 @@
         "webdav": "WebDAV 備份"
       },
       "actions": {
-        "selectTarget": "選擇備份目標",
         "backup": "備份",
         "export": "匯出",
         "exportBackup": "匯出備份",
@@ -405,8 +382,7 @@
       },
       "fields": {
         "webdavUrl": "WebDAV 伺服器位址 http(s)://",
-        "username": "使用者名稱",
-        "info": "在應用程式資料目錄中建立本機備份，您可以透過下方列表進行還原或刪除。"
+        "username": "使用者名稱"
       },
       "messages": {
         "webdavUrlRequired": "WebDAV 伺服器位址不能為空",
@@ -436,11 +412,7 @@
         "scheduleHelper": "依設定頻率在背景建立本機備份檔案。",
         "intervalLabel": "備份頻率",
         "changeLabel": "關鍵變更時自動備份",
-        "changeHelper": "Global Extend Config/Script 變更後自動備份。",
-        "options": {
-          "hours": "每 {{n}} 小時",
-          "days": "每 {{n}} 天"
-        }
+        "changeHelper": "Global Extend Config/Script 變更後自動備份。"
       },
       "manual": {
         "title": "手動備份",
@@ -466,13 +438,6 @@
         "acceptInvalidCerts": "允許無效憑證",
         "acceptInvalidCertsHelper": "僅用於您信任的伺服器，例如使用自簽憑證的家用伺服器。",
         "certificateRejected": "無法驗證伺服器憑證。若這是您自己的伺服器並使用自簽憑證，請開啟「允許無效憑證」並儲存。"
-      },
-      "table": {
-        "filename": "檔案名稱",
-        "backupTime": "備份時間",
-        "actions": "動作",
-        "noBackups": "暫無備份",
-        "rowsPerPage": "每頁列數"
       },
       "folder": {
         "title": "備份資料夾",
@@ -530,16 +495,6 @@
       "actions": {
         "goToRelease": "前往發佈頁面",
         "update": "更新"
-      },
-      "messages": {
-        "available": "有新版本可用"
-      },
-      "alerts": {
-        "note": "備註",
-        "tip": "提示",
-        "important": "重要",
-        "warning": "警告",
-        "caution": "注意"
       }
     },
     "sysproxy": {
@@ -548,7 +503,6 @@
         "currentStatus": "目前系統代理"
       },
       "fields": {
-        "enableStatus": "啟用狀態：",
         "serverAddr": "服務位址：",
         "pacUrl": "PAC 位址：",
         "proxyHost": "代理主機",
@@ -698,7 +652,6 @@
         "configError": "DNS 設定錯誤："
       },
       "errors": {
-        "invalid": "無效的設定",
         "invalidYaml": "YAML 格式無效"
       }
     },
@@ -747,7 +700,6 @@
     "networkInterface": {
       "title": "網路介面",
       "fields": {
-        "ipAddress": "IP 位址",
         "macAddress": "MAC 位址"
       }
     },
@@ -795,28 +747,19 @@
   "feedback": {
     "errors": {
       "clash": {
-        "configUpdateFailed": "更新內核設定失敗",
-        "modeUpdateFailed": "切換代理模式失敗",
         "restartFailed": "重啟內核失敗",
         "startFailed": "啟動內核失敗",
-        "serviceCoreStopped": "服務執行的內核意外停止",
-        "stopFailed": "停止內核失敗"
+        "serviceCoreStopped": "服務執行的內核意外停止"
       },
       "clashService": {
         "installFailed": "安裝服務失敗",
         "uninstallFailed": "解除安裝服務失敗",
         "reinstallFailed": "重新安裝服務失敗",
         "repairFailed": "修復服務失敗",
-        "sidecarFailed": "繼續使用 Sidecar 失敗",
-        "coreAlreadyRunning": "無法啟動核心：已有核心程序正在執行。請結束相關應用程式或清理殘留程序後重試。若仍無法解決，請重新啟動電腦。"
+        "sidecarFailed": "繼續使用 Sidecar 失敗"
       },
       "sysproxy": {
-        "privilegeRequired": "無法設定系統代理：macOS 以權限不足為由拒絕了這次修改。請安裝 Clash Phoenix 服務；管理者也可以在系統設定 → 隱私權與安全性的進階選項中，關閉存取系統層級設定需要管理者密碼的要求。",
-        "directFallback": "系統代理設定失敗，已回退為直連。",
-        "guardStopped": "系統代理守衛連續多次失敗後已停止，系統代理不再被自動維持。",
-        "sidecarWhileServiceReady": "系統代理設定失敗：Clash Phoenix 服務已就緒，但內核仍以 Sidecar 執行。重新啟動內核即可切換到服務模式。",
-        "coreNotReady": "無法開啟系統代理：內核尚未執行。請先啟動內核（或安裝/修復 Clash Phoenix 服務）後重試。",
-        "systemCallFailed": "系統代理寫入失敗：Windows 系統呼叫未成功，通常是瞬時故障。請稍後重試。"
+        "coreNotReady": "無法開啟系統代理：內核尚未執行。請先啟動內核（或安裝/修復 Clash Phoenix 服務）後重試。"
       }
     },
     "notifications": {
@@ -833,9 +776,6 @@
         "appDataNotOwned": "服務拒絕啟動核心：磁碟上應用程式資料目錄的擁有者不是目前帳戶（常見於使用者目錄位於外接磁碟）。修復服務無法解決此問題，請在終端機執行以下命令，然後重新啟動軟體：",
         "installSuccess": "已成功安裝服務",
         "permissionFallback": "{{reason}} 已切換至一般模式（Sidecar），一般權限下無法使用 TUN。可依文件修復後重新安裝服務；不想或不會修復時，可直接以系統管理員身分執行軟體，無需安裝服務。",
-        "permissionWritableReason": "核心檔案或上層資料夾允許一般帳戶修改，服務為防止核心被替換而拒絕以高權限執行。",
-        "permissionRejectedReason": "服務無法確認核心檔案及所在目錄是否安全，已拒絕以高權限執行。",
-        "permissionRepairGuide": "查看修復方法",
         "sidecarFallback": "服務無法啟動核心，已降級為 Sidecar 模式執行，服務仍無法使用。",
         "uninstallSuccess": "已成功解除安裝服務"
       },
@@ -847,7 +787,6 @@
   },
   "statuses": {
     "clash": {
-      "stopping": "內核停止中...",
       "restarting": "內核重啟中..."
     },
     "clashService": {
@@ -859,7 +798,6 @@
     "placeholder": "搜尋設定",
     "clear": "清除搜尋",
     "back": "返回結果",
-    "results": "搜尋結果",
     "empty": "找不到設定"
   }
 }

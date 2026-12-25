@@ -1,5 +1,6 @@
+use crate::utils::connections_stream::ConnectionFrame;
 use chrono::{DateTime, NaiveDate, Utc};
-use phoenix_mihomo::models::{ConnectionMetaData, Connections};
+use phoenix_mihomo::models::ConnectionMetaData;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -207,27 +208,27 @@ impl Session {
         }
     }
 
-    pub(super) fn record(&mut self, history: &mut History, frame: Connections, today: NaiveDate) -> bool {
+    pub(super) fn record(&mut self, history: &mut History, frame: &ConnectionFrame, today: NaiveDate) -> bool {
         let mut changed = history.prune(today);
-        let connections = frame.connections.unwrap_or_default();
+        let connections = &frame.connections;
         let mut current = HashMap::with_capacity(connections.len());
         for connection in connections {
-            let id = connection.id;
-            if current.contains_key(&id) {
+            let id = &connection.id;
+            if current.contains_key(id) {
                 continue;
             }
             let now = Bytes {
                 down: connection.download,
                 up: connection.upload,
             };
-            let baseline = match self.previous.get(&id) {
+            let baseline = match self.previous.get(id) {
                 Some((start, counters)) if *start == connection.start => *counters,
                 _ if DateTime::parse_from_rfc3339(&connection.start).is_ok_and(|start| start >= self.began) => {
                     Bytes::default()
                 }
                 _ => now,
             };
-            current.insert(id, (connection.start, now));
+            current.insert(id.clone(), (connection.start.clone(), now));
             let delta = Bytes {
                 down: now.down.saturating_sub(baseline.down),
                 up: now.up.saturating_sub(baseline.up),
@@ -261,9 +262,9 @@ mod tests {
     use chrono::Days;
     use phoenix_mihomo::models::Connection;
 
-    fn frame(id: &str, second: i64, down: u64, up: u64, outbound: &str) -> Connections {
-        Connections {
-            connections: Some(vec![Connection {
+    fn frame(id: &str, second: i64, down: u64, up: u64, outbound: &str) -> ConnectionFrame {
+        ConnectionFrame {
+            connections: vec![std::sync::Arc::new(Connection {
                 id: id.into(),
                 start: (DateTime::UNIX_EPOCH + chrono::Duration::seconds(second)).to_rfc3339(),
                 download: down,
@@ -275,7 +276,7 @@ mod tests {
                     ..Default::default()
                 },
                 ..Default::default()
-            }]),
+            })],
             ..Default::default()
         }
     }
@@ -286,7 +287,7 @@ mod tests {
         let mut history = History::default();
         let mut session = Session::new(DateTime::UNIX_EPOCH);
         let mut receive = |start, down, up| {
-            session.record(&mut history, frame("id", start, down, up, "DIRECT"), today);
+            session.record(&mut history, &frame("id", start, down, up, "DIRECT"), today);
             history
                 .totals(today, Period::Today, Group::Sites, Route::All)
                 .first()
@@ -309,7 +310,7 @@ mod tests {
         let mut history = History::default();
         let mut session = Session::new(DateTime::UNIX_EPOCH);
         for (outbound, amount) in [("Proxy", 2), ("DIRECT", 5), ("REJECT", 90), ("REJECT-DROP", 91)] {
-            session.record(&mut history, frame(outbound, 0, amount, 1, outbound), today);
+            session.record(&mut history, &frame(outbound, 0, amount, 1, outbound), today);
         }
         for (group, name) in [(Group::Sites, "example.co.uk"), (Group::Apps, "browser.exe")] {
             for (route, down, up) in [(Route::All, 7, 2), (Route::Proxied, 2, 1), (Route::Direct, 5, 1)] {
@@ -341,7 +342,7 @@ mod tests {
         let mut session = Session::new(DateTime::UNIX_EPOCH);
         session.direct_nodes = HashSet::from(["Plain".to_owned()]);
         for (id, outbound, amount) in [("a", "Plain", 5), ("b", "Node", 2)] {
-            session.record(&mut history, frame(id, 0, amount, 0, outbound), today);
+            session.record(&mut history, &frame(id, 0, amount, 0, outbound), today);
         }
         for (route, down) in [(Route::Direct, 5), (Route::Proxied, 2)] {
             assert_eq!(history.totals(today, Period::Today, Group::Apps, route)[0].1.down, down);
@@ -354,7 +355,7 @@ mod tests {
         let mut history = History::default();
         let mut session = Session::new(DateTime::UNIX_EPOCH);
         for n in 0..=30 {
-            session.record(&mut history, frame("id", 0, n + 1, 0, "DIRECT"), first + Days::new(n));
+            session.record(&mut history, &frame("id", 0, n + 1, 0, "DIRECT"), first + Days::new(n));
         }
         let today = first + Days::new(30);
         for (period, down) in [(Period::Today, 1), (Period::Week, 7), (Period::Month, 30)] {

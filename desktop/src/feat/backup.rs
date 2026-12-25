@@ -17,15 +17,13 @@ use chrono::{Local, Utc};
 use phoenix_logging::{Type, logging};
 use phoenix_profile::is_valid_profile_filename;
 use reqwest_dav::list_cmd::ListFile;
-use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tokio::fs;
 use tristr::alias::String;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct LocalBackupFile {
     pub filename: String,
-    pub path: String,
     pub last_modified: String,
     pub content_length: u64,
 }
@@ -40,22 +38,16 @@ pub(super) async fn reload_and_apply_verge_config(
 ) -> Result<()> {
     let restored_clash = IClashTemp::new().await;
     let clash_draft = Config::clash().await;
-    clash_draft.edit_draft(|d| {
-        *d = restored_clash;
-    });
+    clash_draft.replace_draft(restored_clash);
     clash_draft.apply();
 
     let restored_profiles = load_profiles().await;
     let profiles_draft = Config::profiles().await;
-    profiles_draft.edit_draft(|d| {
-        *d = restored_profiles;
-    });
+    profiles_draft.replace_draft(restored_profiles);
     profiles_draft.apply();
 
     let verge_draft = Config::verge().await;
-    verge_draft.edit_draft(|d| {
-        *d = restored;
-    });
+    verge_draft.replace_draft(restored);
     verge_draft.apply();
     auto_backup::publish_settings(&verge_draft.data_arc());
     crate::core::traffic_history::publish_settings(&verge_draft.data_arc());
@@ -379,7 +371,6 @@ async fn list_backups_in(backup_dir: &Path, picked: bool) -> Result<Vec<LocalBac
             .map_or_default(|time| chrono::DateTime::<Utc>::from(time).to_rfc3339());
         backups.push(LocalBackupFile {
             filename: file_name.into(),
-            path: path.to_string_lossy().into(),
             last_modified: last_modified.into(),
             content_length: metadata.len(),
         });
@@ -443,9 +434,8 @@ pub async fn export_local_backup(filename: String, destination: String) -> Resul
     Ok(())
 }
 
-/// The folder local backups are kept in, and whether the user picked it.
-pub async fn local_backup_folder() -> Result<(PathBuf, bool)> {
-    configured_backup_dir().await
+pub async fn open_local_backup_folder() -> Result<()> {
+    Ok(open::that(local_backup_dir().await?)?)
 }
 
 fn ensure_usable_backup_dir(dir: &Path) -> Result<()> {
@@ -472,6 +462,24 @@ pub async fn set_local_backup_dir(dir: Option<String>) -> Result<()> {
         ..IVerge::default()
     };
     super::patch_verge(&patch, false).await
+}
+
+pub async fn save_webdav_config(
+    url: std::string::String,
+    username: std::string::String,
+    password: std::string::String,
+    accept_invalid_certs: bool,
+) -> Result<()> {
+    let patch = IVerge {
+        webdav_url: Some(url.into()),
+        webdav_username: Some(username.into()),
+        webdav_password: Some(password.into()),
+        webdav_accept_invalid_certs: Some(accept_invalid_certs),
+        ..IVerge::default()
+    };
+    super::patch_verge(&patch, false).await?;
+    backup::WebDavClient::global().reset();
+    Ok(())
 }
 
 #[cfg(test)]

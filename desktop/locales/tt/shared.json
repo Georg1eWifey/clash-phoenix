@@ -7,13 +7,11 @@
     "delete": "Бетерү",
     "edit": "Үзгәртү",
     "new": "Яңа",
-    "enable": "Кушу",
     "upgrade": "Яңарту",
     "restart": "Перезапуск",
     "resetToDefault": "Башлангычка кайтару",
     "refresh": "Яңарту",
     "retry": "Retry",
-    "refreshPage": "Refresh Page",
     "showDetails": "Show Details",
     "hideDetails": "Hide Details",
     "listView": "Исемлек күзаллау",
@@ -32,7 +30,6 @@
   "labels": {
     "updateAt": "Яңартылган вакыт",
     "timeout": "Timeout",
-    "icon": "Иконка",
     "name": "Исем",
     "readOnly": "Уку режимы гына",
     "expireTime": "Тамамлану вакыты",
@@ -40,7 +37,6 @@
     "usedTotal": "Кулланылган / Барлыгы",
     "from": "Каян",
     "password": "Пароль",
-    "retryAttempts": "Retry attempts",
     "downloaded": "Йөкләнгән",
     "uploaded": "Чыгарылган",
     "unsaved": "Сакланмаган"
@@ -48,7 +44,6 @@
   "statuses": {
     "enabled": "Кушылган",
     "disabled": "Сүнгән",
-    "saving": "Saving...",
     "empty": "Буш",
     "loading": "Йөкләнә...",
     "unsaved": "Сакланмаган үзгәрешләр",
@@ -86,19 +81,7 @@
   },
   "feedback": {
     "errors": {
-      "unexpected": "Нәрсәдер дөрес булмады",
-      "label": "Хата",
-      "unknown": "Билгесез хата",
-      "details": "Хата тәфсилатлары",
-      "stack": "Хата стегы",
-      "trafficUnavailable": "Трафик мәгълүматы юк",
-      "operationFailed": "Операция башкарылмады",
-      "trafficStats": "Traffic Statistics Error",
-      "trafficStatsDescription": "The traffic statistics component encountered an error and has been disabled to prevent crashes."
-    },
-    "notices": {
-      "raw": "{{message}}",
-      "prefixedRaw": "{{prefix}} {{message}}"
+      "label": "Хата"
     },
     "notifications": {
       "importSuccess": "Профиль уңышлы импортланды",
@@ -110,8 +93,7 @@
       "common": {
         "copySuccess": "Күчерелде",
         "saveSuccess": "Configuration saved successfully",
-        "saveFailed": "Failed to save configuration",
-        "refreshFailed": "Refresh failed"
+        "saveFailed": "Failed to save configuration"
       }
     },
     "validation": {
@@ -140,7 +122,6 @@
   "filters": {
     "logLevels": {
       "all": "ALL",
-      "debug": "DEBUG",
       "info": "INFO",
       "warn": "WARN",
       "error": "ERROR"

@@ -2,88 +2,57 @@ use std::net::IpAddr;
 use std::path::Path;
 use std::str::FromStr as _;
 
-use chrono::{DateTime, Local};
 use phoenix_profile::PrfExtra;
-use phoenix_subscription::parse_subscription_url;
+use phoenix_profile::subscription::parse_subscription_url;
 
-use crate::cmd::CommandFailure;
-use crate::ui::kit::tr;
+use crate::feat::Failure;
+use crate::ui::locale::t;
 
 pub(super) fn invalid_links() -> String {
-    tr(
-        "profiles.modals.nodes.invalid",
-        "Check each node link. Use one supported link per line or a Base64 list.",
-    )
+    t!("profiles.modals.nodes.invalid").to_string()
 }
 
 /// Names the operation that failed, because the detail alone is often just a system message.
-pub(super) fn describe_command_failure(failure: &CommandFailure) -> String {
-    let (name, fallback) = match failure.code.as_deref() {
+pub(super) fn describe_command_failure(failure: &Failure) -> String {
+    let operation = match failure.code {
         Some("PROFILE_INVALID_LINKS") => {
             if failure.detail.is_empty() {
                 return invalid_links();
             }
-            return tr(
-                "profiles.modals.nodes.invalidLine",
-                "Line {{line}} is not a supported node link.",
-            )
-            .replace("{{line}}", &failure.detail);
+            return t!("profiles.modals.nodes.invalidLine").replace("{{line}}", &failure.detail);
         }
         Some("PROFILE_NAME_CONFLICT") => {
-            return tr(
-                "profiles.modals.nodes.conflict",
-                "A node or group name is already in use. Give each node a unique name.",
-            );
+            return t!("profiles.modals.nodes.conflict").to_string();
         }
         Some("PROFILE_NO_RULES") => {
-            return tr(
-                "profiles.modals.nodes.noRules",
-                "This profile has no saved rules. Choose another source.",
-            );
+            return t!("profiles.modals.nodes.noRules").to_string();
         }
         Some("PROFILE_NO_NODES") => {
-            return tr(
-                "profiles.modals.nodes.noNodes",
-                "Add nodes or a proxy provider before copying rules.",
-            );
+            return t!("profiles.modals.nodes.noNodes").to_string();
         }
-        Some("PROFILE_SAVE_FAILED") => {
-            return format!(
-                "{}: {}",
-                tr(
-                    "profiles.modals.profileForm.errors.saveFailed",
-                    "Failed to save profile"
-                ),
-                failure.detail
-            );
-        }
-        Some("PROFILE_CREATE_FAILED") => ("createFailed", "Failed to create profile"),
-        Some("PROFILE_DELETE_FAILED") => ("deleteFailed", "Failed to delete profile"),
-        Some("PROFILE_ENHANCE_FAILED") => ("enhanceFailed", "Failed to reactivate profiles"),
-        Some("PROFILE_IMPORT_FAILED") => ("importFailed", "Failed to import profile"),
-        Some("PROFILE_OPEN_FAILED") => ("openFailed", "Failed to open profile"),
-        Some("PROFILE_READ_FAILED") => ("readFailed", "Failed to read profile"),
-        Some("PROFILE_REORDER_FAILED") => ("reorderFailed", "Failed to reorder profiles"),
-        Some("PROFILE_SWITCH_FAILED") => ("switchFailed", "Failed to switch profile"),
-        Some("PROFILE_UPDATE_FAILED") => ("updateFailed", "Failed to update profile"),
+        Some("PROFILE_SAVE_FAILED") => t!("profiles.modals.profileForm.errors.saveFailed"),
+        Some("PROFILE_CREATE_FAILED") => t!("profiles.page.feedback.errors.createFailed"),
+        Some("PROFILE_DELETE_FAILED") => t!("profiles.page.feedback.errors.deleteFailed"),
+        Some("PROFILE_ENHANCE_FAILED") => t!("profiles.page.feedback.errors.enhanceFailed"),
+        Some("PROFILE_IMPORT_FAILED") => t!("profiles.page.feedback.errors.importFailed"),
+        Some("PROFILE_OPEN_FAILED") => t!("profiles.page.feedback.errors.openFailed"),
+        Some("PROFILE_READ_FAILED") => t!("profiles.page.feedback.errors.readFailed"),
+        Some("PROFILE_REORDER_FAILED") => t!("profiles.page.feedback.errors.reorderFailed"),
+        Some("PROFILE_SWITCH_FAILED") => t!("profiles.page.feedback.errors.switchFailed"),
+        Some("PROFILE_UPDATE_FAILED") => t!("profiles.page.feedback.errors.updateFailed"),
         _ => return failure.detail.clone(),
     };
-    let operation = tr(&format!("profiles.page.feedback.errors.{name}"), fallback);
     format!("{operation}: {}", failure.detail)
 }
 
 pub(super) fn describe_failure(error: &anyhow::Error) -> String {
     error
-        .downcast_ref::<CommandFailure>()
+        .downcast_ref::<Failure>()
         .map_or_else(|| format!("{error:#}"), describe_command_failure)
 }
 
 pub(super) fn invalid_number(field: &str) -> String {
-    tr(
-        "profiles.modals.profileForm.errors.invalidNumber",
-        "{{field}}: enter a whole number",
-    )
-    .replace("{{field}}", field)
+    t!("profiles.modals.profileForm.errors.invalidNumber").replace("{{field}}", field)
 }
 
 pub(super) fn default_user_agent() -> String {
@@ -107,7 +76,7 @@ pub(super) fn extract_host(url: &str) -> String {
         return String::new();
     }
     parse_subscription_url(trimmed).ok().map_or_else(
-        || tr("profiles.modals.profileForm.types.local", "Local"),
+        || t!("profiles.modals.profileForm.types.local").to_string(),
         |parsed| parsed[url::Position::BeforeHost..url::Position::AfterPort].to_owned(),
     )
 }
@@ -123,24 +92,6 @@ pub(super) fn is_yaml_path(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("yaml") || ext.eq_ignore_ascii_case("yml"))
 }
 
-pub(super) fn format_traffic(bytes: u64) -> String {
-    const UNITS: [&str; 7] = ["B", "KB", "MB", "GB", "TB", "PB", "EB"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1024. && unit + 1 < UNITS.len() {
-        value /= 1024.;
-        unit += 1;
-    }
-    let precision = if value >= 99.95 {
-        0
-    } else if value >= 9.995 {
-        1
-    } else {
-        2
-    };
-    format!("{value:.precision$}{}", UNITS[unit])
-}
-
 pub(super) fn usage_percent(extra: &PrfExtra) -> f32 {
     if extra.total == 0 {
         return 0.0;
@@ -151,81 +102,6 @@ pub(super) fn usage_percent(extra: &PrfExtra) -> f32 {
     }
     let pct = (used as f64 * 100.0) / extra.total as f64;
     pct.clamp(1.0, 100.0) as f32
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ExpireState {
-    None,
-    Normal,
-    Soon,
-    Expired,
-}
-
-pub(super) fn expire_state_at(expire: u64, now: i64) -> ExpireState {
-    if expire == 0 {
-        return ExpireState::None;
-    }
-    let Ok(secs) = i64::try_from(expire) else {
-        return ExpireState::None;
-    };
-    let remaining = secs.saturating_sub(now);
-    if remaining <= 0 {
-        ExpireState::Expired
-    } else if remaining <= 7 * 86_400 {
-        ExpireState::Soon
-    } else {
-        ExpireState::Normal
-    }
-}
-
-pub(super) fn format_expire(expire: u64) -> String {
-    if expire == 0 {
-        return "-".to_owned();
-    }
-    let Ok(secs) = i64::try_from(expire) else {
-        return "-".to_owned();
-    };
-    DateTime::from_timestamp(secs, 0).map_or_else(
-        || "-".to_owned(),
-        |utc| utc.with_timezone(&Local).format("%Y-%m-%d").to_string(),
-    )
-}
-
-pub(super) fn format_datetime(ts: u64) -> String {
-    if ts == 0 {
-        return "-".to_owned();
-    }
-    let Ok(secs) = i64::try_from(ts) else {
-        return "-".to_owned();
-    };
-    DateTime::from_timestamp(secs, 0).map_or_else(
-        || "-".to_owned(),
-        |utc| utc.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string(),
-    )
-}
-
-pub(super) fn format_relative_time_at(updated: usize, now: i64) -> String {
-    if updated == 0 {
-        return String::new();
-    }
-    let Ok(secs) = i64::try_from(updated) else {
-        return String::new();
-    };
-    let ago = |name: &str, fallback: &str, count: i64| {
-        tr(&format!("profiles.components.profileItem.time.{name}"), fallback).replace("{{count}}", &count.to_string())
-    };
-    let diff = now.saturating_sub(secs);
-    if diff < 60 {
-        ago("now", "just now", 0)
-    } else if diff < 3600 {
-        ago("minutes", "{{count}}m ago", diff / 60)
-    } else if diff < 86_400 {
-        ago("hours", "{{count}}h ago", diff / 3600)
-    } else if diff < 86_400 * 30 {
-        ago("days", "{{count}}d ago", diff / 86_400)
-    } else {
-        format_expire(updated as u64)
-    }
 }
 
 pub(super) fn format_interval_short(minutes: u64) -> String {
@@ -249,21 +125,15 @@ pub(super) fn format_next_update_at(
 ) -> String {
     let enabled = allow_auto_update.unwrap_or(true) && update_interval.is_some_and(|mins| mins > 0);
     if !enabled {
-        return tr(
-            "profiles.components.profileItem.status.autoUpdateDisabled",
-            "Auto update disabled",
-        );
+        return t!("profiles.components.profileItem.status.autoUpdateDisabled").to_string();
     }
     let Some(next) = next_ts else {
-        return tr("profiles.components.profileItem.status.noSchedule", "No schedule");
+        return t!("profiles.components.profileItem.status.noSchedule").to_string();
     };
     if next < now {
-        return tr(
-            "profiles.components.profileItem.status.lastUpdateFailed",
-            "Last Update failed",
-        );
+        return t!("profiles.components.profileItem.status.lastUpdateFailed").to_string();
     }
-    let prefix = tr("profiles.components.profileItem.status.nextUp", "Next Up");
+    let prefix = t!("profiles.components.profileItem.status.nextUp").to_string();
     let diff_minutes = (next - now) / 60;
     if diff_minutes <= 0 {
         format!("{prefix} <1m")
@@ -371,10 +241,8 @@ pub(super) fn indent_javascript(raw: &str) -> anyhow::Result<String> {
 mod tests {
     use phoenix_profile::PrfExtra;
 
-    use super::{
-        CommandFailure, ExpireState, describe_failure, expire_state_at, format_interval_short, format_relative_time_at,
-        usage_percent,
-    };
+    use super::{Failure, describe_failure, format_interval_short, usage_percent};
+    use crate::ui::format::{ExpireState, expire_state_at, profile_time};
 
     #[test]
     fn usage_percent_handles_zero_and_bounds() {
@@ -410,7 +278,7 @@ mod tests {
 
     #[test]
     fn failures_name_the_operation_even_after_crossing_anyhow() {
-        let error = anyhow::Error::from(CommandFailure::coded("PROFILE_OPEN_FAILED", "access denied"));
+        let error = anyhow::Error::from(Failure::coded("PROFILE_OPEN_FAILED", "access denied"));
         let text = describe_failure(&error);
         assert!(text.ends_with(": access denied"), "{text}");
         assert_eq!(describe_failure(&anyhow::anyhow!("plain")), "plain");
@@ -427,7 +295,7 @@ mod tests {
         assert_eq!(format_interval_short(45), "45m");
         assert_eq!(format_interval_short(120), "2h");
         assert_eq!(format_interval_short(1440), "1d");
-        assert_eq!(format_relative_time_at((now - 30) as usize, now), "just now");
-        assert_eq!(format_relative_time_at((now - 180) as usize, now), "3m ago");
+        assert_eq!(profile_time((now - 30) as usize, now), "just now");
+        assert_eq!(profile_time((now - 180) as usize, now), "3m ago");
     }
 }

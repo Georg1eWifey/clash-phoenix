@@ -85,9 +85,7 @@
         "unknown": "Không rõ"
       },
       "errors": {
-        "load": "Không lấy được thông tin IP",
-        "loadWithDetails": "Không lấy được thông tin IP: {{message}}",
-        "noServices": "Không có dịch vụ nhận diện IP nào khả dụng"
+        "load": "Không lấy được thông tin IP"
       }
     },
     "currentProxy": {
@@ -135,12 +133,10 @@
       "patterns": {
         "minutes": "{{time}} phút"
       },
-      "unknownTime": "Không rõ thời gian",
       "chartStyles": {
         "smooth": "Mượt",
         "linear": "Tuyến tính"
-      },
-      "diagnostics": "Điểm: {{points}} | Nén: {{compressed}} | FPS: {{fps}}"
+      }
     },
     "clashMode": {
       "errors": {

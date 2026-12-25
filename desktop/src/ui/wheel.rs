@@ -19,9 +19,16 @@ impl Wheel {
         handle: &ScrollHandle,
         cx: &Context<V>,
     ) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + use<V> {
+        self.listener_for(handle, cx.weak_entity())
+    }
+
+    pub(super) fn listener_for<V: 'static>(
+        &self,
+        handle: &ScrollHandle,
+        view: WeakEntity<V>,
+    ) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + use<V> {
         let wheel = self.clone();
         let handle = handle.clone();
-        let view = cx.weak_entity();
         move |event, window, cx| {
             let ScrollDelta::Lines(lines) = event.delta else {
                 wheel.0.set(None);

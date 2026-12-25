@@ -1,6 +1,5 @@
 use crate::core::{CoreManager, manager::RunningMode};
 use anyhow::Result;
-use async_trait::async_trait;
 use phoenix_logging::{Type, logging};
 use std::{
     fs,
@@ -412,12 +411,10 @@ mod ipc_tests {
     }
 }
 
-#[async_trait]
 pub trait PathBufExec {
-    async fn remove_if_exists(&self) -> Result<()>;
+    fn remove_if_exists(&self) -> impl Future<Output = Result<()>> + Send;
 }
 
-#[async_trait]
 impl PathBufExec for PathBuf {
     async fn remove_if_exists(&self) -> Result<()> {
         if self.exists() {
@@ -425,6 +422,47 @@ impl PathBufExec for PathBuf {
             logging!(debug, Type::File, "Removed file: {:?}", self);
         }
         Ok(())
+    }
+}
+
+/// Drops the `\\?\` prefix for programs and registry entries that expect an ordinary path.
+/// The prefix stays when the path would mean something else without it.
+#[cfg(windows)]
+pub fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
+    const MAX_PATH: usize = 260;
+    let Some(verbatim) = path.to_str().and_then(|path| path.strip_prefix(r"\\?\")) else {
+        return path;
+    };
+    let plain = if let Some(share) = verbatim.strip_prefix(r"UNC\") {
+        format!(r"\\{share}")
+    } else if verbatim.as_bytes().get(1..3) == Some(br":\") {
+        verbatim.to_owned()
+    } else {
+        return path;
+    };
+    // Windows rewrites reserved names, `..` and trailing dots in ordinary paths.
+    let keeps_meaning = plain.encode_utf16().count() <= MAX_PATH
+        && std::path::absolute(&plain).is_ok_and(|absolute| absolute.as_os_str() == plain.as_str());
+    if keeps_meaning { plain.into() } else { path }
+}
+
+#[cfg(all(test, windows))]
+mod verbatim_prefix_tests {
+    use super::strip_verbatim_prefix;
+
+    #[test]
+    fn the_prefix_goes_only_when_the_path_keeps_its_meaning() {
+        let long = format!(r"\\?\C:\{}", r"folder\".repeat(40));
+        for (path, expected) in [
+            (r"C:\app\phoenix.exe", r"C:\app\phoenix.exe"),
+            (r"\\?\C:\app 应用\phoenix.exe", r"C:\app 应用\phoenix.exe"),
+            (r"\\?\UNC\server\share\phoenix.exe", r"\\server\share\phoenix.exe"),
+            (r"\\?\C:\app.\phoenix.exe", r"\\?\C:\app.\phoenix.exe"),
+            (r"\\?\Volume{0}\phoenix.exe", r"\\?\Volume{0}\phoenix.exe"),
+            (long.as_str(), long.as_str()),
+        ] {
+            assert_eq!(strip_verbatim_prefix(path.into()).to_str(), Some(expected));
+        }
     }
 }
 

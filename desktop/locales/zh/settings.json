@@ -4,7 +4,6 @@
       "manual": "使用手册",
       "github": "GitHub 项目地址"
     },
-    "actionsGroupLabel": "设置相关链接",
     "title": "设置",
     "sections": {
       "navigation": "导航",
@@ -54,9 +53,7 @@
         "tunMode": "虚拟网卡模式"
       },
       "messages": {
-        "installedCheckProxy": "服务已安装，内核已通过服务运行。请检查系统代理开关，若刚才的改动未生效请重新操作一次。",
-        "installedCoreNotOnService": "服务已安装，但内核未通过服务运行。请检查内核状态后重试。",
-        "installedProxyRestored": "服务已安装，内核已通过服务运行，刚才的系统代理改动已重新应用。"
+        "installedCoreNotOnService": "服务已安装，但内核未通过服务运行。请检查内核状态后重试。"
       }
     },
     "externalController": {
@@ -66,17 +63,9 @@
         "address": "外部控制器监听地址",
         "secret": "API 访问密钥"
       },
-      "placeholders": {
-        "address": "必填",
-        "secret": "建议设置"
-      },
-      "tooltips": {
-        "copy": "复制到剪贴板"
-      },
       "messages": {
         "addressRequired": "控制器地址不能为空",
         "secretRequired": "访问密钥不能为空",
-        "copyFailed": "复制失败",
         "controllerCopied": "控制器地址已复制到剪贴板",
         "secretCopied": "访问密钥已复制到剪贴板"
       }
@@ -92,9 +81,6 @@
       },
       "actions": {
         "add": "添加"
-      },
-      "messages": {
-        "alwaysIncluded": "始终包含来源：{{urls}}"
       },
       "tooltips": {
         "open": "外部控制跨域设置"
@@ -265,7 +251,6 @@
       "layout": {
         "title": "界面设置",
         "fields": {
-          "preferSystemTitlebar": "优先使用系统标题栏",
           "trafficGraph": "流量图显",
           "memoryUsage": "内核占用",
           "proxyGroupIcon": "代理组图标",
@@ -280,13 +265,11 @@
           "commonTrayIcon": "常规托盘图标",
           "systemProxyTrayIcon": "系统代理托盘图标",
           "tunTrayIcon": "TUN 模式托盘图标",
-          "enableTrayIcon": "启用托盘图标",
           "enableTraySpeed": "启用托盘速率",
           "pauseRenderTrafficStatsOnBlur": "失去焦点时暂停渲染流量统计"
         },
         "tooltips": {
-          "hoverNavigator": "鼠标悬停在代理组上时自动切换至该代理组",
-          "hoverNavigatorDelay": "悬停切换代理组前的延迟时间（毫秒）"
+          "hoverNavigator": "鼠标悬停在代理组上时自动切换至该代理组"
         },
         "options": {
           "icon": {
@@ -330,9 +313,7 @@
         "saved": "端口设置已保存",
         "saveFailed": "端口设置保存失败",
         "automaticFallback": "端口 {{oldPort}} 已被占用，本次运行改用 {{newPort}}。设置未更改，下次启动会重新尝试 {{oldPort}}。",
-        "automaticFallbackFailed": "混合代理端口自动切换失败：{{error}}",
-        "portTooLow": "端口号不能小于 1000",
-        "portTooHigh": "端口号不能大于 65535"
+        "automaticFallbackFailed": "混合代理端口自动切换失败：{{error}}"
       }
     },
     "clashCore": {
@@ -360,9 +341,6 @@
       },
       "fields": {
         "delay": "自动进入轻量模式延迟"
-      },
-      "messages": {
-        "autoEnterHint": "关闭窗口后，轻量模式将在 {{n}} 分钟后自动激活"
       }
     },
     "vergeImport": {
@@ -393,7 +371,6 @@
         "webdav": "WebDAV 备份"
       },
       "actions": {
-        "selectTarget": "选择备份目标",
         "backup": "备份",
         "export": "导出",
         "exportBackup": "导出备份",
@@ -405,8 +382,7 @@
       },
       "fields": {
         "webdavUrl": "WebDAV 服务器地址 http(s)://",
-        "username": "用户名",
-        "info": "在应用数据目录中创建本地备份，您可以通过下方列表进行恢复或删除。"
+        "username": "用户名"
       },
       "messages": {
         "webdavUrlRequired": "WebDAV 服务器地址不能为空",
@@ -436,11 +412,7 @@
         "scheduleHelper": "按设定频率在后台创建本地备份文件。",
         "intervalLabel": "备份频率",
         "changeLabel": "关键变更时自动备份",
-        "changeHelper": "全局扩展覆写配置/脚本更改后自动备份。",
-        "options": {
-          "hours": "每 {{n}} 小时",
-          "days": "每 {{n}} 天"
-        }
+        "changeHelper": "全局扩展覆写配置/脚本更改后自动备份。"
       },
       "manual": {
         "title": "手动备份",
@@ -466,13 +438,6 @@
         "acceptInvalidCerts": "允许无效证书",
         "acceptInvalidCertsHelper": "仅用于您信任的服务器，例如使用自签名证书的家庭服务器。",
         "certificateRejected": "无法验证服务器证书。如果这是您自己的服务器并使用自签名证书，请开启「允许无效证书」并保存。"
-      },
-      "table": {
-        "filename": "文件名称",
-        "backupTime": "备份时间",
-        "actions": "操作",
-        "noBackups": "暂无备份",
-        "rowsPerPage": "每页行数"
       },
       "folder": {
         "title": "备份文件夹",
@@ -530,16 +495,6 @@
       "actions": {
         "goToRelease": "前往发布页",
         "update": "更新"
-      },
-      "messages": {
-        "available": "有新版本可用"
-      },
-      "alerts": {
-        "note": "备注",
-        "tip": "提示",
-        "important": "重要",
-        "warning": "警告",
-        "caution": "注意"
       }
     },
     "sysproxy": {
@@ -548,7 +503,6 @@
         "currentStatus": "当前系统代理"
       },
       "fields": {
-        "enableStatus": "开启状态：",
         "serverAddr": "服务地址：",
         "pacUrl": "PAC 地址：",
         "proxyHost": "代理主机",
@@ -698,7 +652,6 @@
         "configError": "DNS 配置错误："
       },
       "errors": {
-        "invalid": "配置无效",
         "invalidYaml": "YAML 格式无效"
       }
     },
@@ -747,7 +700,6 @@
     "networkInterface": {
       "title": "网络接口",
       "fields": {
-        "ipAddress": "IP 地址",
         "macAddress": "MAC 地址"
       }
     },
@@ -795,28 +747,19 @@
   "feedback": {
     "errors": {
       "clash": {
-        "configUpdateFailed": "更新内核配置失败",
-        "modeUpdateFailed": "切换代理模式失败",
         "restartFailed": "重启内核失败",
         "startFailed": "启动内核失败",
-        "serviceCoreStopped": "服务运行的内核意外停止",
-        "stopFailed": "停止内核失败"
+        "serviceCoreStopped": "服务运行的内核意外停止"
       },
       "clashService": {
         "installFailed": "安装服务失败",
         "uninstallFailed": "卸载服务失败",
         "reinstallFailed": "重新安装服务失败",
         "repairFailed": "修复服务失败",
-        "sidecarFailed": "继续使用 Sidecar 失败",
-        "coreAlreadyRunning": "无法启动内核：已有内核进程正在运行。请退出相关应用或清理残留进程后重试。若仍无法解决，请重启电脑。"
+        "sidecarFailed": "继续使用 Sidecar 失败"
       },
       "sysproxy": {
-        "privilegeRequired": "无法设置系统代理：macOS 以权限不足为由拒绝了这次修改。请安装 Clash Phoenix 服务；管理员也可以在系统设置 → 隐私与安全性的高级选项中，关闭访问系统范围设置需要管理员密码的要求。",
-        "directFallback": "系统代理设置失败，已回退为直连。",
-        "guardStopped": "系统代理守卫连续多次失败后已停止，系统代理不再被自动维持。",
-        "sidecarWhileServiceReady": "系统代理设置失败：Clash Phoenix 服务已就绪，但内核仍以 Sidecar 运行。重启内核即可切换到服务模式。",
-        "coreNotReady": "无法开启系统代理：内核尚未运行。请先启动内核（或安装/修复 Clash Phoenix 服务）后重试。",
-        "systemCallFailed": "系统代理写入失败：Windows 系统调用未成功，通常是瞬时故障。请稍后重试。"
+        "coreNotReady": "无法开启系统代理：内核尚未运行。请先启动内核（或安装/修复 Clash Phoenix 服务）后重试。"
       }
     },
     "notifications": {
@@ -833,9 +776,6 @@
         "appDataNotOwned": "服务拒绝启动内核：磁盘上应用数据目录的所有者不是当前账户（常见于用户目录位于外置磁盘）。修复服务无法解决此问题，请在终端运行以下命令，然后重启软件：",
         "installSuccess": "已成功安装服务",
         "permissionFallback": "{{reason}} 已切换到普通模式（Sidecar），普通权限下无法使用 TUN。可按文档修复后重装服务；不想或不会修复时，可直接以管理员身份运行软件，无需安装服务。",
-        "permissionWritableReason": "内核文件或上级文件夹允许普通账户修改，服务为防止内核被替换而拒绝高权限运行。",
-        "permissionRejectedReason": "服务无法确认内核文件及所在目录是否安全，已拒绝高权限运行。",
-        "permissionRepairGuide": "查看修复方法",
         "sidecarFallback": "服务无法启动内核，已降级为 Sidecar 模式运行，服务仍不可用。",
         "uninstallSuccess": "已成功卸载服务"
       },
@@ -847,7 +787,6 @@
   },
   "statuses": {
     "clash": {
-      "stopping": "停止内核中...",
       "restarting": "重启内核中..."
     },
     "clashService": {
@@ -859,7 +798,6 @@
     "placeholder": "搜索设置",
     "clear": "清空搜索",
     "back": "返回结果",
-    "results": "搜索结果",
     "empty": "未找到设置"
   }
 }

@@ -4,15 +4,28 @@ use std::{future::Future, num::NonZeroUsize, time::Duration};
 pub struct RetryPolicy {
     pub attempts: NonZeroUsize,
     delay: Duration,
+    max_delay: Duration,
 }
 
 impl RetryPolicy {
     pub const fn fixed(attempts: NonZeroUsize, delay: Duration) -> Self {
-        Self { attempts, delay }
+        Self::exponential(attempts, delay, delay)
+    }
+
+    /// The delay doubles after every retry until it reaches `max_delay`.
+    pub const fn exponential(attempts: NonZeroUsize, delay: Duration, max_delay: Duration) -> Self {
+        Self {
+            attempts,
+            delay,
+            max_delay,
+        }
     }
 
     fn delays(self) -> impl Iterator<Item = Duration> {
-        std::iter::repeat_n(self.delay, self.attempts.get() - 1)
+        std::iter::successors(Some(self.delay), move |delay| {
+            Some(delay.saturating_mul(2).min(self.max_delay))
+        })
+        .take(self.attempts.get() - 1)
     }
 }
 
@@ -140,6 +153,17 @@ mod tests {
         .await;
         assert_eq!((exhausted, calls), (Err(2), 3));
         assert_eq!(started.elapsed(), delay * 3);
+    }
+
+    #[test]
+    fn exponential_delays_double_up_to_the_limit() {
+        let policy = RetryPolicy::exponential(
+            NonZeroUsize::MIN.saturating_add(6),
+            Duration::from_millis(100),
+            Duration::from_secs(1),
+        );
+        let delays: Vec<_> = policy.delays().map(|delay| delay.as_millis()).collect();
+        assert_eq!(delays, [100, 200, 400, 800, 1000, 1000]);
     }
 
     #[tokio::test]

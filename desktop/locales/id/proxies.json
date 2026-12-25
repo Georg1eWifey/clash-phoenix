@@ -20,11 +20,9 @@
       }
     },
     "rules": {
-      "title": "Proxy Rules",
-      "select": "Select Rules"
+      "title": "Proxy Rules"
     },
     "labels": {
-      "proxyCount": "Proxy Count",
       "nodeCount": "{{count}} node",
       "pinned": "Disematkan",
       "pinnedTo": "Disematkan: {{name}}"
@@ -38,7 +36,6 @@
       "delayCheckUrl": "URL Periksa Keterlambatan",
       "showBasic": "Dasar Proksi",
       "showDetail": "Detail Proksi",
-      "filter": "Filter",
       "unpin": "Anda menyematkan grup ini ke satu node. Klik agar grup memilih sendiri lagi.",
       "checkNow": "Periksa node ini sekarang",
       "delayCheckShown": "Periksa keterlambatan (hanya node yang tampil)",
@@ -68,7 +65,6 @@
         "description": "Tidak ada grup atau node proksi yang dapat ditampilkan. Pastikan langganan aktif berisi grup dan node yang valid, atau mulai ulang inti dan periksa log."
       },
       "actions": {
-        "openProfiles": "Buka Profil",
         "restartCore": "Mulai Ulang Inti",
         "openLogs": "Buka Folder Log"
       }
@@ -85,7 +81,6 @@
       "keepDisabled": "Tetap nonaktif",
       "empty": "Chain proxy will significantly reduce network speed. If you do not have a clear business need, or do not understand this configuration, keep it disabled.",
       "instruction": "Click nodes in order to add to proxy chain",
-      "minimumNodes": "Chain proxy requires at least 2 nodes",
       "minimumNodesHint": "Chain proxy requires at least 2 nodes. Please add one more node.",
       "unavailable": "Rantai tidak tersedia. Ganti simpul yang hilang.",
       "duplicateNode": "Proxy node already exists in chain",

@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, fmt::Display, sync::Arc};
 
-use clashmap::ClashMap;
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -68,29 +68,6 @@ macro_rules! string_enum {
             }
         }
     };
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum Protocol {
-    Http,
-    LocalSocket,
-}
-
-impl Display for Protocol {
-    #[inline]
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Http => write!(f, "http"),
-            Self::LocalSocket => {
-                if cfg!(windows) {
-                    write!(f, "named pipe")
-                } else {
-                    write!(f, "unix socket")
-                }
-            }
-        }
-    }
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -587,9 +564,6 @@ pub struct Proxy {
 
     #[serde(rename(serialize = "providerName", deserialize = "provider-name"))]
     pub provider_name: String,
-
-    #[serde(flatten, default)]
-    pub unknown_fields: HashMap<String, Value>,
 }
 
 string_enum! {
@@ -814,9 +788,6 @@ pub struct Connections {
     pub upload_total: u64,
     pub connections: Option<Vec<Connection>>,
     pub memory: u64,
-
-    #[serde(flatten, default)]
-    pub extra: HashMap<String, Value>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -832,9 +803,6 @@ pub struct Connection {
     pub provider_chains: Option<Vec<String>>,
     pub rule: String,
     pub rule_payload: String,
-
-    #[serde(flatten, default)]
-    pub extra: HashMap<String, Value>,
 }
 
 string_enum! {
@@ -927,9 +895,35 @@ pub struct ConnectionMetaData {
     pub remote_destination: String,
     pub dscp: u8,
     pub sniff_host: String,
+}
 
-    #[serde(flatten, default)]
-    pub extra: HashMap<String, Value>,
+/// The part of a `/connections` frame that traffic accounting reads, decoded without the rest.
+#[derive(Debug, Deserialize, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct TrafficConnectionFrame {
+    pub connections: Option<Vec<TrafficConnection>>,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct TrafficConnection {
+    pub id: String,
+    pub metadata: TrafficConnectionMetadata,
+    pub upload: u64,
+    pub download: u64,
+    pub start: String,
+    pub chains: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Eq, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TrafficConnectionMetadata {
+    #[serde(rename = "destinationIP")]
+    pub destination_ip: String,
+    pub host: String,
+    pub process: String,
+    pub process_path: String,
+    pub sniff_host: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -974,8 +968,8 @@ pub type WsConnectionId = Uuid;
 
 #[derive(Default)]
 struct ConnectionManagerInner {
-    writers: ClashMap<WsConnectionId, Arc<tokio::sync::Mutex<WsWriteKind>>>,
-    cancellations: ClashMap<WsConnectionId, tokio::sync::oneshot::Sender<()>>,
+    writers: RwLock<HashMap<WsConnectionId, Arc<tokio::sync::Mutex<WsWriteKind>>>>,
+    cancellations: RwLock<HashMap<WsConnectionId, tokio::sync::oneshot::Sender<()>>>,
 }
 
 #[derive(Default, Clone)]
@@ -988,43 +982,84 @@ impl ConnectionManager {
         writer: Arc<tokio::sync::Mutex<WsWriteKind>>,
         cancel: tokio::sync::oneshot::Sender<()>,
     ) {
-        self.0.writers.insert(id, writer);
-        self.0.cancellations.insert(id, cancel);
+        self.0.writers.write().insert(id, writer);
+        self.0.cancellations.write().insert(id, cancel);
     }
 
     pub(crate) fn get_writer(&self, id: &WsConnectionId) -> Option<Arc<tokio::sync::Mutex<WsWriteKind>>> {
-        self.0.writers.get(id).map(|entry| Arc::clone(entry.value()))
+        self.0.writers.read().get(id).map(Arc::clone)
     }
 
     pub(crate) fn contains_writer(&self, id: &WsConnectionId) -> bool {
-        self.0.writers.contains_key(id)
+        self.0.writers.read().contains_key(id)
     }
 
     pub(crate) fn remove_writer(&self, id: &WsConnectionId) {
-        self.0.writers.remove(id);
+        self.0.writers.write().remove(id);
     }
 
     pub(crate) fn untrack(&self, id: &WsConnectionId) {
-        self.0.writers.remove(id);
-        self.0.cancellations.remove(id);
+        self.0.writers.write().remove(id);
+        self.0.cancellations.write().remove(id);
     }
 
     pub(crate) fn cancel(&self, id: &WsConnectionId) {
-        if let Some((_, cancel_tx)) = self.0.cancellations.remove(id) {
+        let cancel_tx = self.0.cancellations.write().remove(id);
+        if let Some(cancel_tx) = cancel_tx {
             let _ = cancel_tx.send(());
         }
     }
 
     pub(crate) fn clear_all(&self) {
-        let ids: Vec<WsConnectionId> = self.0.writers.iter().map(|entry| *entry.key()).collect();
-        self.0.writers.clear();
-        for id in ids {
-            self.cancel(&id);
+        self.0.writers.write().clear();
+        // This includes entries that have only a cancellation handle.
+        let cancellations = std::mem::take(&mut *self.0.cancellations.write());
+        for cancel_tx in cancellations.into_values() {
+            let _ = cancel_tx.send(());
         }
-        // Cancel any lingering entries that may have only a cancellation handle.
-        let remaining: Vec<WsConnectionId> = self.0.cancellations.iter().map(|entry| *entry.key()).collect();
-        for id in remaining {
-            self.cancel(&id);
-        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Connections, TrafficConnectionFrame};
+
+    #[test]
+    fn a_traffic_frame_reads_what_the_full_frame_reads() -> Result<(), serde_json::Error> {
+        let frame = r#"{"downloadTotal":1,"uploadTotal":2,"memory":3,"added":[1],"connections":[{
+            "id":"a","upload":5,"download":6,"start":"2026-12-25T00:00:00Z","chains":["node","PROXY"],
+            "providerChains":null,"rule":"Match","rulePayload":"","added":{"nested":true},
+            "metadata":{"network":"tcp","type":"HTTPS","destinationIP":"1.1.1.1","destinationGeoIP":["AU"],
+                "host":"example.com","sniffHost":"sniffed.example","process":"app.exe",
+                "processPath":"C:\\app.exe","dscp":0,"added":"later"}
+        }]}"#;
+        let full = serde_json::from_str::<Connections>(frame)?
+            .connections
+            .unwrap_or_default();
+        let slim = serde_json::from_str::<TrafficConnectionFrame>(frame)?
+            .connections
+            .unwrap_or_default();
+        assert_eq!((full.len(), slim.len()), (1, 1));
+        let (full, slim) = (&full[0], &slim[0]);
+        assert_eq!(
+            (&slim.id, &slim.start, &slim.chains),
+            (&full.id, &full.start, &full.chains)
+        );
+        assert_eq!((slim.upload, slim.download), (5, 6));
+        assert_eq!((full.upload, full.download), (5, 6));
+        assert_eq!(slim.metadata.destination_ip, "1.1.1.1");
+        assert_eq!(slim.metadata.destination_ip, full.metadata.destination_ip);
+        assert_eq!(
+            (&*slim.metadata.host, &*slim.metadata.sniff_host),
+            ("example.com", "sniffed.example")
+        );
+        assert_eq!(
+            (&*slim.metadata.process, &*slim.metadata.process_path),
+            ("app.exe", r"C:\app.exe")
+        );
+
+        let idle: TrafficConnectionFrame = serde_json::from_str(r#"{"connections":null}"#)?;
+        assert_eq!(idle.connections, None);
+        Ok(())
     }
 }
