@@ -12,10 +12,10 @@ use crate::{
     ui::{format, locale::t},
 };
 
-pub(super) const GITHUB_REPO_URL: &str = "https://github.com/Georg1eWifey/clash-phoenix";
-pub(super) const GITHUB_RELEASES_URL: &str = "https://github.com/Georg1eWifey/clash-phoenix/releases";
-pub(super) const GITHUB_ISSUES_URL: &str = "https://github.com/Georg1eWifey/clash-phoenix/issues";
-pub(super) const DOCS_URL: &str = "https://github.com/Georg1eWifey/clash-phoenix#readme";
+pub(super) const GITHUB_REPO_URL: &str = "https://github.com/luminebitten/clash-phoenix";
+pub(super) const GITHUB_RELEASES_URL: &str = "https://github.com/luminebitten/clash-phoenix/releases";
+pub(super) const GITHUB_ISSUES_URL: &str = "https://github.com/luminebitten/clash-phoenix/issues";
+pub(super) const DOCS_URL: &str = "https://github.com/luminebitten/clash-phoenix#readme";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum CoreVariant {
@@ -443,7 +443,7 @@ mod tests {
 
         assert_eq!(
             release_tag_url("v2.7.0"),
-            "https://github.com/Georg1eWifey/clash-phoenix/releases/tag/v2.7.0"
+            "https://github.com/luminebitten/clash-phoenix/releases/tag/v2.7.0"
         );
 
         let parsed = parse_diagnostic_lines("System Name: Windows\nSystem Arch: x86_64\nmalformed\nEmpty:   \n");

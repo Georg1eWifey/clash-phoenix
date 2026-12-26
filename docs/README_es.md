@@ -38,10 +38,10 @@ Funciona en modo Regla y solo ve dominios. Los anuncios que vienen de la misma d
 
 ## Instalación
 
-Descarga una compilación desde [Releases](https://github.com/Georg1eWifey/clash-phoenix/releases):
+Descarga una compilación desde [Releases](https://github.com/luminebitten/clash-phoenix/releases):
 
 - Windows: `setup.exe` (x64, arm64). No está firmado, así que SmartScreen puede mostrar un aviso.
-- macOS: por ahora no hay paquetes nuevos. Aún puedes compilarlo desde el código fuente.
+- macOS: `.dmg` (Intel, Apple Silicon). No está notarizado, así que Gatekeeper se quejará al abrirlo por primera vez.
 - Linux: `.deb` y `.rpm` (x64, arm64, armv7). La compilación para armv7 solo funciona en Wayland.
 
 La app busca actualizaciones una vez al día, las descarga en segundo plano y muestra un botón en la barra lateral cuando hay una lista para instalar. Puedes desactivarlo en Ajustes. Linux se probó en una máquina virtual con Sway en Wayland nativo. Hyprland y macOS no se han probado a mano.

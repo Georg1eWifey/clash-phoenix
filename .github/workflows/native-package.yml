@@ -28,6 +28,14 @@ on:
         description: Embed this repository's update feed when it is configured
         type: boolean
         default: false
+      macos_flex:
+        description: Use Blacksmith flex scheduling for macOS builds when applicable
+        type: boolean
+        default: false
+      release_lto:
+        description: Optional CARGO_PROFILE_RELEASE_LTO override (e.g. off for autobuilds)
+        type: string
+        default: ''
     secrets:
       APPLE_CERTIFICATE:
         required: false
@@ -77,31 +85,49 @@ jobs:
           ENDPOINT: ${{ vars.CVR_UPDATE_ENDPOINT }}
           # Opt-in: set MACOS_RUNNER to the label of a runner that is reliably available.
           MACOS_RUNNER: ${{ vars.MACOS_RUNNER }}
+          MACOS_FLEX: ${{ inputs.macos_flex }}
           PRIVATE: ${{ github.event.repository.private }}
         run: |
           entries=()
+          macos_targets=()
           seen=' '
           for target in $TARGETS; do
-            case "$target" in
-              x86_64-pc-windows-msvc | aarch64-pc-windows-msvc) os=windows-latest ;;
-              # An Intel or Apple Silicon host builds both.
-              x86_64-apple-darwin | aarch64-apple-darwin)
-                if [[ -z "$MACOS_RUNNER" ]]; then
-                  echo "::notice::Skipping $target because MACOS_RUNNER is not set."
-                  continue
-                fi
-                os="$MACOS_RUNNER"
-                ;;
-              x86_64-unknown-linux-gnu | aarch64-unknown-linux-gnu | armv7-unknown-linux-gnueabihf) os=ubuntu-22.04 ;;
-              *) echo "::error::Unsupported target $target"; exit 1 ;;
-            esac
             if [[ "$seen" == *" $target "* ]]; then
               echo "::error::Duplicate target $target"
               exit 1
             fi
             seen+="$target "
-            entries+=("{\"os\":\"$os\",\"target\":\"$target\"}")
+            case "$target" in
+              x86_64-pc-windows-msvc | aarch64-pc-windows-msvc)
+                entries+=("{\"name\":\"$target\",\"os\":\"windows-latest\",\"targets\":\"$target\",\"rust_targets\":\"$target\"}")
+                ;;
+              # An Intel or Apple Silicon host builds both; share one runner to halve queue wait and host rebuilds.
+              x86_64-apple-darwin | aarch64-apple-darwin)
+                if [[ -z "$MACOS_RUNNER" ]]; then
+                  echo "::notice::Skipping $target because MACOS_RUNNER is not set."
+                  continue
+                fi
+                macos_targets+=("$target")
+                ;;
+              x86_64-unknown-linux-gnu | aarch64-unknown-linux-gnu | armv7-unknown-linux-gnueabihf)
+                entries+=("{\"name\":\"$target\",\"os\":\"ubuntu-22.04\",\"targets\":\"$target\",\"rust_targets\":\"$target\"}")
+                ;;
+              *) echo "::error::Unsupported target $target"; exit 1 ;;
+            esac
           done
+          if (( ${#macos_targets[@]} > 0 )); then
+            if (( ${#macos_targets[@]} == 1 )); then
+              macos_name="${macos_targets[0]}"
+            else
+              macos_name="apple-darwin"
+            fi
+            macos_os="$MACOS_RUNNER"
+            if [[ "$MACOS_FLEX" == true && "$macos_os" == blacksmith-* && "$macos_os" != *';scheduling='* ]]; then
+              macos_os+=';scheduling=flex'
+            fi
+            macos_rust_targets="$(IFS=,; echo "${macos_targets[*]}")"
+            entries+=("{\"name\":\"$macos_name\",\"os\":\"$macos_os\",\"targets\":\"${macos_targets[*]}\",\"rust_targets\":\"$macos_rust_targets\"}")
+          fi
           if (( ${#entries[@]} == 0 )); then
             echo '::error::No targets selected.'
             exit 1
@@ -133,7 +159,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   build:
-    name: ${{ matrix.target }}
+    name: ${{ matrix.name }}
     needs: plan
     strategy:
       fail-fast: false
@@ -144,7 +170,9 @@ jobs:
       run:
         shell: bash
     env:
-      TARGET: ${{ matrix.target }}
+      # Avoid TARGETS: on Windows its case-insensitive env collides with dtolnay/rust-toolchain's lowercase `targets`.
+      BUILD_TARGETS: ${{ matrix.targets }}
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=lld
     steps:
       - uses: actions/checkout@v7
         with:
@@ -155,18 +183,19 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.100.1'
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.rust_targets }}
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          prefix-key: 'v1-native'
-          shared-key: ${{ matrix.os }}-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
+          prefix-key: 'v2-native'
+          shared-key: ${{ matrix.os }}-${{ matrix.name }}
+          cache-all-crates: true
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
-        run: bash scripts/release/linux-deps.sh "$TARGET"
+        run: bash scripts/release/linux-deps.sh "$BUILD_TARGETS"
 
       - name: Install NSIS
         if: runner.os == 'Windows'
@@ -188,31 +217,43 @@ jobs:
         run: bash scripts/release/version.sh set "$VERSION"
 
       - name: Prepare core, service and resources
-        run: cargo run -p xtask --locked -- prepare --release --target "$TARGET"
+        run: |
+          for target in $BUILD_TARGETS; do
+            cargo run -p xtask --locked -- prepare --release --target "$target"
+          done
 
       - name: Build application
         env:
           CVR_UPDATE_ENDPOINT: ${{ needs.plan.outputs.updates == 'true' && vars.CVR_UPDATE_ENDPOINT || '' }}
           CVR_UPDATE_PUBKEY: ${{ needs.plan.outputs.updates == 'true' && vars.CVR_UPDATE_PUBKEY || '' }}
           MACOSX_DEPLOYMENT_TARGET: '11.0'
+          RELEASE_LTO: ${{ inputs.release_lto }}
         run: |
-          cargo build --release --locked -p clash-phoenix --target "$TARGET"
-
-          # Updates are either fully configured in the binary or not shipped.
-          if [[ -n "$CVR_UPDATE_ENDPOINT" ]]; then
-            binary="${CARGO_TARGET_DIR:-target}/$TARGET/release/clash-phoenix"
-            [[ "$RUNNER_OS" != Windows ]] || binary+=.exe
-            for value in "$CVR_UPDATE_ENDPOINT" "$CVR_UPDATE_PUBKEY"; do
-              if ! LC_ALL=C grep -qaF -- "$value" "$binary"; then
-                echo "::error::The application does not embed the configured update setting: $value"
-                exit 1
-              fi
-            done
+          if [[ -n "$RELEASE_LTO" ]]; then
+            export CARGO_PROFILE_RELEASE_LTO="$RELEASE_LTO"
           fi
+          for target in $BUILD_TARGETS; do
+            cargo build --release --locked -p clash-phoenix --target "$target"
+
+            # Updates are either fully configured in the binary or not shipped.
+            if [[ -n "$CVR_UPDATE_ENDPOINT" ]]; then
+              binary="${CARGO_TARGET_DIR:-target}/$target/release/clash-phoenix"
+              [[ "$RUNNER_OS" != Windows ]] || binary+=.exe
+              for value in "$CVR_UPDATE_ENDPOINT" "$CVR_UPDATE_PUBKEY"; do
+                if ! LC_ALL=C grep -qaF -- "$value" "$binary"; then
+                  echo "::error::The application does not embed the configured update setting: $value"
+                  exit 1
+                fi
+              done
+            fi
+          done
 
       - name: Package
         if: runner.os != 'macOS'
-        run: cargo run -p xtask --locked -- package --installer --target "$TARGET"
+        run: |
+          for target in $BUILD_TARGETS; do
+            cargo run -p xtask --locked -- package --installer --target "$target"
+          done
 
       - name: Package, sign and notarize
         if: runner.os == 'macOS'
@@ -224,15 +265,20 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          cargo run -p xtask --locked -- package --target "$TARGET"
-          bash scripts/release/macos-package.sh "$TARGET"
+          for target in $BUILD_TARGETS; do
+            cargo run -p xtask --locked -- package --target "$target"
+            bash scripts/release/macos-package.sh "$target"
+          done
 
       - name: Collect packages
-        run: bash scripts/release/collect-packages.sh "$TARGET" packages
+        run: |
+          for target in $BUILD_TARGETS; do
+            bash scripts/release/collect-packages.sh "$target" packages
+          done
 
       - uses: actions/upload-artifact@v7
         with:
-          name: native-${{ matrix.target }}
+          name: native-${{ matrix.name }}
           path: packages/*
           if-no-files-found: error
           compression-level: 0

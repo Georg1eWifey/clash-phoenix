@@ -38,10 +38,10 @@ v2.6.1 を Windows 11 環境（RTX 4070 SUPER）1 台で Clash Verge Rev の Tau
 
 ## インストール
 
-[Releases](https://github.com/Georg1eWifey/clash-phoenix/releases) からビルドをダウンロードする：
+[Releases](https://github.com/luminebitten/clash-phoenix/releases) からビルドをダウンロードする：
 
 - Windows：`setup.exe`（x64、arm64）。コード署名していないため SmartScreen の警告が出ることがある。
-- macOS：今のところ新しいパッケージはない。ソースからのビルドは可能。
+- macOS：`.dmg`（Intel、Apple Silicon）。公証していないため初回起動時に Gatekeeper が警告を出す。
 - Linux：`.deb` と `.rpm`（x64、arm64、armv7）。armv7 ビルドは Wayland のみ対応。
 
 アプリは 1 日 1 回アップデートを確認してバックグラウンドでダウンロードし、インストール準備ができたらサイドバーにボタンを出す。不要なら「設定」でオフにできる。Linux は VM 上のネイティブ Wayland 環境の Sway で動作確認した。Hyprland と macOS はまだ手動で確認していない。
