@@ -21,7 +21,7 @@ pub(crate) use self::prfitem::{
 };
 pub use self::{clash::*, encrypt::*, mixed_port::*, profiles::*, verge::*};
 pub(crate) use phoenix_config_render::mihomo_yaml;
-pub use phoenix_profile::{PrfExtra, PrfItem, PrfOption, PrfSelected};
+pub use phoenix_profile::{AdBlock, PrfExtra, PrfItem, PrfOption, PrfSelected};
 
 macro_rules! patch_opt_field {
     ($lv:expr, $rv:expr, $key:tt) => {

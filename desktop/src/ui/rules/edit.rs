@@ -260,7 +260,7 @@ impl Rules {
             || !self
                 .edits
                 .as_ref()
-                .is_some_and(|edits| edits.snapshot.is_app_rule(rule));
+                .is_some_and(|edits| edits.snapshot.is_generated(rule));
         let label = t!("rules.page.note");
         let ring = cx.theme().ring;
         row()

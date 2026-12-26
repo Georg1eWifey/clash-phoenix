@@ -27,7 +27,7 @@ pub(super) enum UpdateMode {
     ViaProxy,
 }
 
-struct SnapshotPayload {
+pub(super) struct SnapshotPayload {
     profiles: phoenix_task::draft::SharedDraft<IProfiles>,
     chain_logs: HashMap<String, Vec<(String, String)>>,
     verge: phoenix_task::draft::SharedDraft<IVerge>,
@@ -59,7 +59,7 @@ fn convert_chain_logs(
         .collect()
 }
 
-async fn read_snapshot() -> SnapshotPayload {
+pub(super) async fn read_snapshot() -> SnapshotPayload {
     let profiles = Config::profiles().await.data_arc();
     let runtime = Config::runtime().await.latest_arc();
     let verge = Config::verge().await.data_arc();
@@ -104,13 +104,14 @@ impl ProfilesPage {
         );
     }
 
-    fn apply_snapshot(&mut self, payload: SnapshotPayload, cx: &mut Context<Self>) {
+    pub(super) fn apply_snapshot(&mut self, payload: SnapshotPayload, cx: &mut Context<Self>) {
         self.profiles = payload.profiles;
         self.chain_logs = payload.chain_logs;
         self.verge = payload.verge;
         self.load_error = None;
         self.rebuild_profile_cache();
         self.prune_stale_uid_state();
+        self.sync_ad_block(cx);
         let shown_uids: Vec<String> = self.show_next_update.iter().cloned().collect();
         for uid in shown_uids {
             self.fetch_next_update_time(uid, cx);
@@ -229,6 +230,7 @@ impl ProfilesPage {
                 update_interval,
                 allow_auto_update,
                 auto_update_summary,
+                blocklists: item.ad_block.active_lists().len(),
             });
         }
     }

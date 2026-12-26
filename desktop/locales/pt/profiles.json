@@ -260,6 +260,40 @@
       "conflict": "Um nome de nó ou grupo já está em uso. Escolha um nome exclusivo para cada nó.",
       "noRules": "Este perfil não tem regras salvas. Escolha outra origem.",
       "noNodes": "Adicione nós ou um provedor de proxies antes de copiar as regras."
+    },
+    "adBlock": {
+      "title": "Bloqueio de anúncios",
+      "tabs": {
+        "lists": "Listas de bloqueio",
+        "sites": "Sites permitidos"
+      },
+      "search": "Pesquise ou cole a URL de uma lista",
+      "active": "Bloquear anúncios e rastreadores",
+      "add": "Adicionar",
+      "remove": "Remover",
+      "entries": "{{count}} entradas",
+      "updated": "Atualizada: {{time}}",
+      "customHint": "Sua própria lista. Aceita filtros Adblock, arquivos hosts e listas de domínios.",
+      "hint": "Funciona no modo Regra e bloqueia domínios inteiros. Anúncios vindos do mesmo endereço que o conteúdo, como no YouTube, permanecem.",
+      "sitesHint": "Estes sites e seus subdomínios continuam acessíveis mesmo que uma lista os bloqueie.",
+      "errors": {
+        "download": "Não foi possível baixar a lista",
+        "site": "Digite um domínio como example.com"
+      },
+      "lists": {
+        "adguard-dns": "Anúncios e rastreadores em apps e sites. Combina regras do AdGuard, EasyList e EasyPrivacy. Uma boa primeira lista.",
+        "easylist": "A lista mais conhecida contra anúncios em sites.",
+        "easyprivacy": "Rastreadores e análise de dados. Feita para acompanhar a EasyList.",
+        "oisd": "Anúncios, rastreadores e malware, evitando quebrar sites.",
+        "hagezi-light": "Anúncios, rastreadores e malware, com poucos efeitos colaterais.",
+        "hagezi-pro": "Proteção mais ampla, incluindo telemetria. Raramente um site precisa de exceção.",
+        "hagezi-pro-plus": "Mais rigorosa que a PRO e com mais chance de afetar apps ou sites.",
+        "adguard-mobile": "Redes de anúncios usadas em apps móveis.",
+        "adguard-tracking": "Análise da web, contadores e outros rastreamentos.",
+        "stevenblack": "Arquivo hosts combinado contra anúncios e malware.",
+        "anti-ad": "Anúncios e rastreadores em sites e apps chineses.",
+        "easylist-china": "Complemento da EasyList para sites chineses."
+      }
     }
   }
 }

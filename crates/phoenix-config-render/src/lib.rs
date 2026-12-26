@@ -1,3 +1,4 @@
+mod ad_block;
 mod direct_apps;
 pub mod dns_policy;
 mod error;
@@ -11,6 +12,9 @@ mod seq;
 mod speed_test;
 mod tun;
 
+pub use ad_block::{
+    AdBlockSettings, BlocklistFiles, DomainSets, blocklist_id, convert_blocklist, is_ad_block_rule, is_domain,
+};
 pub use direct_apps::direct_app_rule;
 pub use error::ImportError;
 pub use import::{add_local_nodes, copy_routing, new_nodes};
@@ -18,6 +22,7 @@ pub use seq::SeqMap;
 pub use speed_test::{SPEED_TEST_GROUP, SpeedTestListener, speed_test_provider_group};
 
 use self::{
+    ad_block::use_ad_block,
     direct_apps::use_direct_apps,
     field::{lowercase_config_keys, use_lowercase, use_sort},
     merge::{take_retired_keys, use_merge},
@@ -69,6 +74,7 @@ pub struct RenderSettings {
     pub speed_test: Option<SpeedTestListener>,
     /// Program names or full paths that always connect directly.
     pub direct_apps: Vec<std::string::String>,
+    pub ad_block: AdBlockSettings,
     #[cfg(not(target_os = "windows"))]
     pub redir_enabled: bool,
     #[cfg(target_os = "linux")]
@@ -808,6 +814,7 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
         enable_external_controller,
         speed_test,
         direct_apps,
+        ad_block,
         #[cfg(not(target_os = "windows"))]
         redir_enabled,
         #[cfg(target_os = "linux")]
@@ -879,7 +886,8 @@ pub async fn render<Fut: Future<Output = ScriptOutcome> + Send>(
         edits.remove_disabled_rules(&mut config);
     }
     // After the fallback routing, which is only added while there are no rules. Switching off
-    // the same rule of a profile must not reach these.
+    // the same rule of a profile must not reach these. Apps that connect directly are not filtered.
+    let config = use_ad_block(config, &ad_block);
     let mut config = use_direct_apps(config, &direct_apps);
     if let Some(listener) = &speed_test {
         speed_test::add_speed_test(&mut config, listener);
@@ -1440,6 +1448,7 @@ mod tests {
             enable_external_controller: false,
             speed_test: None,
             direct_apps: Vec::new(),
+            ad_block: Default::default(),
             #[cfg(not(target_os = "windows"))]
             redir_enabled: false,
             #[cfg(target_os = "linux")]

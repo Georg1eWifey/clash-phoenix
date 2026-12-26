@@ -68,6 +68,7 @@ fn make_settings() -> RenderSettings {
         enable_external_controller: false,
         speed_test: None,
         direct_apps: Vec::new(),
+        ad_block: Default::default(),
         #[cfg(not(target_os = "windows"))]
         redir_enabled: false,
         #[cfg(target_os = "linux")]

@@ -42,6 +42,8 @@ pub struct PrfItem {
     pub selected: Option<Vec<PrfSelected>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub proxy_chains: BTreeMap<String, ProxyChain>,
+    #[serde(skip_serializing_if = "AdBlock::is_empty")]
+    pub ad_block: AdBlock,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extra: Option<PrfExtra>,
     pub updated: Option<usize>,
@@ -58,6 +60,29 @@ pub struct ProxyChain {
     pub name: String,
     pub nodes: Vec<String>,
     pub previous: Option<String>,
+}
+
+/// The blocklists that reject ads and trackers while this profile is in use.
+#[derive(Default, Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct AdBlock {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub paused: bool,
+    /// Ids of built-in lists, or addresses of other ones.
+    pub lists: Vec<String>,
+    /// Domains that stay reachable whatever the lists say.
+    pub allowed: Vec<String>,
+}
+
+impl AdBlock {
+    pub const fn is_empty(&self) -> bool {
+        self.lists.is_empty() && self.allowed.is_empty()
+    }
+
+    /// The lists in effect.
+    pub fn active_lists(&self) -> &[String] {
+        if self.paused { &[] } else { &self.lists }
+    }
 }
 
 #[derive(Default, Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]

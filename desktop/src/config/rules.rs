@@ -121,9 +121,10 @@ impl RuleSnapshot {
             .map_or(&[], Vec::as_slice)
     }
 
-    /// Whether the rule comes from the list of apps without proxy, which alone can remove it.
-    pub fn is_app_rule(&self, rule: &str) -> bool {
-        self.app_rules.contains(rule)
+    /// Whether the rule comes from the list of apps without proxy or from a blocklist, which
+    /// alone can remove it.
+    pub fn is_generated(&self, rule: &str) -> bool {
+        self.app_rules.contains(rule) || phoenix_config_render::is_ad_block_rule(rule)
     }
 
     pub async fn load(count: usize, unavailable: String, mismatch: String) -> Result<Self> {

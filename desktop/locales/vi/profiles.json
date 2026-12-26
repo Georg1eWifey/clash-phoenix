@@ -260,6 +260,40 @@
       "conflict": "Tên nút hoặc nhóm đã được dùng. Hãy đặt tên riêng cho từng nút.",
       "noRules": "Hồ sơ này không có quy tắc đã lưu. Hãy chọn nguồn khác.",
       "noNodes": "Thêm nút hoặc nhà cung cấp proxy trước khi sao chép quy tắc."
+    },
+    "adBlock": {
+      "title": "Chặn quảng cáo",
+      "tabs": {
+        "lists": "Danh sách chặn",
+        "sites": "Trang được phép"
+      },
+      "search": "Tìm kiếm hoặc dán URL của danh sách",
+      "active": "Chặn quảng cáo và trình theo dõi",
+      "add": "Thêm",
+      "remove": "Xóa",
+      "entries": "{{count}} mục",
+      "updated": "Cập nhật: {{time}}",
+      "customHint": "Danh sách của riêng bạn. Hỗ trợ bộ lọc Adblock, tệp hosts và danh sách tên miền.",
+      "hint": "Hoạt động ở chế độ Quy tắc và chặn toàn bộ tên miền. Quảng cáo đến từ cùng địa chỉ với nội dung, như trên YouTube, vẫn còn.",
+      "sitesHint": "Các trang này và tên miền phụ vẫn truy cập được dù bị danh sách chặn.",
+      "errors": {
+        "download": "Không thể tải danh sách",
+        "site": "Nhập một tên miền như example.com"
+      },
+      "lists": {
+        "adguard-dns": "Quảng cáo và trình theo dõi trong ứng dụng và trang web. Kết hợp quy tắc của AdGuard, EasyList và EasyPrivacy. Phù hợp để bắt đầu.",
+        "easylist": "Danh sách nổi tiếng nhất để chặn quảng cáo trên trang web.",
+        "easyprivacy": "Trình theo dõi và phân tích. Dùng cùng với EasyList.",
+        "oisd": "Quảng cáo, trình theo dõi và mã độc, hạn chế làm hỏng trang web.",
+        "hagezi-light": "Quảng cáo, trình theo dõi và mã độc, ít tác dụng phụ.",
+        "hagezi-pro": "Bảo vệ rộng hơn, gồm cả thu thập dữ liệu từ xa. Hiếm khi cần cho phép một trang.",
+        "hagezi-pro-plus": "Nghiêm ngặt hơn PRO và dễ ảnh hưởng đến ứng dụng hoặc trang web hơn.",
+        "adguard-mobile": "Mạng quảng cáo dùng trong ứng dụng di động.",
+        "adguard-tracking": "Phân tích web, bộ đếm và các hình thức theo dõi khác.",
+        "stevenblack": "Tệp hosts tổng hợp chống quảng cáo và mã độc.",
+        "anti-ad": "Quảng cáo và trình theo dõi trên trang web và ứng dụng tiếng Trung.",
+        "easylist-china": "Phần bổ sung của EasyList cho trang web tiếng Trung."
+      }
     }
   }
 }
