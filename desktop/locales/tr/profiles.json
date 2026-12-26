@@ -260,6 +260,40 @@
       "conflict": "Bir düğüm veya grup adı zaten kullanılıyor. Her düğüme benzersiz bir ad verin.",
       "noRules": "Bu profilde kayıtlı kural yok. Başka bir kaynak seçin.",
       "noNodes": "Kuralları kopyalamadan önce düğüm veya bir proxy sağlayıcısı ekleyin."
+    },
+    "adBlock": {
+      "title": "Reklam Engelleme",
+      "tabs": {
+        "lists": "Engelleme Listeleri",
+        "sites": "İzin Verilen Siteler"
+      },
+      "search": "Arayın veya bir liste URL'si yapıştırın",
+      "active": "Reklamları ve izleyicileri engelle",
+      "add": "Ekle",
+      "remove": "Kaldır",
+      "entries": "{{count}} kayıt",
+      "updated": "Güncellendi: {{time}}",
+      "customHint": "Kendi listeniz. Adblock filtreleri, hosts dosyaları ve alan adı listeleri desteklenir.",
+      "hint": "Kural modunda çalışır ve alan adlarını tümüyle engeller. YouTube'daki gibi içerikle aynı adresten gelen reklamlar kalır.",
+      "sitesHint": "Bir liste engellese bile bu siteler ve alt alan adları erişilebilir kalır.",
+      "errors": {
+        "download": "Liste indirilemedi",
+        "site": "example.com gibi bir alan adı girin"
+      },
+      "lists": {
+        "adguard-dns": "Uygulamalardaki ve sitelerdeki reklamlar ve izleyiciler. AdGuard, EasyList ve EasyPrivacy kurallarını birleştirir. İlk liste olarak uygundur.",
+        "easylist": "Web sitelerindeki reklamlara karşı en bilinen liste.",
+        "easyprivacy": "İzleyiciler ve analiz araçları. EasyList ile birlikte kullanılır.",
+        "oisd": "Reklamlar, izleyiciler ve zararlı yazılımlar; siteleri bozmamaya özen gösterir.",
+        "hagezi-light": "Reklamlar, izleyiciler ve zararlı yazılımlar; yan etkisi azdır.",
+        "hagezi-pro": "Telemetri dahil daha geniş koruma. Nadiren bir siteye izin vermek gerekebilir.",
+        "hagezi-pro-plus": "PRO'dan daha katıdır; uygulamaları veya siteleri bozma olasılığı daha yüksektir.",
+        "adguard-mobile": "Mobil uygulamalarda kullanılan reklam ağları.",
+        "adguard-tracking": "Web analizi, sayaçlar ve diğer izlemeler.",
+        "stevenblack": "Reklamlara ve zararlı yazılımlara karşı birleştirilmiş hosts dosyası.",
+        "anti-ad": "Çince sitelerdeki ve uygulamalardaki reklamlar ve izleyiciler.",
+        "easylist-china": "Çince web siteleri için EasyList eki."
+      }
     }
   }
 }

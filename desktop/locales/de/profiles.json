@@ -260,6 +260,40 @@
       "conflict": "Ein Knoten- oder Gruppenname ist bereits vergeben. Gib jedem Knoten einen eigenen Namen.",
       "noRules": "Dieses Profil enthält keine gespeicherten Regeln. Wähle eine andere Quelle.",
       "noNodes": "Füge vor dem Kopieren der Regeln Knoten oder einen Proxy-Anbieter hinzu."
+    },
+    "adBlock": {
+      "title": "Werbeblocker",
+      "tabs": {
+        "lists": "Sperrlisten",
+        "sites": "Erlaubte Seiten"
+      },
+      "search": "Suchen oder URL einer Liste einfügen",
+      "active": "Werbung und Tracker blockieren",
+      "add": "Hinzufügen",
+      "remove": "Entfernen",
+      "entries": "{{count}} Einträge",
+      "updated": "Aktualisiert: {{time}}",
+      "customHint": "Eigene Liste. Adblock-Filter, Hosts-Dateien und einfache Domainlisten werden unterstützt.",
+      "hint": "Wirkt im Regelmodus und blockiert ganze Domains. Werbung von derselben Adresse wie der Inhalt, etwa auf YouTube, bleibt.",
+      "sitesHint": "Diese Seiten und ihre Subdomains bleiben erreichbar, auch wenn eine Liste sie blockiert.",
+      "errors": {
+        "download": "Die Liste konnte nicht heruntergeladen werden",
+        "site": "Geben Sie eine Domain wie example.com ein"
+      },
+      "lists": {
+        "adguard-dns": "Werbung und Tracker in Apps und auf Webseiten. Vereint Regeln von AdGuard, EasyList und EasyPrivacy. Gut für den Anfang.",
+        "easylist": "Die bekannteste Liste gegen Werbung auf Webseiten.",
+        "easyprivacy": "Tracker und Analysedienste. Als Ergänzung zu EasyList gedacht.",
+        "oisd": "Werbung, Tracker und Schadsoftware, möglichst ohne Seiten zu beeinträchtigen.",
+        "hagezi-light": "Werbung, Tracker und Schadsoftware, mit wenigen Nebenwirkungen.",
+        "hagezi-pro": "Umfassenderer Schutz, auch vor Telemetrie. Selten braucht eine Seite eine Ausnahme.",
+        "hagezi-pro-plus": "Strenger als PRO, stört Apps oder Seiten eher.",
+        "adguard-mobile": "Werbenetzwerke in mobilen Apps.",
+        "adguard-tracking": "Webanalyse, Zähler und anderes Tracking.",
+        "stevenblack": "Zusammengeführte Hosts-Datei gegen Werbung und Schadsoftware.",
+        "anti-ad": "Werbung und Tracker auf chinesischen Seiten und in chinesischen Apps.",
+        "easylist-china": "EasyList-Ergänzung für chinesische Webseiten."
+      }
     }
   }
 }

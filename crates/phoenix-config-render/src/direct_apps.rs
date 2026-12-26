@@ -131,6 +131,7 @@ mod tests {
             enable_traffic_history: false,
             speed_test: None,
             direct_apps: apps(entries),
+            ad_block: Default::default(),
             #[cfg(not(target_os = "windows"))]
             redir_enabled: false,
             #[cfg(target_os = "linux")]

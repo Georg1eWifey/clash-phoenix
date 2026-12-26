@@ -21,58 +21,58 @@
        scripts/release/group-platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
-## v2.7.0
+## v2.8.0
 
 - **Mihomo 内核升级至 v1.19.35**
-- **扩展脚本不再支持 `Temporal`、`Float16Array` 和 `Math.sumPrecise`**
-- **不再支持恢复用 zstd、bzip2 或 LZMA 重新压缩过的备份，应用自己创建的备份不受影响**
 
 <details>
 <summary><strong> 🐞 修复问题 </strong></summary>
 
-- 修复订阅或扩展配置的校验无响应时一直等待，超过 90 秒会停止并提示
-- 修复修改 PAC 内容后系统仍使用旧脚本
-- 修复扩展配置中已停用的 `prepend-rules` 等写法被忽略却没有提示
-- 修复未固定节点的自动选择分组也显示空白的固定标签
-- 修复同名节点互相混淆：显示为配置中的节点、延迟结果互相覆盖
-- 修复较长的文字把「全局扩展脚本」卡片的按钮挤出边框
-- 修复切换内核失败后仍保留无法使用的内核，现在会恢复原来的内核
-- 修复扩展脚本陷入死循环后持续占用处理器
-- 修复已保存的节点不存在时，启动后反复刷新代理列表约 30 秒
-- 修复从托盘打开窗口时最多卡顿 1 秒
-
-**🖥️ Windows**
-
-- 修复 Windows 最大化按钮需要点击两次：单击即可最大化，不再弹出贴靠布局
+- 修复「日志」页中换行的错误信息与下一行重叠
+- 修复深色主题下菜单和首页节点选择框的悬停项没有高亮
+- 修复「设置」页搜索框的边框穿过标签文字
 
 </details>
 
 <details>
 <summary><strong> ✨ 新增功能 </strong></summary>
 
-- 新增「用量」：在「连接」页按网站和应用统计流量，可只看走代理的部分，记录保留 30 天，默认关闭
-- 新增节点下载测速：在「杂项设置」中开启后，可在「代理」页测试单个节点的下载速度
-- 新增规则测试：在「规则」页输入网址，查看实际命中的规则和使用的节点
-- 新增规则备注，以及单条规则的开关
-- 新增「不走代理的应用」：选择始终直接连接的应用
-- 新增托盘菜单「更新订阅」和「测试延迟」，无需打开窗口
-- 新增将显示的日志保存为文件或全部复制
-- 新增首页卡片排序，以及自选备份文件夹
-- 新增全局扩展配置、热键通知的开关，以及「启动时关闭系统代理」
-- 新增「连接」页显示和搜索嗅探到的主机名
-
-**🖥️/🐧 Windows/Linux**
-
-- 新增 Windows/Linux「网络规则」：连接指定网络时自动切换订阅或暂停代理
+- 新增「广告拦截」：在订阅菜单中为每个订阅选择 EasyList、OISD 等拦截列表，或粘贴其他列表的网址，每天自动更新
+- 新增「允许的网站」，不受拦截列表影响，并可随时暂停广告拦截
 
 </details>
 
 <details>
 <summary><strong> 🚀 优化改进 </strong></summary>
 
-- 优化延迟测试：整组测试时可单独测试某个节点，筛选后只测试显示的节点，并可调整同时测试的数量
-- 优化程序体积，主程序缩小约四成
-- 优化启动速度、托盘菜单响应和扩展脚本的执行速度
-- 优化界面刷新，空闲时占用更少资源
+- 优化新安装的默认设置：使用 Dracula 主题，切换到其他窗口时流量统计继续刷新
+
+</details>
+
+### English
+
+- **Mihomo core v1.19.35**
+
+<details>
+<summary><strong> 🐞 Bug Fixes </strong></summary>
+
+- Fixed error messages with a line break overlapping the next row on the Logs page
+- Fixed hovered items not being highlighted in menus and the Home node picker in dark themes
+- Fixed the border of the search field on the Settings page crossing its label
+
+</details>
+
+<details>
+<summary><strong> ✨ New Features </strong></summary>
+
+- Added Ad Blocking: choose blocklists such as EasyList and OISD for each subscription from its menu, or paste the URL of another list; lists renew daily
+- Added Allowed Sites, which blocklists never block, and a switch that pauses ad blocking
+
+</details>
+
+<details>
+<summary><strong> 🚀 Improvements </strong></summary>
+
+- Improved the defaults of new installs: the Dracula theme, and traffic statistics that keep updating while another window is in use
 
 </details>

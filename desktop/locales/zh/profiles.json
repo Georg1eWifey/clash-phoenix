@@ -260,6 +260,40 @@
       "conflict": "节点或代理组名称已被占用，请为每个节点设置不同的名称。",
       "noRules": "此订阅没有已保存的规则，请选择其他订阅。",
       "noNodes": "复制规则前，请添加节点或代理集合。"
+    },
+    "adBlock": {
+      "title": "广告拦截",
+      "tabs": {
+        "lists": "拦截列表",
+        "sites": "允许的网站"
+      },
+      "search": "搜索，或粘贴列表的网址",
+      "active": "拦截广告和跟踪器",
+      "add": "添加",
+      "remove": "移除",
+      "entries": "{{count}} 条",
+      "updated": "更新于 {{time}}",
+      "customHint": "您自己的列表，支持 Adblock 过滤规则、hosts 文件和域名列表。",
+      "hint": "仅在规则模式下生效，按域名拦截。与内容来自同一地址的广告（例如 YouTube）无法拦截。",
+      "sitesHint": "即使列表拦截了这些网站及其子域名，它们仍可访问。",
+      "errors": {
+        "download": "无法下载列表",
+        "site": "请输入域名，例如 example.com"
+      },
+      "lists": {
+        "adguard-dns": "拦截应用和网站中的广告与跟踪器，合并了 AdGuard、EasyList 和 EasyPrivacy 规则，适合作为首选。",
+        "easylist": "最知名的广告拦截列表，针对网页广告。",
+        "easyprivacy": "拦截跟踪器和统计分析，与 EasyList 搭配使用。",
+        "oisd": "拦截广告、跟踪器和恶意软件，并尽量避免影响网站。",
+        "hagezi-light": "拦截广告、跟踪器和恶意软件，副作用较少。",
+        "hagezi-pro": "保护范围更广，包括遥测。个别网站可能需要设为允许。",
+        "hagezi-pro-plus": "比 PRO 更严格，也更容易影响应用或网站。",
+        "adguard-mobile": "移动应用使用的广告网络。",
+        "adguard-tracking": "网站统计、计数器和其他跟踪。",
+        "stevenblack": "合并的 hosts 文件，拦截广告和恶意软件。",
+        "anti-ad": "中文网站和应用中的广告与跟踪器。",
+        "easylist-china": "EasyList 针对中文网站的补充。"
+      }
     }
   }
 }

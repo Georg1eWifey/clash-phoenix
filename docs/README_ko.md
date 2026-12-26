@@ -28,6 +28,14 @@ v2.6.1을 Windows 11 PC 한 대(RTX 4070 SUPER)에서 Clash Verge Rev의 Tauri �
 
 공유 링크(`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `wireguard`, `http`, `socks`)나 Base64 목록을 기존 프로필이나 새 프로필에 붙여넣을 수 있어요. 웹 구독 URL은 그대로 구독으로 가져와요. 새 프로필에서는 다른 프로필의 규칙, 규칙 공급자, 프록시 그룹을 복사할 수 있고, 복사된 그룹은 새 프로필의 노드를 써요. 추가한 노드는 구독을 갱신해도 그대로 남고, 프록시 편집에서 볼 수 있으며, 로컬 YAML 파일은 주석까지 포함해 건드리지 않아요.
 
+## 광고 차단
+
+![구독에 AdGuard DNS filter와 EasyList를 추가한 광고 차단 대화상자](ko/ad_blocking.png)
+
+프로필 카드의 ⋮ 메뉴에서 광고 차단을 열면 구독마다 차단 목록을 고를 수 있어요. EasyList, EasyPrivacy, OISD, HaGeZi, AdGuard 등 12개가 준비되어 있고, 다른 Adblock 필터나 hosts 파일, 도메인 목록의 URL도 붙여넣을 수 있어요. Phoenix가 목록을 Mihomo 규칙 세트로 바꿔 매일 갱신하고, 일치하는 도메인을 구독 자체 규칙보다 먼저 거부해요. 허용된 사이트에는 항상 접속할 수 있고, 스위치 하나로 차단을 잠시 멈출 수 있어요.
+
+규칙 모드에서 작동하고 도메인만 볼 수 있어요. YouTube처럼 콘텐츠와 같은 주소에서 오는 광고는 남고, 추적 업체의 자체 웹사이트가 추적기와 함께 차단될 수도 있어요. 프록시 제외 앱은 필터링하지 않아요.
+
 ## 설치
 
 [Releases](https://github.com/Georg1eWifey/clash-phoenix/releases)에서 빌드를 내려받으세요:

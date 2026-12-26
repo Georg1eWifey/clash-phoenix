@@ -260,6 +260,40 @@
       "conflict": "Nama simpul atau grup sudah dipakai. Beri nama unik pada setiap simpul.",
       "noRules": "Profil ini tidak memiliki aturan tersimpan. Pilih sumber lain.",
       "noNodes": "Tambahkan simpul atau penyedia proksi sebelum menyalin aturan."
+    },
+    "adBlock": {
+      "title": "Pemblokiran Iklan",
+      "tabs": {
+        "lists": "Daftar Blokir",
+        "sites": "Situs yang Diizinkan"
+      },
+      "search": "Cari, atau tempel URL daftar",
+      "active": "Blokir iklan dan pelacak",
+      "add": "Tambah",
+      "remove": "Hapus",
+      "entries": "{{count}} entri",
+      "updated": "Diperbarui {{time}}",
+      "customHint": "Daftar Anda sendiri. Mendukung filter Adblock, berkas hosts, dan daftar domain.",
+      "hint": "Berfungsi dalam mode Aturan dan memblokir seluruh domain. Iklan dari alamat yang sama dengan konten, seperti di YouTube, tetap ada.",
+      "sitesHint": "Situs ini dan subdomainnya tetap dapat diakses meskipun diblokir oleh daftar.",
+      "errors": {
+        "download": "Tidak dapat mengunduh daftar",
+        "site": "Masukkan domain seperti example.com"
+      },
+      "lists": {
+        "adguard-dns": "Iklan dan pelacak di aplikasi dan situs web. Menggabungkan aturan AdGuard, EasyList, dan EasyPrivacy. Cocok sebagai daftar pertama.",
+        "easylist": "Daftar paling dikenal untuk memblokir iklan di situs web.",
+        "easyprivacy": "Pelacak dan analitik. Dibuat untuk melengkapi EasyList.",
+        "oisd": "Iklan, pelacak, dan malware, sambil menghindari kerusakan situs.",
+        "hagezi-light": "Iklan, pelacak, dan malware, dengan sedikit efek samping.",
+        "hagezi-pro": "Perlindungan lebih luas, termasuk telemetri. Sesekali sebuah situs perlu diizinkan.",
+        "hagezi-pro-plus": "Lebih ketat daripada PRO dan lebih mungkin mengganggu aplikasi atau situs.",
+        "adguard-mobile": "Jaringan iklan yang dipakai di aplikasi seluler.",
+        "adguard-tracking": "Analitik web, penghitung, dan pelacakan lainnya.",
+        "stevenblack": "Berkas hosts gabungan terhadap iklan dan malware.",
+        "anti-ad": "Iklan dan pelacak di situs dan aplikasi berbahasa Mandarin.",
+        "easylist-china": "Pelengkap EasyList untuk situs web berbahasa Mandarin."
+      }
     }
   }
 }

@@ -271,6 +271,7 @@ impl ProfilesPage {
                 let entries = self.chain_logs.get(&logs.log_key).map_or(&[][..], Vec::as_slice);
                 return render_log_viewer_modal(logs, entries, &self.dialog_focus, window, cx);
             }
+            Some(ProfilesModal::AdBlock(modal)) => return self.render_ad_block(modal, window, cx),
             Some(ProfilesModal::QrCode(qr)) => return render_qr(qr, &self.dialog_focus, window, cx),
             None => match &self.active_view {
                 ActiveView::List => div().into_any_element(),

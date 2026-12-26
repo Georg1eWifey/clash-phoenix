@@ -28,6 +28,14 @@ O seletor de temas tem 22 predefinições com busca e controle pelo teclado, al�
 
 Você pode colar links de compartilhamento (`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `wireguard`, `http`, `socks`) ou uma lista em Base64 em um perfil existente ou em um novo. URLs de assinatura web continuam sendo importadas como assinaturas. Um perfil novo pode copiar as regras, os provedores de regras e os grupos de proxy de outro perfil, e os grupos copiados usam os nós do novo perfil. Os nós adicionados sobrevivem às atualizações de assinatura, aparecem em Editar proxies e deixam os arquivos YAML locais intactos, incluindo comentários.
 
+## Bloqueio de anúncios
+
+![A caixa de diálogo Bloqueio de anúncios com AdGuard DNS filter e EasyList adicionadas a uma assinatura](pt/ad_blocking.png)
+
+Escolha listas de bloqueio para cada assinatura em Bloqueio de anúncios, no menu ⋮ do cartão dela. Há 12 opções, incluindo EasyList, EasyPrivacy, OISD, HaGeZi e AdGuard, e você pode colar a URL de qualquer outro filtro Adblock, arquivo hosts ou lista de domínios. O Phoenix as converte em conjuntos de regras do Mihomo, atualiza tudo diariamente e rejeita os domínios correspondentes antes das regras da própria assinatura. Os sites em Sites permitidos sempre passam, e um botão pausa o bloqueio.
+
+Funciona no modo Regra e só enxerga domínios. Anúncios vindos do mesmo endereço que o conteúdo, como no YouTube, permanecem, e o site de uma empresa de rastreamento pode ser bloqueado junto com seus rastreadores. O que está em Aplicativos sem proxy não é filtrado.
+
 ## Instalação
 
 Baixe um build em [Releases](https://github.com/Georg1eWifey/clash-phoenix/releases):

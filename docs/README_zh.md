@@ -28,6 +28,14 @@ Clash Phoenix 是用 Rust 和 GPUI 写的 Mihomo 原生桌面客户端。这是�
 
 可以把分享链接（`ss`、`ssr`、`vmess`、`vless`、`trojan`、`anytls`、`hysteria`、`hysteria2`、`tuic`、`wireguard`、`http`、`socks`）或 Base64 列表粘贴到已有订阅或新建订阅里。网页订阅链接还是照常按订阅导入。新建订阅时可以复制另一个订阅的规则、规则集和代理组，复制过来的代理组会自动用上新订阅里的节点。添加的节点在更新订阅后不会丢，会出现在「编辑节点」里，也不会改动本地 YAML 文件（注释也会原样保留）。
 
+## 广告拦截
+
+![「广告拦截」对话框，订阅已添加 AdGuard DNS filter 和 EasyList](zh/ad_blocking.png)
+
+在订阅卡片的 ⋮ 菜单里打开「广告拦截」，就能给每个订阅单独选拦截列表。内置 12 个可选，包括 EasyList、EasyPrivacy、OISD、HaGeZi 和 AdGuard，也可以粘贴其他 Adblock 过滤规则、hosts 文件或域名列表的网址。Phoenix 会把它们转成 Mihomo 规则集，每天更新，并在订阅自己的规则之前拒绝匹配的域名。「允许的网站」里的网站始终可以访问，还有一个开关可以随时暂停拦截。
+
+拦截只在规则模式下生效，而且只看域名。和内容来自同一地址的广告（比如 YouTube）拦不掉，跟踪服务公司自己的官网也可能一起被拦。「不走代理的应用」不受影响。
+
 ## 安装
 
 去 [Releases](https://github.com/Georg1eWifey/clash-phoenix/releases) 下载对应版本：

@@ -1,6 +1,6 @@
 [package]
 name = "clash-phoenix"
-version = "2.7.0"
+version = "2.8.0"
 description = "A native GPUI desktop client for Mihomo"
 authors = ["Georg1eWifey", "zzzgydi", "Tunglies", "wonfen", "MystiPanda"]
 license = "GPL-3.0-only"

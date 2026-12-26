@@ -622,7 +622,7 @@ pub(super) const DISPLAY: &[Setting] = &[
     ),
     switch(
         "settings.components.verge.layout.fields.pauseRenderTrafficStatsOnBlur",
-        toggle!(pause_render_traffic_stats_on_blur, true),
+        toggle!(pause_render_traffic_stats_on_blur, false),
     ),
     switch("settings.components.verge.layout.fields.hoverNavigator", HOVER_JUMP)
         .hint("settings.components.verge.layout.tooltips.hoverNavigator"),

@@ -42,6 +42,8 @@ pub struct PrfItem {
     pub selected: Option<Vec<PrfSelected>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub proxy_chains: BTreeMap<String, ProxyChain>,
+    #[serde(skip_serializing_if = "AdBlock::is_empty")]
+    pub ad_block: AdBlock,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extra: Option<PrfExtra>,
     pub updated: Option<usize>,
@@ -58,6 +60,29 @@ pub struct ProxyChain {
     pub name: String,
     pub nodes: Vec<String>,
     pub previous: Option<String>,
+}
+
+/// The blocklists that reject ads and trackers while this profile is in use.
+#[derive(Default, Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct AdBlock {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub paused: bool,
+    /// Ids of built-in lists, or addresses of other ones.
+    pub lists: Vec<String>,
+    /// Domains that stay reachable whatever the lists say.
+    pub allowed: Vec<String>,
+}
+
+impl AdBlock {
+    pub const fn is_empty(&self) -> bool {
+        !self.paused && self.lists.is_empty() && self.allowed.is_empty()
+    }
+
+    /// The lists in effect.
+    pub fn active_lists(&self) -> &[String] {
+        if self.paused { &[] } else { &self.lists }
+    }
 }
 
 #[derive(Default, Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -318,6 +343,23 @@ items:
             serde_json::to_value(serde_yaml_ng::from_str::<IProfiles>("{}")?)?,
             serde_json::json!({"current": null, "items": null})
         );
+        Ok(())
+    }
+
+    #[test]
+    fn only_untouched_ad_blocking_is_left_out_of_the_index() -> Result<(), Box<dyn std::error::Error>> {
+        let untouched = PrfItem::default();
+        assert!(!serde_yaml_ng::to_string(&untouched)?.contains("ad_block"));
+        // Pausing outlives the last list, so that adding one later does not start blocking.
+        let paused = PrfItem {
+            ad_block: AdBlock {
+                paused: true,
+                ..AdBlock::default()
+            },
+            ..PrfItem::default()
+        };
+        let reloaded: PrfItem = serde_yaml_ng::from_str(&serde_yaml_ng::to_string(&paused)?)?;
+        assert_eq!(reloaded.ad_block, paused.ad_block);
         Ok(())
     }
 

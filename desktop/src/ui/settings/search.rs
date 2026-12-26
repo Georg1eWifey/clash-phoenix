@@ -191,11 +191,8 @@ impl Settings {
         };
         let field = kit::row()
             .id("settings-query")
-            .relative()
             .gap_0()
-            .w(px(width))
-            .min_w(px(100.))
-            .h(px(38.))
+            .size_full()
             .rounded(px(4.))
             .px(px(13.))
             .border_1()
@@ -210,6 +207,14 @@ impl Settings {
                     .h(px(35.))
                     .text_size(px(16.)),
             )
+            .on_click(cx.listener(|this, _, window, cx| cx.focus_view(&this.search.input, window)));
+        // Borders are drawn over children, so the label sits beside the field to cover its border.
+        let field = kit::row()
+            .relative()
+            .w(px(width))
+            .min_w(px(100.))
+            .h(px(38.))
+            .child(field)
             .child(
                 div()
                     .absolute()
@@ -217,24 +222,23 @@ impl Settings {
                     .when_else(
                         floating,
                         |d| {
-                            d.left(px(9.))
-                                .top(px(-11.))
+                            d.left(px(11.))
+                                .top(px(-9.))
                                 .px(px(4.))
                                 .bg(cx.theme().sidebar)
                                 .text_size(px(style::TEXT_SM))
                                 .line_height(px(18.))
                         },
                         |d| {
-                            d.left(px(10.))
-                                .right(px(8.))
+                            d.left(px(11.))
+                                .right(px(9.))
                                 .truncate()
                                 .text_size(px(if narrow_search { style::TEXT_MD } else { 16. }))
                                 .line_height(px(24.))
                         },
                     )
                     .child(label),
-            )
-            .on_click(cx.listener(|this, _, window, cx| cx.focus_view(&this.search.input, window)));
+            );
         kit::row()
             .min_w_0()
             .gap(px(8.))

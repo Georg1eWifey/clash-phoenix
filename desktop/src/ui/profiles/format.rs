@@ -30,6 +30,7 @@ pub(super) fn describe_command_failure(failure: &Failure) -> String {
         Some("PROFILE_NO_NODES") => {
             return t!("profiles.modals.nodes.noNodes").to_string();
         }
+        Some("AD_BLOCK_DOWNLOAD_FAILED") => t!("profiles.modals.adBlock.errors.download"),
         Some("PROFILE_SAVE_FAILED") => t!("profiles.modals.profileForm.errors.saveFailed"),
         Some("PROFILE_CREATE_FAILED") => t!("profiles.page.feedback.errors.createFailed"),
         Some("PROFILE_DELETE_FAILED") => t!("profiles.page.feedback.errors.deleteFailed"),

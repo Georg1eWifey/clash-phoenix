@@ -1,3 +1,4 @@
+pub(crate) mod ad_block;
 mod backup;
 mod clash;
 mod config;

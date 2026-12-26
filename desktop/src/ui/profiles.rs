@@ -1,6 +1,7 @@
 use crate::ui::locale::t;
 use crate::ui::style;
 mod actions;
+mod ad_block;
 mod cards;
 mod dialogs;
 mod editor;
@@ -57,6 +58,8 @@ pub(super) struct ProfileCardMeta {
     pub(super) update_interval: Option<u64>,
     pub(super) allow_auto_update: Option<bool>,
     pub(super) auto_update_summary: Option<String>,
+    /// How many blocklists are in effect.
+    pub(super) blocklists: usize,
 }
 
 enum NextUpdateState {
@@ -76,6 +79,7 @@ enum ProfilesModal {
     ConfirmDelete(DeleteConfirmation),
     Logs(LogViewerState),
     QrCode(QrCodeModal),
+    AdBlock(Box<ad_block::AdBlockModal>),
 }
 
 pub(crate) struct ProfilesPage {
@@ -109,6 +113,7 @@ pub(crate) struct ProfilesPage {
     update_errors: HashMap<String, String>,
     deleting_uids: HashSet<String>,
     reorder: kit::AsyncJob,
+    ad_block: ad_block::PendingChange,
 
     switching_uid: Option<String>,
     queued_switch: Option<(String, bool)>,
@@ -192,6 +197,7 @@ impl ProfilesPage {
             update_errors: HashMap::new(),
             deleting_uids: HashSet::new(),
             reorder: Default::default(),
+            ad_block: Default::default(),
             switching_uid: None,
             queued_switch: None,
             batch_mode: false,

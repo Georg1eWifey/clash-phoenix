@@ -248,6 +248,15 @@ fn profile_menu(mut menu: PopupMenu, item: PrfItem, view: &WeakEntity<ProfilesPa
         );
     }
 
+    let blocked_uid = uid.clone();
+    menu = menu.item(menu_item(
+        view,
+        t!("profiles.modals.adBlock.title"),
+        move |this, window, cx| {
+            this.open_ad_block(blocked_uid.clone(), window, cx);
+        },
+    ));
+
     if remote {
         menu = menu.separator();
         for (mode, label) in [
@@ -598,6 +607,21 @@ fn render_header(
 
     if !page.batch_mode {
         let mut right_actions = kit::row().gap(px(2.)).flex_shrink_0().mr(px(-4.));
+        if meta.blocklists > 0 {
+            let blocked_uid = uid.clone();
+            right_actions = right_actions.child(
+                kit::icon_button(
+                    SharedString::from(format!("profile-ad-block-{uid}")),
+                    kit::ButtonIcon::Compact("ShieldRounded", theme.success),
+                    format!("{}: {}", t!("profiles.modals.adBlock.title"), meta.blocklists),
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.open_ad_block(blocked_uid.clone(), window, cx);
+                })),
+            );
+        }
         if meta.is_remote {
             let busy = page.updating_uids.contains(uid);
             let error = page.update_errors.get(uid);

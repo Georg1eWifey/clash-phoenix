@@ -97,6 +97,7 @@ async fn resolve_setup() {
     // The tray ignores most commands until now, and the core only has groups to list since it runs.
     refresh_tray_menu().await;
     feat::network_rules::start().await;
+    feat::ad_block::start();
     Handle::refresh_verge();
     #[cfg(not(target_os = "macos"))]
     let link = std::env::args().nth(1);

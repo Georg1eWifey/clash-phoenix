@@ -260,6 +260,40 @@
       "conflict": "A node or group name is already in use. Give each node a unique name.",
       "noRules": "This profile has no saved rules. Choose another source.",
       "noNodes": "Add nodes or a proxy provider before copying rules."
+    },
+    "adBlock": {
+      "title": "Ad Blocking",
+      "tabs": {
+        "lists": "Blocklists",
+        "sites": "Allowed Sites"
+      },
+      "search": "Search, or paste the URL of a list",
+      "active": "Block ads and trackers",
+      "add": "Add",
+      "remove": "Remove",
+      "entries": "{{count}} entries",
+      "updated": "Updated {{time}}",
+      "customHint": "Your own list. Adblock filters, hosts files and plain domain lists work.",
+      "hint": "Works in Rule mode and blocks whole domains. Ads that come from the same address as the content, such as on YouTube, stay.",
+      "sitesHint": "These sites and their subdomains stay reachable even if a list blocks them.",
+      "errors": {
+        "download": "Could not download the list",
+        "site": "Enter a domain such as example.com"
+      },
+      "lists": {
+        "adguard-dns": "Ads and trackers in apps and on websites. Combines AdGuard, EasyList and EasyPrivacy rules. A good first list.",
+        "easylist": "The best-known ad blocking list, for ads on websites.",
+        "easyprivacy": "Trackers and analytics. Made to go with EasyList.",
+        "oisd": "Ads, trackers and malware, while avoiding broken sites.",
+        "hagezi-light": "Ads, trackers and malware, with few side effects.",
+        "hagezi-pro": "Broader protection, including telemetry. A site may rarely need an exception.",
+        "hagezi-pro-plus": "Stricter than PRO, and more likely to break apps or sites.",
+        "adguard-mobile": "Ad networks used in mobile apps.",
+        "adguard-tracking": "Web analytics, counters and other tracking.",
+        "stevenblack": "A merged hosts file against ads and malware.",
+        "anti-ad": "Ads and trackers on Chinese sites and in Chinese apps.",
+        "easylist-china": "An EasyList supplement for Chinese websites."
+      }
     }
   }
 }

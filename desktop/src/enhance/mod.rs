@@ -85,6 +85,7 @@ async fn get_config_values(profile_uid: &str) -> ConfigValues {
             enable_external_controller,
             speed_test,
             direct_apps,
+            ad_block: Default::default(),
             #[cfg(not(target_os = "windows"))]
             redir_enabled,
             #[cfg(target_os = "linux")]
@@ -220,7 +221,10 @@ pub async fn render_runtime_config(
     profiles: &IProfiles,
 ) -> Result<(Mapping, HashSet<String>, HashMap<String, ResultLog>, DnsOverrideState)> {
     let profile_uid = profiles.current.as_deref().unwrap_or_default();
-    let settings = get_config_values(profile_uid).await;
+    let mut settings = get_config_values(profile_uid).await;
+    if let Ok(item) = profiles.get_item(profile_uid) {
+        settings.render.ad_block = crate::feat::ad_block::render_settings(&item.ad_block).await;
+    }
     let verge = Config::verge().await.latest_arc();
     let profile = collect_profile_items(profiles, &verge).await?;
     let dns_override = DnsOverrideState::new(

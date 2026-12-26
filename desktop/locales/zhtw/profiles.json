@@ -260,6 +260,40 @@
       "conflict": "節點或群組名稱已被使用，請為每個節點設定不同的名稱。",
       "noRules": "此訂閱沒有已儲存的規則，請選擇其他訂閱。",
       "noNodes": "複製規則前，請新增節點或代理集合。"
+    },
+    "adBlock": {
+      "title": "廣告封鎖",
+      "tabs": {
+        "lists": "封鎖清單",
+        "sites": "允許的網站"
+      },
+      "search": "搜尋，或貼上清單的網址",
+      "active": "封鎖廣告和追蹤器",
+      "add": "新增",
+      "remove": "移除",
+      "entries": "{{count}} 筆",
+      "updated": "更新於 {{time}}",
+      "customHint": "您自己的清單，支援 Adblock 過濾規則、hosts 檔案和網域清單。",
+      "hint": "僅在規則模式下生效，依網域封鎖。與內容來自同一位址的廣告（例如 YouTube）無法封鎖。",
+      "sitesHint": "即使清單封鎖了這些網站及其子網域，它們仍可存取。",
+      "errors": {
+        "download": "無法下載清單",
+        "site": "請輸入網域，例如 example.com"
+      },
+      "lists": {
+        "adguard-dns": "封鎖應用程式和網站中的廣告與追蹤器，合併了 AdGuard、EasyList 和 EasyPrivacy 規則，適合作為首選。",
+        "easylist": "最知名的廣告封鎖清單，針對網頁廣告。",
+        "easyprivacy": "封鎖追蹤器和統計分析，與 EasyList 搭配使用。",
+        "oisd": "封鎖廣告、追蹤器和惡意軟體，並盡量避免影響網站。",
+        "hagezi-light": "封鎖廣告、追蹤器和惡意軟體，副作用較少。",
+        "hagezi-pro": "保護範圍更廣，包括遙測。個別網站可能需要設為允許。",
+        "hagezi-pro-plus": "比 PRO 更嚴格，也更容易影響應用程式或網站。",
+        "adguard-mobile": "行動應用程式使用的廣告聯播網。",
+        "adguard-tracking": "網站統計、計數器和其他追蹤。",
+        "stevenblack": "合併的 hosts 檔案，封鎖廣告和惡意軟體。",
+        "anti-ad": "中文網站和應用程式中的廣告與追蹤器。",
+        "easylist-china": "EasyList 針對中文網站的補充。"
+      }
     }
   }
 }

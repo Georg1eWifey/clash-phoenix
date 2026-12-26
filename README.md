@@ -28,6 +28,14 @@ The theme picker has 22 presets with search and keyboard control, plus custom th
 
 You can paste share links (`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `wireguard`, `http`, `socks`) or a Base64 list into an existing profile or a new one. Web subscription URLs still import as subscriptions. A new profile can copy the rules, rule providers, and proxy groups of another profile, and the copied groups use the new profile's nodes. Added nodes survive subscription refreshes, show up under Edit Proxies, and leave local YAML files unchanged, comments included.
 
+## Ad blocking
+
+![The Ad Blocking dialog with AdGuard DNS filter and EasyList added to a subscription](docs/ad_blocking.png)
+
+Pick blocklists for each subscription under Ad Blocking in the ⋮ menu of its card. There are 12 to choose from, including EasyList, EasyPrivacy, OISD, HaGeZi, and AdGuard, and you can paste the URL of any other Adblock filter, hosts file, or domain list. Phoenix turns them into Mihomo rule sets, renews them daily, and rejects matching domains ahead of the subscription's own rules. Sites under Allowed Sites always get through, and one switch pauses the blocking.
+
+It works in Rule mode and only sees domains. Ads served from the same address as the content, such as on YouTube, stay, and a tracking company's own website can be blocked along with its trackers. Apps under Apps Without Proxy aren't filtered.
+
 ## Install
 
 Download a build from [Releases](https://github.com/Georg1eWifey/clash-phoenix/releases):

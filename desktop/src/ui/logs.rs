@@ -173,6 +173,16 @@ fn truncate_utf8(text: &str, max_bytes: usize) -> SharedString {
     out.into()
 }
 
+/// The message as one line, since a line break would draw over the next row.
+/// Byte offsets stay the same, so search matches in `text` still apply.
+fn single_line(text: &SharedString) -> SharedString {
+    if text.contains(['\r', '\n']) {
+        text.replace(['\r', '\n'], " ").into()
+    } else {
+        text.clone()
+    }
+}
+
 fn parse_logfmt_fields(raw: &str) -> Option<(Option<String>, Option<String>, Option<String>)> {
     let mut time = None;
     let mut level = None;
@@ -1057,22 +1067,21 @@ impl Logs {
         let copy_label = t!("shared.actions.copy");
         let list_focus = self.list_focus.clone();
 
+        let line = single_line(&entry.text);
         let message = if self.filter.is_active() {
             let ranges = self.filter.match_ranges(&entry.text);
             if ranges.is_empty() {
-                entry.text.clone().into_any_element()
+                line.into_any_element()
             } else {
                 let style = HighlightStyle {
                     background_color: Some(theme.primary.opacity(0.24)),
                     ..Default::default()
                 };
                 let highlights = ranges.into_iter().map(|range| (range, style));
-                StyledText::new(entry.text.clone())
-                    .with_highlights(highlights)
-                    .into_any_element()
+                StyledText::new(line).with_highlights(highlights).into_any_element()
             }
         } else {
-            entry.text.clone().into_any_element()
+            line.into_any_element()
         };
 
         let owner = cx.weak_entity();
@@ -1514,6 +1523,16 @@ mod tests {
         assert_eq!(plain.level, LogLevel::Fatal);
         assert_eq!(plain.time.as_ref(), "");
         assert_eq!(plain.text.as_ref(), "thread panic: unexpected EOF");
+    }
+
+    #[test]
+    fn a_message_with_line_breaks_is_shown_as_one_line_of_the_same_length() {
+        let raw = r#"level=warning msg="dial error: 中 timeout\nconnect failed\r\ntimeout""#;
+        let entry = Entry::from_snapshot(1, raw.to_owned());
+        assert!(entry.text.contains('\n'));
+        let line = single_line(&entry.text);
+        assert!(!line.contains(['\r', '\n']));
+        assert_eq!(line.len(), entry.text.len());
     }
 
     #[test]
