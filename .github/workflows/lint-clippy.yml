@@ -2,6 +2,15 @@ name: Clippy Lint
 
 on:
   pull_request:
+  # Pull requests only restore caches, so main has to build them whenever their key changes.
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - '**/Cargo.toml'
+      - rust-toolchain.toml
+      - .cargo/**
+      - .github/workflows/lint-clippy.yml
   schedule:
     - cron: '27 3 * * 1'
   workflow_dispatch:
@@ -24,15 +33,15 @@ jobs:
     outputs:
       matrix: ${{ steps.scope.outputs.matrix }}
       desktop: ${{ steps.scope.outputs.desktop }}
+      desktop_matrix: ${{ steps.scope.outputs.desktop_matrix }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
       - &rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
+        name: Install the pinned Rust toolchain
+        run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: xtask
@@ -52,14 +61,22 @@ jobs:
           else
             args=(--all)
           fi
-          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+          if [[ "$GITHUB_EVENT_NAME" != pull_request && "$GITHUB_EVENT_NAME" != push ]]; then
             args+=(--deep)
           fi
           cargo xtask check scope "${args[@]}" --output "$RUNNER_TEMP/plan.json"
-          # Without MACOS_RUNNER, the macOS lint on Linux is the only check of that code.
-          jq -r --arg macos "$MACOS_RUNNER" '
+          # Without MACOS_RUNNER, the macOS lint on Linux is the only check of that code. Hosted macOS
+          # runners often have no capacity, so they must not gate pull requests.
+          jq -r --arg macos "$MACOS_RUNNER" --arg event "$GITHUB_EVENT_NAME" '
             .matrix |= map(if .os | startswith("macos") then select($macos != "") | .os = $macos else . end) |
-            "matrix=\(.matrix)", "desktop=\(.desktop)", "boundaries=\(.boundaries)", "format=\(.format // "")"' \
+            .desktop as $scope |
+            (["windows-latest", "ubuntu-22.04"] +
+              (if $macos != "" and $event != "pull_request" and $event != "push" then [$macos] else [] end)) as $systems |
+            [$systems[] as $os | ("lint", "test") as $task |
+              select($scope == "validate" or $task == "lint" or $os == "windows-latest") |
+              {os: $os, task: $task}] as $desktop |
+            "matrix=\(.matrix)", "desktop=\($scope)", "desktop_matrix=\($desktop)",
+            "boundaries=\(.boundaries)", "format=\(.format // "")"' \
             "$RUNNER_TEMP/plan.json" >> "$GITHUB_OUTPUT"
       - name: Check crate boundaries
         if: steps.scope.outputs.boundaries == 'true'
@@ -80,6 +97,8 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     env:
+      # Nothing here reads debug info, which slows down linking and fills the cache.
+      CARGO_PROFILE_DEV_DEBUG: 0
       # Space-separated workspace package names from the plan.
       PACKAGES: ${{ join(matrix.packages, ' ') }}
     defaults:
@@ -103,32 +122,40 @@ jobs:
         run: cargo xtask check crate $PACKAGES --task test
 
   desktop:
+    name: Desktop ${{ matrix.task }} (${{ matrix.os }})
     needs: plan
     if: needs.plan.outputs.desktop != 'none'
     strategy:
       fail-fast: false
       matrix:
-        # Hosted macOS runners often have no capacity, so they must not gate pull requests.
-        os: ${{ fromJSON(github.event_name != 'pull_request' && vars.MACOS_RUNNER != '' && format('["windows-latest", "ubuntu-22.04", "{0}"]', vars.MACOS_RUNNER) || '["windows-latest", "ubuntu-22.04"]') }}
+        # Clippy and tests share almost no build output, so they run side by side.
+        include: ${{ fromJSON(needs.plan.outputs.desktop_matrix) }}
     runs-on: ${{ matrix.os }}
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - *checkout
       - *rust
-      - *cache
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.task }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: bash scripts/release/linux-deps.sh
       - name: Check desktop
+        if: matrix.task == 'lint'
         run: cargo xtask check desktop --task check
       - name: Run Clippy
-        if: needs.plan.outputs.desktop == 'validate'
+        if: matrix.task == 'lint' && needs.plan.outputs.desktop == 'validate'
         run: cargo xtask check desktop --task clippy
-      - name: Run desktop tests
-        if: needs.plan.outputs.desktop == 'validate' || runner.os == 'Windows'
-        run: cargo xtask check desktop --task test
+      # Scans the source text, so one system covers it.
       - name: Run Logging Check
-        if: needs.plan.outputs.desktop == 'validate'
+        if: matrix.task == 'lint' && needs.plan.outputs.desktop == 'validate' && runner.os == 'Linux'
         run: cargo xtask check desktop --task logging
+      - name: Run desktop tests
+        if: matrix.task == 'test'
+        run: cargo xtask check desktop --task test
 
   macos-lint:
     name: macOS lint
