@@ -85,9 +85,7 @@
         "unknown": "Unknown"
       },
       "errors": {
-        "load": "فشل الحصول على معلومات الـ IP",
-        "loadWithDetails": "تعذّر الحصول على معلومات IP: {{message}}",
-        "noServices": "لا توجد خدمات كشف IP متاحة"
+        "load": "فشل الحصول على معلومات الـ IP"
       }
     },
     "currentProxy": {
@@ -135,12 +133,10 @@
       "patterns": {
         "minutes": "{{time}} Minutes"
       },
-      "unknownTime": "وقت غير معروف",
       "chartStyles": {
         "smooth": "ناعم",
         "linear": "خطي"
-      },
-      "diagnostics": "النقاط: {{points}} | مضغوط: {{compressed}} | الإطارات/ث: {{fps}}"
+      }
     },
     "clashMode": {
       "errors": {

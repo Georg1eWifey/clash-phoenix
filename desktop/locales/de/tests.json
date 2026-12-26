@@ -3,7 +3,6 @@
     "actions": {
       "testAll": "Alle testen"
     },
-    "title": "Testen",
     "description": "Websites, die von der Testseite und der Testkarte auf der Startseite geprüft werden"
   },
   "components": {
@@ -20,15 +19,11 @@
         "edit": "Test bearbeiten"
       },
       "fields": {
-        "url": "Test-URL",
         "icon": "Symbol (URL oder SVG, optional)"
       },
       "errors": {
         "nameRequired": "Namen eingeben",
-        "urlRequired": "Test-URL eingeben",
-        "invalidSvg": "Das Symbol ist kein gültiges SVG",
-        "uidMissing": "Die Kennung des Testelements fehlt",
-        "saveFailed": "Testelement konnte nicht gespeichert werden"
+        "urlRequired": "Test-URL eingeben"
       }
     }
   },
@@ -51,11 +46,6 @@
     "page": {
       "actions": {
         "testing": "Wird getestet..."
-      },
-      "empty": "Keine Entsperrungstests vorhanden",
-      "messages": {
-        "detectionFailedWithName": "Erkennung für {{name}} fehlgeschlagen",
-        "detectionTimeout": "Erkennung fehlgeschlagen oder Zeitüberschreitung"
       },
       "title": "Entsperrungstest",
       "summary": "{{count}} von {{total}} verfügbar"

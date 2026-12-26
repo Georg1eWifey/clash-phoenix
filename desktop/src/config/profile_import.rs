@@ -2,7 +2,7 @@
 use super::{IProfiles, PrfItem, mihomo_yaml, rules::RuleMetadata};
 use anyhow::{Context as _, Result, ensure};
 use phoenix_config_render::{SeqMap, add_local_nodes, copy_routing, new_nodes};
-use phoenix_subscription::share_links;
+use phoenix_profile::subscription::share_links;
 use serde_yaml_ng::{Mapping, Value};
 use std::path::Path;
 use tristr::alias::String;

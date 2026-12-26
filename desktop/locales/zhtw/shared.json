@@ -7,13 +7,11 @@
     "delete": "刪除",
     "edit": "編輯",
     "new": "新增",
-    "enable": "啟用",
     "upgrade": "升級內核",
     "restart": "重啟內核",
     "resetToDefault": "重設為預設值",
     "refresh": "重整",
     "retry": "重試",
-    "refreshPage": "重新整理頁面",
     "showDetails": "顯示詳情",
     "hideDetails": "隱藏詳情",
     "listView": "列表檢視",
@@ -32,7 +30,6 @@
   "labels": {
     "updateAt": "更新於",
     "timeout": "逾時",
-    "icon": "圖示",
     "name": "名稱",
     "readOnly": "唯讀",
     "expireTime": "到期時間",
@@ -40,7 +37,6 @@
     "usedTotal": "已使用 / 總量",
     "from": "來自",
     "password": "密碼",
-    "retryAttempts": "重試次數",
     "downloaded": "下載量",
     "uploaded": "上傳量",
     "unsaved": "未儲存"
@@ -48,7 +44,6 @@
   "statuses": {
     "enabled": "已啟用",
     "disabled": "已停用",
-    "saving": "儲存中...",
     "empty": "空空如也",
     "loading": "載入中...",
     "unsaved": "未儲存的變更",
@@ -86,19 +81,7 @@
   },
   "feedback": {
     "errors": {
-      "unexpected": "發生了一些問題",
-      "label": "錯誤",
-      "unknown": "未知錯誤",
-      "details": "錯誤詳情",
-      "stack": "錯誤堆疊",
-      "trafficUnavailable": "流量資料暫時無法使用",
-      "operationFailed": "操作失敗",
-      "trafficStats": "流量統計錯誤",
-      "trafficStatsDescription": "流量統計元件發生錯誤，已停用以避免當機。"
-    },
-    "notices": {
-      "raw": "{{message}}",
-      "prefixedRaw": "{{prefix}} {{message}}"
+      "label": "錯誤"
     },
     "notifications": {
       "importSuccess": "匯入設定檔成功",
@@ -110,8 +93,7 @@
       "common": {
         "copySuccess": "複製成功",
         "saveSuccess": "設定儲存完成",
-        "saveFailed": "設定儲存失敗",
-        "refreshFailed": "重整失敗"
+        "saveFailed": "設定儲存失敗"
       }
     },
     "validation": {
@@ -140,7 +122,6 @@
   "filters": {
     "logLevels": {
       "all": "ALL",
-      "debug": "DEBUG",
       "info": "INFO",
       "warn": "WARN",
       "error": "ERROR"

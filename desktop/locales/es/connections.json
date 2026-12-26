@@ -28,8 +28,7 @@
       "closeConnection": "Cerrar conexión"
     },
     "columnManager": {
-      "title": "Columnas",
-      "dragHandle": "Drag handle"
+      "title": "Columnas"
     }
   },
   "ruleDialog": {
@@ -47,7 +46,6 @@
     "applyFailed": "The rule could not be applied. Your selection has been kept.",
     "unsupportedValue": "This value contains characters that cannot be used in a quick rule.",
     "saved": "Rule saved and configuration applied.",
-    "noMetadata": "This connection has no domain, process or IP information for configuring a rule.",
     "noProfile": "No active profile with an editable rule extension is available.",
     "entry": "Configure rule…",
     "modifyTitle": "Modify rule",

@@ -3,8 +3,10 @@ use crate::{
     config::{Config, IVerge},
     core::traffic_history::{self, Bytes, Group, Period, Route},
     ui::{
-        kit::{button, column, empty, error, material, muted, row, run, tr},
-        streams::bytes,
+        format,
+        kit::{button, column, empty, error, material, muted, row, run},
+        locale::t,
+        style,
     },
     utils::window_manager::{WindowManager, WindowState},
 };
@@ -69,7 +71,7 @@ fn filtered(
 
 fn picker<T: Copy + Eq + 'static, const N: usize>(
     id: &'static str,
-    choices: [(T, String); N],
+    choices: [(T, gpui::SharedString); N],
     selected: T,
     set: fn(&mut History, T),
     cx: &Context<Connections>,
@@ -112,9 +114,9 @@ fn amounts(value: Bytes, cx: &Context<Connections>) -> Div {
     row()
         .gap_2()
         .flex_shrink_0()
-        .child(div().text_size(px(13.)).child(bytes(value.total())))
-        .child(muted(format!("↓ {}", bytes(value.down)), cx).text_color(cx.theme().chart_1))
-        .child(muted(format!("↑ {}", bytes(value.up)), cx).text_color(cx.theme().chart_2))
+        .child(div().text_size(px(style::TEXT_MD)).child(format::bytes(value.total())))
+        .child(muted(format!("↓ {}", format::bytes(value.down)), cx).text_color(cx.theme().chart_1))
+        .child(muted(format!("↑ {}", format::bytes(value.up)), cx).text_color(cx.theme().chart_2))
 }
 
 impl Connections {
@@ -147,10 +149,10 @@ impl Connections {
         h.generation = h.generation.wrapping_add(1);
         let (generation, period, group, route) = (h.generation, h.period, h.group, h.route);
         let filter = self.filter.clone();
-        let other = tr("connections.usage.other", "Other");
+        let other = t!("connections.usage.other");
         let unknown = match group {
-            Group::Apps => tr("connections.usage.unknownApp", "Unknown app"),
-            Group::Sites => "—".to_owned(),
+            Group::Apps => t!("connections.usage.unknownApp"),
+            Group::Sites => "—".into(),
         };
         run(
             cx,
@@ -192,7 +194,7 @@ impl Connections {
             cx,
             async move {
                 if let Some(enabled) = enabled {
-                    crate::cmd::patch_verge_config(IVerge {
+                    crate::feat::patch_verge_config(IVerge {
                         enable_traffic_history: Some(enabled),
                         ..IVerge::default()
                     })
@@ -220,16 +222,14 @@ impl Connections {
         let h = &self.history;
         let enabled = h.enabled;
         let toggle = if enabled {
-            tr("connections.usage.stop", "Stop recording")
+            t!("connections.usage.stop")
         } else {
-            tr("connections.usage.start", "Start recording")
+            t!("connections.usage.start")
         };
         let actions = row()
             .flex_wrap()
             .gap_2()
-            .when(!enabled, |d| {
-                d.child(muted(tr("connections.usage.off", "Recording is off"), cx))
-            })
+            .when(!enabled, |d| d.child(muted(t!("connections.usage.off"), cx)))
             .child(
                 button("record-traffic", toggle)
                     .when(!enabled, |b| b.primary())
@@ -237,7 +237,7 @@ impl Connections {
                     .on_click(cx.listener(move |view, _, _, cx| view.change_history(Some(!enabled), cx))),
             )
             .child(
-                button("clear-history", tr("connections.usage.clear", "Clear history"))
+                button("clear-history", t!("connections.usage.clear"))
                     .ghost()
                     .disabled(h.busy)
                     .on_click(cx.listener(|view, _, _, cx| {
@@ -248,27 +248,16 @@ impl Connections {
         column()
             .gap_1()
             .flex_shrink_0()
-            .when(!enabled, |d| {
-                d.child(muted(
-                    tr(
-                        "connections.usage.privacy",
-                        "History lists visited sites and apps and stays on this PC for 30 days.",
-                    ),
-                    cx,
-                ))
-            })
+            .when(!enabled, |d| d.child(muted(t!("connections.usage.privacy"), cx)))
             .when_else(
                 h.confirm,
                 |d| {
                     d.child(
                         row()
                             .flex_wrap()
-                            .child(muted(
-                                tr("connections.usage.confirm", "Delete all recorded traffic history?"),
-                                cx,
-                            ))
+                            .child(muted(t!("connections.usage.confirm"), cx))
                             .child(
-                                button("cancel-clear", tr("shared.actions.cancel", "Cancel")).on_click(cx.listener(
+                                button("cancel-clear", t!("shared.actions.cancel")).on_click(cx.listener(
                                     |view, _, _, cx| {
                                         view.history.confirm = false;
                                         cx.notify();
@@ -276,7 +265,7 @@ impl Connections {
                                 )),
                             )
                             .child(
-                                button("confirm-clear", tr("shared.actions.confirm", "Confirm"))
+                                button("confirm-clear", t!("shared.actions.confirm"))
                                     .danger()
                                     .on_click(cx.listener(|view, _, _, cx| view.change_history(None, cx))),
                             ),
@@ -291,9 +280,9 @@ impl Connections {
                     .child(picker(
                         "usage-period",
                         [
-                            (Period::Today, tr("connections.usage.today", "Today")),
-                            (Period::Week, tr("connections.usage.week", "7 days")),
-                            (Period::Month, tr("connections.usage.month", "30 days")),
+                            (Period::Today, t!("connections.usage.today")),
+                            (Period::Week, t!("connections.usage.week")),
+                            (Period::Month, t!("connections.usage.month")),
                         ],
                         h.period,
                         |h, period| h.period = period,
@@ -302,8 +291,8 @@ impl Connections {
                     .child(picker(
                         "usage-group",
                         [
-                            (Group::Sites, tr("connections.usage.sites", "Sites")),
-                            (Group::Apps, tr("connections.usage.apps", "Apps")),
+                            (Group::Sites, t!("connections.usage.sites")),
+                            (Group::Apps, t!("connections.usage.apps")),
                         ],
                         h.group,
                         |h, group| h.group = group,
@@ -312,9 +301,9 @@ impl Connections {
                     .child(picker(
                         "usage-route",
                         [
-                            (Route::All, tr("connections.usage.all", "All")),
-                            (Route::Proxied, tr("connections.usage.proxied", "Proxied only")),
-                            (Route::Direct, tr("connections.usage.direct", "Direct only")),
+                            (Route::All, t!("connections.usage.all")),
+                            (Route::Proxied, t!("connections.usage.proxied")),
+                            (Route::Direct, t!("connections.usage.direct")),
                         ],
                         h.route,
                         |h, route| h.route = route,
@@ -322,20 +311,14 @@ impl Connections {
                     )),
             )
             .when(h.group == Group::Apps && h.lookup_disabled, |d| {
-                d.child(muted(
-                    tr(
-                        "connections.usage.lookupOff",
-                        "Process lookup is turned off in the configuration.",
-                    ),
-                    cx,
-                ))
+                d.child(muted(t!("connections.usage.lookupOff"), cx))
             })
             .child(
                 row()
                     .justify_between()
                     .flex_wrap()
                     .py_1()
-                    .child(tr("connections.usage.total", "Total"))
+                    .child(t!("connections.usage.total"))
                     .child(amounts(h.total, cx)),
             )
     }
@@ -392,13 +375,7 @@ impl Connections {
                     )
                 },
             )
-            .child(
-                muted(
-                    tr("connections.usage.sampling", "Very short connections may be missed."),
-                    cx,
-                )
-                .flex_shrink_0(),
-            )
+            .child(muted(t!("connections.usage.sampling"), cx).flex_shrink_0())
     }
 }
 
@@ -408,10 +385,7 @@ mod tests {
 
     #[test]
     fn search_includes_localized_names_and_limits_sorted_totals() {
-        let filter = Filter::Plain {
-            query: "app".into(),
-            case_sensitive: false,
-        };
+        let filter = Filter::plain("app", false);
         let items = vec![
             (None, Bytes { down: 90, up: 5 }),
             (Some("App".into()), Bytes { down: 12, up: 0 }),

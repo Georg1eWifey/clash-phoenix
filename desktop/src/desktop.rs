@@ -75,6 +75,7 @@ pub(crate) enum WindowAction {
 
 enum Event {
     Main(Box<dyn FnOnce() + Send>),
+    PrepareGraphics,
     Clipboard(String, oneshot::Sender<()>),
     Window(WindowAction, Option<oneshot::Sender<bool>>),
     Changed(FrontendEvent),
@@ -202,6 +203,10 @@ pub(crate) async fn copy_text(text: String) -> Result<()> {
     let (tx, rx) = oneshot::channel();
     send(Event::Clipboard(text, tx))?;
     Ok(rx.await?)
+}
+
+pub(crate) fn prepare_graphics() {
+    let _ = send(Event::PrepareGraphics);
 }
 
 pub(crate) fn window(action: WindowAction) {
@@ -391,6 +396,11 @@ pub(crate) fn run() -> ExitCode {
             while let Ok(event) = rx.recv().await {
                 match event {
                     Event::Main(callback) => callback(),
+                    Event::PrepareGraphics => {
+                        if desktop.main.is_none() && desktop.graphics.is_none() {
+                            desktop.graphics = Some(attach_graphics(cx));
+                        }
+                    }
                     Event::Clipboard(text, ack) => {
                         cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
                         let _ = ack.send(());
@@ -496,6 +506,7 @@ pub(crate) fn run() -> ExitCode {
 
 #[derive(Default)]
 struct Desktop {
+    graphics: Option<Task<Result<()>>>,
     main: Option<(WindowHandle<Root>, Entity<Workspace>)>,
     pending: std::collections::VecDeque<(String, bool)>,
     next_page: Option<crate::ui::Page>,
@@ -583,7 +594,7 @@ impl Desktop {
         });
         // The model loads on the runtime meanwhile. A platform that cannot switch modes is
         // already connected, so only a failed open is an error.
-        let graphics = attach_graphics(cx).await;
+        let graphics = self.graphics.take().unwrap_or_else(|| attach_graphics(cx)).await;
         #[cfg(feature = "ui-test")]
         milestone("renderer.ready");
         let (snapshot, geometry, preferences) = model.await?;
@@ -786,6 +797,23 @@ fn set_visible(window: &Window, visible: bool) -> bool {
         ShowWindow(hwnd, mode);
     }
     true
+}
+
+/// GPUI's `zoom_window` only ever maximizes on Windows.
+#[cfg(windows)]
+pub(crate) fn toggle_maximized(window: &Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SW_MAXIMIZE, SW_RESTORE, ShowWindowAsync};
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return;
+    };
+    let mode = if window.is_maximized() { SW_RESTORE } else { SW_MAXIMIZE };
+    // The borrowed HWND is live for this call. Resizing asynchronously keeps it out of the GPUI
+    // update that handles the click.
+    unsafe { ShowWindowAsync(handle.hwnd.get() as _, mode) };
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]

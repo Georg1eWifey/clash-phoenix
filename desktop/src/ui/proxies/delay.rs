@@ -126,7 +126,6 @@ impl Target {
 }
 
 pub(in crate::ui) struct ActiveBatch {
-    pub(in crate::ui) run_id: u64,
     pub(in crate::ui) completed: usize,
     pub(in crate::ui) total: usize,
     pub(in crate::ui) control: Arc<BatchControl>,

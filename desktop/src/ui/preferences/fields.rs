@@ -1,566 +1,898 @@
-//! Field descriptors binding snapshot values to Verge patches.
+//! Every preference, described once. A line in one of the tables below is enough for a setting to
+//! be shown, loaded, validated, saved and reverted.
 
+use std::hash::{Hash, Hasher};
+
+use gpui::SharedString;
+
+use super::model::{NAV_ITEMS, SelectOption, is_valid_http_url};
 use crate::{
     config::IVerge,
     feat::{latency, speed_test},
-    ui::kit,
+    ui::{
+        format::template,
+        locale::{t, tr_dynamic, validate_key as key},
+    },
 };
 
-use super::theme::scheme;
+/// A switch, on or off by default.
+#[derive(Clone, Copy)]
+pub(super) struct Toggle {
+    pub(super) key: &'static str,
+    default: bool,
+    get: fn(&IVerge) -> Option<bool>,
+    pub(super) patch: fn(bool) -> IVerge,
+}
 
-use super::model::{
-    self, MAX_DELAY_INTERVAL_MINUTES, MAX_HOVER_DELAY_MS, MAX_LIGHTWEIGHT_MINUTES, MAX_LOG_MAX_COUNT,
-    MAX_LOG_MAX_SIZE_KB, MIN_DELAY_INTERVAL_MINUTES, MIN_LIGHTWEIGHT_MINUTES, MIN_LOG_MAX_COUNT, MIN_LOG_MAX_SIZE_KB,
-    PreferencesSnapshot, SelectOption, THEME_COLOR_DEFS,
-};
+impl Toggle {
+    pub(super) fn value(self, verge: &IVerge) -> bool {
+        (self.get)(verge).unwrap_or(self.default)
+    }
+}
 
-macro_rules! toggles {
-    ($($(#[$meta:meta])* $variant:ident => $field:ident),* $(,)?) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-        pub(super) enum Toggle {
-            $($(#[$meta])* $variant),*
-        }
-
-        impl Toggle {
-            pub(super) const fn key(self) -> &'static str {
-                match self { $($(#[$meta])* Self::$variant => stringify!($field)),* }
-            }
-
-            pub(super) const fn get(self, snapshot: &PreferencesSnapshot) -> bool {
-                match self { $($(#[$meta])* Self::$variant => snapshot.$field),* }
-            }
-
-            pub(super) const fn set(self, snapshot: &mut PreferencesSnapshot, value: bool) {
-                match self { $($(#[$meta])* Self::$variant => snapshot.$field = value),* }
-            }
-
-            pub(super) fn payload(self, value: bool) -> IVerge {
-                match self {
-                    $($(#[$meta])* Self::$variant => IVerge { $field: Some(value), ..IVerge::default() }),*
-                }
-            }
+macro_rules! toggle {
+    ($field:ident, $default:literal) => {
+        Toggle {
+            key: stringify!($field),
+            default: $default,
+            get: |verge| verge.$field,
+            patch: |on| IVerge {
+                $field: Some(on),
+                ..IVerge::default()
+            },
         }
     };
 }
 
-toggles! {
-    AutoLaunch => enable_auto_launch,
-    SilentStart => enable_silent_start,
-    StartWithoutProxy => start_without_system_proxy,
-    AutoCheckUpdate => auto_check_update,
-    AutoLightweight => enable_auto_light_weight_mode,
-    TrafficHistory => enable_traffic_history,
-    AutoCloseConnection => auto_close_connection,
-    AutoSwitchSelector => auto_switch_selector_group,
-    BuiltinEnhanced => enable_builtin_enhanced,
-    HoverJump => enable_hover_jump_navigator,
-    AutoDelay => enable_auto_delay_detection,
-    GlobalHotkey => enable_global_hotkey,
-    HotkeyNotification => enable_hotkey_notification,
-    SpeedTest => enable_speed_test,
-    TrafficGraph => traffic_graph,
-    MemoryUsage => enable_memory_usage,
-    GroupIcon => enable_group_icon,
-    PauseOnBlur => pause_render_traffic_stats_on_blur,
-    CollapseNavbar => collapse_navbar,
-    TrayInlineModes => tray_inline_outbound_modes,
-    #[cfg(target_os = "macos")]
-    TraySpeed => enable_tray_speed,
+#[derive(Clone, Copy)]
+pub(super) enum Label {
+    Text(&'static str),
+    Key(&'static str),
+    /// How long logs are kept.
+    Days(&'static str),
 }
 
-/// Fields chosen from a fixed option list, rendered as a select or segmented control.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) enum Choice {
-    Language,
-    EnvType,
-    StartPage,
-    LogoAction,
-    AppLogLevel,
-    AutoLogClean,
-    #[cfg(not(target_os = "linux"))]
-    TrayEvent,
-    MenuIcon,
-    NoticePosition,
-    ProxyColumns,
-    TrayProxyGroups,
-    #[cfg(target_os = "macos")]
-    TrayIcon,
+impl Label {
+    fn show(self) -> SharedString {
+        match self {
+            Self::Text(text) => text.into(),
+            Self::Key(key) => tr_dynamic(key),
+            Self::Days(days) => template(
+                &t!("settings.modals.misc.options.autoLogClean.retainDays"),
+                &[("{{n}}", days)],
+            )
+            .into(),
+        }
+    }
+}
+
+/// A stored value and what it is called.
+type Choosable = (&'static str, Label);
+
+const fn plain(value: &'static str, text: &'static str) -> Choosable {
+    (value, Label::Text(text))
+}
+
+const fn keyed(value: &'static str, label: &'static str) -> Choosable {
+    (value, Label::Key(key(label)))
+}
+
+const fn days(value: &'static str, days: &'static str) -> Choosable {
+    (value, Label::Days(days))
+}
+
+/// One of a fixed list of values. A missing or unknown value reads as the default.
+#[derive(Clone, Copy)]
+pub(super) struct Choice {
+    pub(super) key: &'static str,
+    default: &'static str,
+    options: &'static [Choosable],
+    get: fn(&IVerge) -> Option<String>,
+    pub(super) patch: fn(&str) -> IVerge,
 }
 
 impl Choice {
-    /// Choices rendered through a dropdown (the rest use segmented buttons).
-    pub(super) fn selects() -> Vec<Self> {
-        #[allow(unused_mut, reason = "tray event is unavailable on Linux")]
-        let mut list = vec![
-            Self::Language,
-            Self::EnvType,
-            Self::StartPage,
-            Self::LogoAction,
-            Self::AppLogLevel,
-            Self::AutoLogClean,
-            Self::MenuIcon,
-            Self::NoticePosition,
-            Self::ProxyColumns,
-            Self::TrayProxyGroups,
-        ];
-        #[cfg(not(target_os = "linux"))]
-        list.push(Self::TrayEvent);
-        list
+    pub(super) fn value(self, verge: &IVerge) -> &'static str {
+        (self.get)(verge)
+            .and_then(|stored| self.option(&stored))
+            .unwrap_or(self.default)
     }
 
-    pub(super) const fn key(self) -> &'static str {
-        match self {
-            Self::Language => "language",
-            Self::EnvType => "env_type",
-            Self::StartPage => "start_page",
-            Self::LogoAction => "logo_action",
-            Self::AppLogLevel => "app_log_level",
-            Self::AutoLogClean => "auto_log_clean",
-            #[cfg(not(target_os = "linux"))]
-            Self::TrayEvent => "tray_event",
-            Self::MenuIcon => "menu_icon",
-            Self::NoticePosition => "notice_position",
-            Self::ProxyColumns => "proxy_layout_column",
-            Self::TrayProxyGroups => "tray_proxy_groups_display_mode",
-            #[cfg(target_os = "macos")]
-            Self::TrayIcon => "tray_icon",
-        }
+    pub(super) fn option(self, value: &str) -> Option<&'static str> {
+        self.options
+            .iter()
+            .map(|(option, _)| *option)
+            .find(|option| *option == value)
     }
 
     pub(super) fn options(self) -> Vec<SelectOption> {
-        match self {
-            Self::Language => model::language_options(),
-            Self::EnvType => model::env_type_options(),
-            Self::StartPage => model::start_page_options(),
-            Self::LogoAction => model::logo_action_options(),
-            Self::AppLogLevel => model::app_log_level_options(),
-            Self::AutoLogClean => model::auto_log_clean_options(),
-            #[cfg(not(target_os = "linux"))]
-            Self::TrayEvent => model::tray_event_options(),
-            Self::MenuIcon => model::menu_icon_options(),
-            Self::NoticePosition => model::notice_position_options(),
-            Self::ProxyColumns => model::proxy_layout_column_options(),
-            Self::TrayProxyGroups => model::tray_proxy_groups_options(),
-            #[cfg(target_os = "macos")]
-            Self::TrayIcon => vec![
-                SelectOption::new(
-                    "monochrome",
-                    kit::tr("settings.components.verge.layout.options.icon.monochrome", "Monochrome"),
-                ),
-                SelectOption::new(
-                    "colorful",
-                    kit::tr("settings.components.verge.layout.options.icon.colorful", "Colorful"),
-                ),
+        self.options
+            .iter()
+            .map(|(value, label)| SelectOption::new(*value, label.show()))
+            .collect()
+    }
+}
+
+macro_rules! choice {
+    ($field:ident, $default:expr, $options:expr) => {
+        choice!($field, $default, $options, |verge| verge
+            .$field
+            .as_ref()
+            .map(ToString::to_string))
+    };
+    ($field:ident, $default:expr, $options:expr, $get:expr) => {
+        Choice {
+            key: stringify!($field),
+            default: $default,
+            options: $options,
+            get: $get,
+            patch: |value| IVerge {
+                $field: value.parse().ok(),
+                ..IVerge::default()
+            },
+        }
+    };
+}
+
+/// Text that is saved on Enter and on blur.
+#[derive(Clone, Copy)]
+pub(super) struct Field {
+    pub(super) key: &'static str,
+    kind: Kind,
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    /// Clamped to its range.
+    Number {
+        default: u64,
+        min: u64,
+        max: u64,
+        get: fn(&IVerge) -> Option<u64>,
+        patch: fn(u64, &IVerge) -> IVerge,
+    },
+    /// Empty text uses the default.
+    Url {
+        default: &'static str,
+        get: fn(&IVerge) -> Option<&str>,
+        patch: fn(&str) -> IVerge,
+    },
+}
+
+impl PartialEq for Field {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+    }
+}
+
+impl Eq for Field {}
+
+impl Hash for Field {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.key.hash(state);
+    }
+}
+
+impl Field {
+    pub(super) fn text(self, verge: &IVerge) -> String {
+        match self.kind {
+            Kind::Number {
+                default, min, max, get, ..
+            } => get(verge).unwrap_or(default).clamp(min, max).to_string(),
+            Kind::Url { get, .. } => get(verge).unwrap_or_default().to_owned(),
+        }
+    }
+
+    pub(super) const fn placeholder(self) -> &'static str {
+        match self.kind {
+            Kind::Number { .. } => "",
+            Kind::Url { default, .. } => default,
+        }
+    }
+
+    fn range(self) -> String {
+        match self.kind {
+            Kind::Number { min, max, .. } => format!("{min}–{max}"),
+            Kind::Url { .. } => String::new(),
+        }
+    }
+
+    /// The change `raw` asks for, or `None` when it reads as the value already in `verge`.
+    pub(super) fn parse(self, raw: &str, verge: &IVerge) -> Result<Option<IVerge>, SharedString> {
+        let raw = raw.trim();
+        let patch = match self.kind {
+            Kind::Number { min, max, patch, .. } => {
+                let value = raw
+                    .parse::<u64>()
+                    .map_err(|_| SharedString::from(format!("{} {}", t!("shared.validation.range"), self.range())))?;
+                patch(value.clamp(min, max), verge)
+            }
+            Kind::Url { .. } if !raw.is_empty() && !is_valid_http_url(raw) => {
+                return Err(t!("shared.validation.invalidUrl"));
+            }
+            Kind::Url { patch, .. } => patch(raw),
+        };
+        let mut next = verge.clone();
+        next.patch_config(&patch);
+        Ok((self.text(&next) != self.text(verge)).then_some(patch))
+    }
+}
+
+macro_rules! number {
+    ($field:ident, $default:expr, $min:expr, $max:expr) => {
+        number!($field, $default, $min, $max, |_| IVerge::default())
+    };
+    ($field:ident, $default:expr, $min:expr, $max:expr, $rest:expr) => {
+        Field {
+            key: stringify!($field),
+            kind: Kind::Number {
+                default: $default,
+                min: $min,
+                max: $max,
+                get: |verge| verge.$field.map(|value| value.try_into().unwrap_or_default()),
+                patch: |value, verge| IVerge {
+                    $field: value.try_into().ok(),
+                    ..($rest)(verge)
+                },
+            },
+        }
+    };
+}
+
+macro_rules! url {
+    ($field:ident, $default:expr) => {
+        Field {
+            key: stringify!($field),
+            kind: Kind::Url {
+                default: $default,
+                get: |verge| verge.$field.as_deref(),
+                patch: |value| IVerge {
+                    $field: Some(value.into()),
+                    ..IVerge::default()
+                },
+            },
+        }
+    };
+}
+
+/// The logger takes both limits at once and resets one missing from the patch.
+fn log_limits(verge: &IVerge) -> IVerge {
+    IVerge {
+        app_log_max_size: LOG_MAX_SIZE.text(verge).parse().ok(),
+        app_log_max_count: LOG_MAX_COUNT.text(verge).parse().ok(),
+        ..IVerge::default()
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Control {
+    Switch(Toggle),
+    /// A dropdown of the given width.
+    Select(Choice, f32),
+    #[cfg(target_os = "macos")]
+    Segmented(Choice),
+    /// A short input with the key of its unit.
+    Input(Field, f32, Option<&'static str>),
+    /// An input that spans the row below its label.
+    Wide(Field),
+}
+
+/// One row of a dialog.
+#[derive(Clone, Copy)]
+pub(super) struct Setting {
+    pub(super) title: &'static str,
+    hint: Option<&'static str>,
+    pub(super) control: Control,
+    show_range: bool,
+    /// The row is hidden while this switch is off.
+    pub(super) needs: Option<Toggle>,
+}
+
+impl Setting {
+    const fn new(title: &'static str, control: Control) -> Self {
+        Self {
+            title: key(title),
+            hint: None,
+            control,
+            show_range: false,
+            needs: None,
+        }
+    }
+
+    const fn hint(mut self, hint: &'static str) -> Self {
+        self.hint = Some(key(hint));
+        self
+    }
+
+    /// Describe the row with the numbers it accepts.
+    const fn range(mut self) -> Self {
+        self.show_range = true;
+        self
+    }
+
+    const fn needs(mut self, toggle: Toggle) -> Self {
+        self.needs = Some(toggle);
+        self
+    }
+
+    pub(super) fn description(&self) -> Option<SharedString> {
+        if let Control::Input(field, _, unit) = self.control
+            && self.show_range
+        {
+            let unit = unit.map_or_default(tr_dynamic);
+            return Some(format!("{} {unit}", field.range()).into());
+        }
+        self.hint.map(tr_dynamic)
+    }
+}
+
+const fn switch(title: &'static str, toggle: Toggle) -> Setting {
+    Setting::new(title, Control::Switch(toggle))
+}
+
+const fn select(title: &'static str, width: f32, choice: Choice) -> Setting {
+    Setting::new(title, Control::Select(choice, width))
+}
+
+const fn input(title: &'static str, width: f32, unit: Option<&'static str>, field: Field) -> Setting {
+    Setting::new(title, Control::Input(field, width, unit))
+}
+
+const MILLISECONDS: Option<&str> = Some(key("shared.units.milliseconds"));
+const MINUTES: Option<&str> = Some(key("shared.units.minutes"));
+
+// Settings with their own place on the Settings page.
+
+pub(super) const AUTO_LAUNCH: Toggle = toggle!(enable_auto_launch, false);
+pub(super) const SILENT_START: Toggle = toggle!(enable_silent_start, false);
+pub(super) const START_WITHOUT_PROXY: Toggle = toggle!(start_without_system_proxy, false);
+
+pub(super) const LANGUAGE: Choice = choice!(
+    language,
+    "en",
+    &[
+        plain("en", "English"),
+        plain("ru", "Русский"),
+        plain("zh", "简体中文"),
+        plain("fa", "فارسی"),
+        plain("tt", "Татар"),
+        plain("id", "Bahasa Indonesia"),
+        plain("ar", "العربية"),
+        plain("ko", "한국어"),
+        plain("tr", "Türkçe"),
+        plain("de", "Deutsch"),
+        plain("es", "Español"),
+        plain("jp", "日本語"),
+        plain("zhtw", "繁體中文"),
+        plain("pt", "Português"),
+        plain("vi", "Tiếng Việt"),
+    ],
+    |verge| Some(phoenix_i18n::current_language(verge.language.as_deref()).into_owned())
+);
+pub(super) const ENV_TYPE: Choice = choice!(
+    env_type,
+    if cfg!(windows) { "powershell" } else { "bash" },
+    &[
+        plain("bash", "Bash"),
+        plain("fish", "Fish"),
+        plain("nushell", "Nushell"),
+        plain("cmd", "CMD"),
+        plain("powershell", "PowerShell"),
+    ]
+);
+pub(super) const START_PAGE: Choice = choice!(start_page, "/", &{
+    let mut pages = [plain("", ""); NAV_ITEMS.len()];
+    let mut index = 0;
+    while index < pages.len() {
+        let (path, label) = NAV_ITEMS[index];
+        pages[index] = (path, Label::Key(label));
+        index += 1;
+    }
+    pages
+});
+pub(super) const LOGO_ACTION: Choice = choice!(
+    logo_action,
+    "search",
+    &[
+        keyed("search", "layout.components.navigation.find"),
+        keyed("theme", "settings.components.verge.basic.fields.themeMode"),
+        keyed("home", "layout.components.navigation.tabs.home"),
+        keyed("settings", "layout.components.navigation.tabs.settings"),
+        (
+            "none",
+            // Only the Windows title bar is part of the sidebar.
+            Label::Key(if cfg!(windows) {
+                key("settings.components.verge.basic.logoOptions.moveWindow")
+            } else {
+                key("settings.components.verge.basic.trayOptions.disable")
+            }),
+        ),
+    ]
+);
+#[cfg(not(target_os = "linux"))]
+pub(super) const TRAY_EVENT: Choice = choice!(
+    tray_event,
+    "main_window",
+    &[
+        keyed(
+            "main_window",
+            "settings.components.verge.basic.trayOptions.showMainWindow"
+        ),
+        keyed("tray_menu", "settings.components.verge.basic.trayOptions.showTrayMenu"),
+        keyed("system_proxy", "settings.sections.system.toggles.systemProxy"),
+        keyed("tun_mode", "settings.sections.system.toggles.tunMode"),
+        keyed("disable", "settings.components.verge.basic.trayOptions.disable"),
+    ]
+);
+
+const OVERVIEW: &[Choice] = &[
+    LANGUAGE,
+    ENV_TYPE,
+    START_PAGE,
+    LOGO_ACTION,
+    #[cfg(not(target_os = "linux"))]
+    TRAY_EVENT,
+];
+
+// Lightweight mode
+
+const AUTO_LIGHTWEIGHT: Toggle = toggle!(enable_auto_light_weight_mode, false);
+
+pub(super) const LIGHTWEIGHT: &[Setting] = &[
+    switch("settings.modals.liteMode.toggles.autoEnter", AUTO_LIGHTWEIGHT)
+        .hint("settings.modals.liteMode.tooltips.autoEnter"),
+    input(
+        "settings.modals.liteMode.fields.delay",
+        90.,
+        MINUTES,
+        number!(auto_light_weight_minutes, 10, 1, 1440),
+    )
+    .range()
+    .needs(AUTO_LIGHTWEIGHT),
+];
+
+// Miscellaneous
+
+const LOG_MAX_SIZE: Field = number!(app_log_max_size, 128, 1, 1_048_576, log_limits);
+const LOG_MAX_COUNT: Field = number!(app_log_max_count, 8, 1, 1000, log_limits);
+
+pub(super) const LOGGING: &[Setting] = &[
+    select(
+        "settings.modals.misc.fields.appLogLevel",
+        140.,
+        choice!(
+            app_log_level,
+            "warn",
+            &[
+                plain("trace", "Trace"),
+                plain("debug", "Debug"),
+                plain("info", "Info"),
+                plain("warn", "Warn"),
+                plain("error", "Error"),
+                plain("silent", "Silent"),
             ],
-        }
-    }
+            |verge| verge.app_log_level.as_deref().map(str::to_ascii_lowercase)
+        ),
+    ),
+    input(
+        "settings.modals.misc.fields.appLogMaxSize",
+        100.,
+        Some(key("shared.units.kilobytes")),
+        LOG_MAX_SIZE,
+    ),
+    input(
+        "settings.modals.misc.fields.appLogMaxCount",
+        100.,
+        Some(key("shared.units.files")),
+        LOG_MAX_COUNT,
+    ),
+    select(
+        "settings.modals.misc.fields.autoLogClean",
+        160.,
+        choice!(
+            auto_log_clean,
+            "0",
+            &[
+                keyed("0", "settings.modals.misc.options.autoLogClean.never"),
+                days("1", "1"),
+                days("2", "7"),
+                days("3", "30"),
+                days("4", "90"),
+            ],
+            |verge| verge.auto_log_clean.map(|value| value.clamp(0, 4).to_string())
+        ),
+    ),
+];
 
-    pub(super) fn get(self, s: &PreferencesSnapshot) -> String {
-        match self {
-            Self::Language => s.language.clone(),
-            Self::EnvType => s.env_type.clone(),
-            Self::StartPage => s.start_page.clone(),
-            Self::LogoAction => s.logo_action.clone(),
-            Self::AppLogLevel => s.app_log_level.clone(),
-            Self::AutoLogClean => s.auto_log_clean.to_string(),
-            #[cfg(not(target_os = "linux"))]
-            Self::TrayEvent => s.tray_event.clone(),
-            Self::MenuIcon => s.menu_icon.clone(),
-            Self::NoticePosition => s.notice_position.clone(),
-            Self::ProxyColumns => s.proxy_layout_column.to_string(),
-            Self::TrayProxyGroups => s.tray_proxy_groups_display_mode.clone(),
-            #[cfg(target_os = "macos")]
-            Self::TrayIcon => s.tray_icon.clone(),
-        }
-    }
+pub(super) const BEHAVIOR: &[Setting] = &[
+    switch(
+        "settings.modals.misc.fields.trafficHistory",
+        toggle!(enable_traffic_history, false),
+    )
+    .hint("connections.usage.privacy"),
+    switch(
+        "settings.modals.misc.fields.autoCloseConnections",
+        toggle!(auto_close_connection, true),
+    )
+    .hint("settings.modals.misc.tooltips.autoCloseConnections"),
+    switch(
+        "settings.modals.misc.fields.autoSwitchSelectorGroup",
+        toggle!(auto_switch_selector_group, true),
+    )
+    .hint("settings.modals.misc.tooltips.autoSwitchSelectorGroup"),
+    switch(
+        "settings.modals.misc.fields.enableBuiltinEnhanced",
+        toggle!(enable_builtin_enhanced, true),
+    )
+    .hint("settings.modals.misc.tooltips.enableBuiltinEnhanced"),
+    switch(
+        "settings.modals.misc.fields.autoCheckUpdate",
+        toggle!(auto_check_update, true),
+    ),
+    select(
+        "settings.modals.misc.fields.proxyLayoutColumns",
+        140.,
+        choice!(
+            proxy_layout_column,
+            "6",
+            &[
+                keyed("6", "settings.modals.misc.options.proxyLayoutColumns.auto"),
+                plain("1", "1"),
+                plain("2", "2"),
+                plain("3", "3"),
+                plain("4", "4"),
+                plain("5", "5"),
+            ]
+        ),
+    ),
+];
 
-    pub(super) fn set(self, s: &mut PreferencesSnapshot, value: &str) {
-        let owned = value.to_owned();
-        match self {
-            Self::Language => s.language = owned,
-            Self::EnvType => s.env_type = owned,
-            Self::StartPage => s.start_page = owned,
-            Self::LogoAction => s.logo_action = owned,
-            Self::AppLogLevel => s.app_log_level = owned,
-            Self::AutoLogClean => {
-                if let Ok(days) = value.parse() {
-                    s.auto_log_clean = days;
-                }
-            }
-            #[cfg(not(target_os = "linux"))]
-            Self::TrayEvent => s.tray_event = owned,
-            Self::MenuIcon => s.menu_icon = owned,
-            Self::NoticePosition => s.notice_position = owned,
-            Self::ProxyColumns => {
-                if let Ok(columns) = value.parse() {
-                    s.proxy_layout_column = columns;
-                }
-            }
-            Self::TrayProxyGroups => s.tray_proxy_groups_display_mode = owned,
-            #[cfg(target_os = "macos")]
-            Self::TrayIcon => s.tray_icon = owned,
-        }
-    }
+const AUTO_DELAY: Toggle = toggle!(enable_auto_delay_detection, false);
 
-    pub(super) fn payload(self, value: &str) -> Option<IVerge> {
-        let text = Some(value.into());
-        Some(match self {
-            Self::Language => IVerge {
-                language: text,
-                ..IVerge::default()
-            },
-            Self::EnvType => IVerge {
-                env_type: text,
-                ..IVerge::default()
-            },
-            Self::StartPage => IVerge {
-                start_page: text,
-                ..IVerge::default()
-            },
-            Self::LogoAction => IVerge {
-                logo_action: text,
-                ..IVerge::default()
-            },
-            Self::AppLogLevel => IVerge {
-                app_log_level: text,
-                ..IVerge::default()
-            },
-            Self::AutoLogClean => IVerge {
-                auto_log_clean: Some(value.parse().ok()?),
-                ..IVerge::default()
-            },
-            #[cfg(not(target_os = "linux"))]
-            Self::TrayEvent => IVerge {
-                tray_event: text,
-                ..IVerge::default()
-            },
-            Self::MenuIcon => IVerge {
-                menu_icon: text,
-                ..IVerge::default()
-            },
-            Self::NoticePosition => IVerge {
-                notice_position: text,
-                ..IVerge::default()
-            },
-            Self::ProxyColumns => IVerge {
-                proxy_layout_column: Some(value.parse().ok()?),
-                ..IVerge::default()
-            },
-            Self::TrayProxyGroups => IVerge {
-                tray_proxy_groups_display_mode: text,
-                ..IVerge::default()
-            },
-            #[cfg(target_os = "macos")]
-            Self::TrayIcon => IVerge {
-                tray_icon: text,
-                ..IVerge::default()
-            },
-        })
-    }
+pub(super) const LATENCY: &[Setting] = &[
+    Setting::new(
+        "settings.modals.misc.fields.defaultLatencyTest",
+        Control::Wide(url!(default_latency_test, "http://cp.cloudflare.com/generate_204")),
+    )
+    .hint("settings.modals.misc.tooltips.defaultLatencyTest"),
+    input(
+        "settings.modals.misc.fields.defaultLatencyTimeout",
+        90.,
+        MILLISECONDS,
+        number!(default_latency_timeout, 10_000, 100, 30_000),
+    ),
+    input(
+        "settings.modals.misc.fields.latencyConcurrency",
+        90.,
+        None,
+        number!(
+            latency_concurrency,
+            latency::DEFAULT_CONCURRENCY as u64,
+            latency::MIN_CONCURRENCY as u64,
+            latency::MAX_CONCURRENCY as u64
+        ),
+    )
+    .hint("settings.modals.misc.tooltips.latencyConcurrency"),
+    switch("settings.modals.misc.fields.autoDelayDetection", AUTO_DELAY)
+        .hint("settings.modals.misc.tooltips.autoDelayDetection"),
+    input(
+        "settings.modals.misc.fields.autoDelayDetectionInterval",
+        90.,
+        MINUTES,
+        number!(auto_delay_detection_interval_minutes, 5, 1, 1440),
+    )
+    .range()
+    .needs(AUTO_DELAY),
+];
+
+const SPEED_TEST: Toggle = toggle!(enable_speed_test, false);
+
+pub(super) const SPEED: &[Setting] = &[
+    switch("settings.modals.misc.fields.enableSpeedTest", SPEED_TEST)
+        .hint("settings.modals.misc.tooltips.enableSpeedTest"),
+    Setting::new(
+        "settings.modals.misc.fields.speedTestUrl",
+        Control::Wide(url!(speed_test_url, speed_test::DEFAULT_URL)),
+    )
+    .hint("settings.modals.misc.tooltips.speedTestUrl")
+    .needs(SPEED_TEST),
+];
+
+// Hotkeys
+
+pub(super) const GLOBAL_HOTKEY: Toggle = toggle!(enable_global_hotkey, true);
+
+pub(super) const HOTKEY_OPTIONS: &[Setting] = &[switch(
+    "settings.modals.hotkey.toggles.notification",
+    toggle!(enable_hotkey_notification, true),
+)];
+
+// Layout
+
+const HOVER_JUMP: Toggle = toggle!(enable_hover_jump_navigator, true);
+
+pub(super) const DISPLAY: &[Setting] = &[
+    switch(
+        "settings.components.verge.layout.fields.trafficGraph",
+        toggle!(traffic_graph, true),
+    ),
+    switch(
+        "settings.components.verge.layout.fields.memoryUsage",
+        toggle!(enable_memory_usage, true),
+    ),
+    switch(
+        "settings.components.verge.layout.fields.pauseRenderTrafficStatsOnBlur",
+        toggle!(pause_render_traffic_stats_on_blur, true),
+    ),
+    switch("settings.components.verge.layout.fields.hoverNavigator", HOVER_JUMP)
+        .hint("settings.components.verge.layout.tooltips.hoverNavigator"),
+    input(
+        "settings.components.verge.layout.fields.hoverNavigatorDelay",
+        90.,
+        MILLISECONDS,
+        number!(hover_jump_navigator_delay, 280, 0, 5000),
+    )
+    .range()
+    .needs(HOVER_JUMP),
+    select(
+        "settings.components.verge.layout.fields.toastPosition",
+        140.,
+        choice!(
+            notice_position,
+            "top-right",
+            &[
+                keyed(
+                    "top-right",
+                    "settings.components.verge.layout.options.toastPosition.topRight"
+                ),
+                keyed(
+                    "top-left",
+                    "settings.components.verge.layout.options.toastPosition.topLeft"
+                ),
+                keyed(
+                    "bottom-right",
+                    "settings.components.verge.layout.options.toastPosition.bottomRight"
+                ),
+                keyed(
+                    "bottom-left",
+                    "settings.components.verge.layout.options.toastPosition.bottomLeft"
+                ),
+            ]
+        ),
+    ),
+];
+
+const MONOCHROME: Choosable = keyed("monochrome", "settings.components.verge.layout.options.icon.monochrome");
+const COLORFUL: Choosable = keyed("colorful", "settings.components.verge.layout.options.icon.colorful");
+
+pub(super) const NAVIGATION: &[Setting] = &[
+    switch(
+        "settings.components.verge.layout.fields.collapseNavBar",
+        toggle!(collapse_navbar, false),
+    ),
+    select(
+        "settings.components.verge.layout.fields.navIcon",
+        140.,
+        choice!(
+            menu_icon,
+            "monochrome",
+            &[
+                MONOCHROME,
+                COLORFUL,
+                keyed("disable", "settings.components.verge.layout.options.icon.disable"),
+            ]
+        ),
+    ),
+];
+
+pub(super) const TRAY: &[Setting] = &[
+    #[cfg(target_os = "macos")]
+    Setting::new(
+        "settings.components.verge.layout.fields.trayIcon",
+        Control::Segmented(choice!(tray_icon, "monochrome", &[MONOCHROME, COLORFUL])),
+    ),
+    #[cfg(target_os = "macos")]
+    switch(
+        "settings.components.verge.layout.fields.enableTraySpeed",
+        toggle!(enable_tray_speed, false),
+    ),
+    select(
+        "settings.components.verge.layout.fields.proxyGroupsDisplayMode",
+        140.,
+        choice!(
+            tray_proxy_groups_display_mode,
+            "default",
+            &[
+                keyed(
+                    "default",
+                    "settings.components.verge.layout.options.proxyGroupsDisplayMode.default"
+                ),
+                keyed(
+                    "inline",
+                    "settings.components.verge.layout.options.proxyGroupsDisplayMode.inline"
+                ),
+                keyed(
+                    "disable",
+                    "settings.components.verge.layout.options.proxyGroupsDisplayMode.disable"
+                ),
+            ]
+        ),
+    ),
+    switch(
+        "settings.components.verge.layout.fields.showOutboundModesInline",
+        toggle!(tray_inline_outbound_modes, false),
+    ),
+];
+
+/// An icon the user can replace with a file of their own.
+#[derive(Clone, Copy)]
+pub(super) struct TrayIcon {
+    /// Prefix of the stored file name.
+    pub(super) name: &'static str,
+    pub(super) title: &'static str,
+    pub(super) custom: Toggle,
 }
 
-/// Text inputs owned by the panes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) enum InputKey {
-    LightweightMinutes,
-    HoverDelay,
-    DelayInterval,
-    LatencyUrl,
-    LatencyTimeout,
-    LatencyConcurrency,
-    SpeedTestUrl,
-    LogMaxSize,
-    LogMaxCount,
-    ThemeColor(u8),
-    FontFamily,
-    SchemeFilter,
-    SchemeName,
-    SchemeHex,
-    WebUi,
-    TestName,
-    TestUrl,
-    TestIcon,
+pub(super) const TRAY_ICONS: [TrayIcon; 3] = [
+    TrayIcon {
+        name: "common",
+        title: key("settings.components.verge.layout.fields.commonTrayIcon"),
+        custom: toggle!(common_tray_icon, false),
+    },
+    TrayIcon {
+        name: "sysproxy",
+        title: key("settings.components.verge.layout.fields.systemProxyTrayIcon"),
+        custom: toggle!(sysproxy_tray_icon, false),
+    },
+    TrayIcon {
+        name: "tun",
+        title: key("settings.components.verge.layout.fields.tunTrayIcon"),
+        custom: toggle!(tun_tray_icon, false),
+    },
+];
+
+const DIALOGS: [&[Setting]; 9] = [
+    LIGHTWEIGHT,
+    LOGGING,
+    BEHAVIOR,
+    LATENCY,
+    SPEED,
+    HOTKEY_OPTIONS,
+    DISPLAY,
+    NAVIGATION,
+    TRAY,
+];
+
+/// Settings that need a dropdown.
+pub(super) fn choices() -> impl Iterator<Item = Choice> {
+    let shown = DIALOGS
+        .into_iter()
+        .flatten()
+        .filter_map(|setting| match setting.control {
+            Control::Select(choice, _) => Some(choice),
+            _ => None,
+        });
+    OVERVIEW.iter().copied().chain(shown)
 }
 
-impl InputKey {
-    pub(super) fn all() -> Vec<Self> {
-        let mut keys = vec![
-            Self::LightweightMinutes,
-            Self::HoverDelay,
-            Self::DelayInterval,
-            Self::LatencyUrl,
-            Self::LatencyTimeout,
-            Self::LatencyConcurrency,
-            Self::SpeedTestUrl,
-            Self::LogMaxSize,
-            Self::LogMaxCount,
-            Self::FontFamily,
-            Self::SchemeFilter,
-            Self::SchemeName,
-            Self::SchemeHex,
-            Self::WebUi,
-            Self::TestName,
-            Self::TestUrl,
-            Self::TestIcon,
-        ];
-        keys.extend((0..THEME_COLOR_DEFS.len()).map(|ix| Self::ThemeColor(ix as u8)));
-        keys
-    }
-
-    pub(super) const fn is_theme(self) -> bool {
-        matches!(self, Self::ThemeColor(_) | Self::FontFamily)
-    }
-
-    /// Single-value inputs persist on Enter and on blur.
-    pub(super) const fn commits_on_blur(self) -> bool {
-        matches!(
-            self,
-            Self::LightweightMinutes
-                | Self::HoverDelay
-                | Self::DelayInterval
-                | Self::LatencyUrl
-                | Self::LatencyTimeout
-                | Self::LatencyConcurrency
-                | Self::SpeedTestUrl
-                | Self::LogMaxSize
-                | Self::LogMaxCount
-        )
-    }
-
-    /// `mode` and `dark` describe the scheme in use, whose colours an empty override keeps.
-    pub(super) fn placeholder(self, mode: &str, dark: bool) -> String {
-        match self {
-            Self::LatencyUrl => model::DEFAULT_LATENCY_URL_PLACEHOLDER.to_owned(),
-            Self::SpeedTestUrl => speed_test::DEFAULT_URL.to_owned(),
-            Self::ThemeColor(ix) => scheme::override_default(mode, dark, usize::from(ix)),
-            Self::SchemeFilter => kit::tr("settings.components.verge.theme.messages.search", "Search themes"),
-            Self::FontFamily => crate::ui::style::DEFAULT_FONT.to_owned(),
-            Self::WebUi => "https://example.com/?hostname=%host&port=%port&secret=%secret".to_owned(),
-            Self::TestName => kit::tr("shared.labels.name", "Name"),
-            Self::TestUrl => "https://www.example.com".to_owned(),
-            Self::TestIcon => kit::tr("tests.modals.test.fields.icon", "Icon (URL or SVG, optional)"),
-            _ => String::new(),
-        }
-    }
-
-    /// Value the input mirrors from the snapshot; `None` for transient form inputs.
-    pub(super) fn synced_value(self, s: &PreferencesSnapshot) -> Option<String> {
-        Some(match self {
-            Self::LightweightMinutes => s.auto_light_weight_minutes.to_string(),
-            Self::HoverDelay => s.hover_jump_navigator_delay.to_string(),
-            Self::DelayInterval => s.auto_delay_detection_interval_minutes.to_string(),
-            Self::LatencyUrl => s.default_latency_test.clone(),
-            Self::LatencyTimeout => s.default_latency_timeout.to_string(),
-            Self::LatencyConcurrency => s.latency_concurrency.to_string(),
-            Self::SpeedTestUrl => s.speed_test_url.clone(),
-            Self::LogMaxSize => s.app_log_max_size.to_string(),
-            Self::LogMaxCount => s.app_log_max_count.to_string(),
-            Self::ThemeColor(ix) => {
-                let def = THEME_COLOR_DEFS.get(usize::from(ix))?;
-                s.theme_palette.color_str(def.field).to_owned()
-            }
-            Self::FontFamily => s.theme_palette.font_family.clone(),
-            Self::SchemeFilter
-            | Self::SchemeName
-            | Self::SchemeHex
-            | Self::WebUi
-            | Self::TestName
-            | Self::TestUrl
-            | Self::TestIcon => return None,
+/// Settings that need a text input.
+pub(super) fn fields() -> impl Iterator<Item = Field> {
+    DIALOGS
+        .into_iter()
+        .flatten()
+        .filter_map(|setting| match setting.control {
+            Control::Input(field, ..) | Control::Wide(field) => Some(field),
+            _ => None,
         })
-    }
-
-    pub(super) const fn patch_key(self) -> &'static str {
-        match self {
-            Self::LightweightMinutes => "auto_light_weight_minutes",
-            Self::HoverDelay => "hover_jump_navigator_delay",
-            Self::DelayInterval => "auto_delay_detection_interval_minutes",
-            Self::LatencyUrl => "default_latency_test",
-            Self::LatencyTimeout => "default_latency_timeout",
-            Self::LatencyConcurrency => "latency_concurrency",
-            Self::SpeedTestUrl => "speed_test_url",
-            Self::LogMaxSize => "app_log_max_size",
-            Self::LogMaxCount => "app_log_max_count",
-            Self::ThemeColor(_) | Self::FontFamily | Self::SchemeFilter | Self::SchemeName | Self::SchemeHex => {
-                "theme_setting"
-            }
-            Self::WebUi => "web_ui_list",
-            Self::TestName | Self::TestUrl | Self::TestIcon => "test_list",
-        }
-    }
-
-    pub(super) fn copy(self, dst: &mut PreferencesSnapshot, src: &PreferencesSnapshot) {
-        match self {
-            Self::LightweightMinutes => dst.auto_light_weight_minutes = src.auto_light_weight_minutes,
-            Self::HoverDelay => dst.hover_jump_navigator_delay = src.hover_jump_navigator_delay,
-            Self::DelayInterval => {
-                dst.auto_delay_detection_interval_minutes = src.auto_delay_detection_interval_minutes;
-            }
-            Self::LatencyUrl => dst.default_latency_test.clone_from(&src.default_latency_test),
-            Self::LatencyTimeout => dst.default_latency_timeout = src.default_latency_timeout,
-            Self::LatencyConcurrency => dst.latency_concurrency = src.latency_concurrency,
-            Self::SpeedTestUrl => dst.speed_test_url.clone_from(&src.speed_test_url),
-            Self::LogMaxSize => dst.app_log_max_size = src.app_log_max_size,
-            Self::LogMaxCount => dst.app_log_max_count = src.app_log_max_count,
-            Self::ThemeColor(_) | Self::FontFamily => dst.theme_palette.clone_from(&src.theme_palette),
-            Self::SchemeFilter | Self::SchemeName | Self::SchemeHex => {}
-            Self::WebUi => dst.web_ui_list.clone_from(&src.web_ui_list),
-            Self::TestName | Self::TestUrl | Self::TestIcon => dst.test_list.clone_from(&src.test_list),
-        }
-    }
-
-    /// Parse `raw` into the snapshot. `Ok(None)` means the normalized value did not change.
-    pub(super) fn apply(self, s: &mut PreferencesSnapshot, raw: &str) -> Result<Option<IVerge>, String> {
-        let invalid = |min: &dyn std::fmt::Display, max: &dyn std::fmt::Display| {
-            format!(
-                "{} {min}–{max}",
-                kit::tr("shared.validation.range", "Enter a number between")
-            )
-        };
-        let payload = match self {
-            Self::LightweightMinutes => {
-                let value = model::parse_u64_clamped(raw, MIN_LIGHTWEIGHT_MINUTES, MAX_LIGHTWEIGHT_MINUTES)
-                    .ok_or_else(|| invalid(&MIN_LIGHTWEIGHT_MINUTES, &MAX_LIGHTWEIGHT_MINUTES))?;
-                if value == s.auto_light_weight_minutes {
-                    return Ok(None);
-                }
-                s.auto_light_weight_minutes = value;
-                IVerge {
-                    auto_light_weight_minutes: Some(value),
-                    ..IVerge::default()
-                }
-            }
-            Self::HoverDelay => {
-                let value = model::parse_u64_clamped(raw, 0, MAX_HOVER_DELAY_MS)
-                    .ok_or_else(|| invalid(&0, &MAX_HOVER_DELAY_MS))?;
-                if value == s.hover_jump_navigator_delay {
-                    return Ok(None);
-                }
-                s.hover_jump_navigator_delay = value;
-                IVerge {
-                    hover_jump_navigator_delay: Some(value),
-                    ..IVerge::default()
-                }
-            }
-            Self::DelayInterval => {
-                let value = model::parse_u64_clamped(raw, MIN_DELAY_INTERVAL_MINUTES, MAX_DELAY_INTERVAL_MINUTES)
-                    .ok_or_else(|| invalid(&MIN_DELAY_INTERVAL_MINUTES, &MAX_DELAY_INTERVAL_MINUTES))?;
-                if value == s.auto_delay_detection_interval_minutes {
-                    return Ok(None);
-                }
-                s.auto_delay_detection_interval_minutes = value;
-                IVerge {
-                    auto_delay_detection_interval_minutes: Some(value),
-                    ..IVerge::default()
-                }
-            }
-            Self::LatencyUrl => {
-                let value = raw.trim();
-                if !value.is_empty() && !model::is_valid_http_url(value) {
-                    return Err(kit::tr("shared.validation.invalidUrl", "Enter a valid http(s) URL"));
-                }
-                if value == s.default_latency_test {
-                    return Ok(None);
-                }
-                s.default_latency_test = value.to_owned();
-                IVerge {
-                    default_latency_test: Some(value.into()),
-                    ..IVerge::default()
-                }
-            }
-            Self::LatencyTimeout => {
-                let value = model::parse_latency_timeout(raw)
-                    .ok_or_else(|| invalid(&model::MIN_LATENCY_TIMEOUT_MS, &model::MAX_LATENCY_TIMEOUT_MS))?;
-                if value == s.default_latency_timeout {
-                    return Ok(None);
-                }
-                s.default_latency_timeout = value;
-                IVerge {
-                    default_latency_timeout: Some(value),
-                    ..IVerge::default()
-                }
-            }
-            Self::LatencyConcurrency => {
-                let (min, max) = (latency::MIN_CONCURRENCY, latency::MAX_CONCURRENCY);
-                let value = model::parse_u64_clamped(raw, min.into(), max.into())
-                    .and_then(|value| u16::try_from(value).ok())
-                    .ok_or_else(|| invalid(&min, &max))?;
-                if value == s.latency_concurrency {
-                    return Ok(None);
-                }
-                s.latency_concurrency = value;
-                IVerge {
-                    latency_concurrency: Some(value),
-                    ..IVerge::default()
-                }
-            }
-            Self::SpeedTestUrl => {
-                let value = raw.trim();
-                if !value.is_empty() && !model::is_valid_http_url(value) {
-                    return Err(kit::tr("shared.validation.invalidUrl", "Enter a valid http(s) URL"));
-                }
-                if value == s.speed_test_url {
-                    return Ok(None);
-                }
-                s.speed_test_url = value.to_owned();
-                IVerge {
-                    speed_test_url: Some(value.into()),
-                    ..IVerge::default()
-                }
-            }
-            Self::LogMaxSize => {
-                let value = model::parse_u64_clamped(raw, MIN_LOG_MAX_SIZE_KB, MAX_LOG_MAX_SIZE_KB)
-                    .ok_or_else(|| invalid(&MIN_LOG_MAX_SIZE_KB, &MAX_LOG_MAX_SIZE_KB))?;
-                if value == s.app_log_max_size {
-                    return Ok(None);
-                }
-                s.app_log_max_size = value;
-                IVerge {
-                    app_log_max_size: Some(value),
-                    // The logger takes both limits at once and resets one missing from the patch.
-                    app_log_max_count: Some(s.app_log_max_count),
-                    ..IVerge::default()
-                }
-            }
-            Self::LogMaxCount => {
-                let value = model::parse_usize_clamped(raw, MIN_LOG_MAX_COUNT, MAX_LOG_MAX_COUNT)
-                    .ok_or_else(|| invalid(&MIN_LOG_MAX_COUNT, &MAX_LOG_MAX_COUNT))?;
-                if value == s.app_log_max_count {
-                    return Ok(None);
-                }
-                s.app_log_max_count = value;
-                IVerge {
-                    app_log_max_size: Some(s.app_log_max_size),
-                    app_log_max_count: Some(value),
-                    ..IVerge::default()
-                }
-            }
-            Self::ThemeColor(_)
-            | Self::FontFamily
-            | Self::SchemeFilter
-            | Self::SchemeName
-            | Self::SchemeHex
-            | Self::WebUi
-            | Self::TestName
-            | Self::TestUrl
-            | Self::TestIcon => return Ok(None),
-        };
-        Ok(Some(payload))
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn toggles() -> impl Iterator<Item = Toggle> {
+        let shown = DIALOGS
+            .into_iter()
+            .flatten()
+            .filter_map(|setting| match setting.control {
+                Control::Switch(toggle) => Some(toggle),
+                _ => None,
+            });
+        [AUTO_LAUNCH, SILENT_START, START_WITHOUT_PROXY, GLOBAL_HOTKEY]
+            .into_iter()
+            .chain(TRAY_ICONS.map(|icon| icon.custom))
+            .chain(shown)
+    }
+
+    #[test]
+    fn every_setting_reads_back_what_it_saves() {
+        let mut keys = std::collections::HashSet::new();
+        for toggle in toggles() {
+            assert!(keys.insert(toggle.key), "{}", toggle.key);
+            for on in [true, false] {
+                assert_eq!(toggle.value(&(toggle.patch)(on)), on, "{}", toggle.key);
+            }
+        }
+        for choice in choices() {
+            assert!(keys.insert(choice.key), "{}", choice.key);
+            assert_eq!(choice.option(choice.default), Some(choice.default), "{}", choice.key);
+            for (value, _) in choice.options {
+                assert_eq!(choice.value(&(choice.patch)(value)), *value, "{}", choice.key);
+            }
+        }
+        for field in fields() {
+            assert!(keys.insert(field.key), "{}", field.key);
+            let mut verge = IVerge::default();
+            for raw in ["400", "500"] {
+                let raw = match field.kind {
+                    Kind::Number { min, max, .. } => raw.parse::<u64>().unwrap_or_default().clamp(min, max).to_string(),
+                    Kind::Url { .. } => format!("https://example.com/{raw}"),
+                };
+                if let Ok(Some(patch)) = field.parse(&raw, &verge) {
+                    verge.patch_config(&patch);
+                }
+                assert_eq!(field.text(&verge), raw, "{}", field.key);
+            }
+        }
+    }
+
+    #[test]
+    fn missing_and_unknown_values_read_as_defaults() {
+        let verge = IVerge {
+            logo_action: Some("dance".into()),
+            start_page: Some("/home".into()),
+            env_type: Some("tcsh".into()),
+            proxy_layout_column: Some(9),
+            auto_log_clean: Some(70),
+            app_log_level: Some("DEBUG".into()),
+            auto_light_weight_minutes: Some(0),
+            default_latency_timeout: Some(-5),
+            ..IVerge::default()
+        };
+        let choice = |key: &str| choices().find(|choice| choice.key == key).map(|c| c.value(&verge));
+        assert_eq!(choice("logo_action"), Some("search"));
+        assert_eq!(choice("start_page"), Some("/"));
+        assert_eq!(choice("env_type"), Some(ENV_TYPE.default));
+        assert_eq!(choice("proxy_layout_column"), Some("6"));
+        assert_eq!(choice("auto_log_clean"), Some("4"));
+        assert_eq!(choice("app_log_level"), Some("debug"));
+        assert_eq!(choice("tray_proxy_groups_display_mode"), Some("default"));
+        let field = |key: &str| fields().find(|field| field.key == key).map(|f| f.text(&verge));
+        assert_eq!(field("auto_light_weight_minutes").as_deref(), Some("1"));
+        assert_eq!(field("default_latency_timeout").as_deref(), Some("100"));
+        assert_eq!(field("hover_jump_navigator_delay").as_deref(), Some("280"));
+    }
+
+    #[test]
+    fn typed_values_are_clamped_or_refused() {
+        crate::ui::locale::select(Some("en"));
+        let verge = IVerge::default();
+        let parse = |key: &str, raw: &str| {
+            let field = fields().find(|field| field.key == key)?;
+            Some(field.parse(raw, &verge))
+        };
+        let minutes = parse("auto_light_weight_minutes", " 99999 ").and_then(|parsed| parsed.ok().flatten());
+        assert_eq!(minutes.and_then(|patch| patch.auto_light_weight_minutes), Some(1440));
+        // The default typed out is not a change.
+        assert!(matches!(parse("auto_light_weight_minutes", "010"), Some(Ok(None))));
+        assert!(matches!(parse("speed_test_url", ""), Some(Ok(None))));
+        for (key, raw) in [
+            ("auto_light_weight_minutes", "soon"),
+            ("default_latency_timeout", ""),
+            ("speed_test_url", "ftp://example.com"),
+        ] {
+            assert!(matches!(parse(key, raw), Some(Err(_))), "{key}");
+        }
+    }
+
     #[test]
     fn changing_one_log_limit_keeps_the_other() {
-        let mut snapshot = PreferencesSnapshot::default();
-        for (key, raw) in [(InputKey::LogMaxSize, "512"), (InputKey::LogMaxCount, "20")] {
-            let patch = key.apply(&mut snapshot, raw).ok().flatten().unwrap_or_default();
+        let mut verge = IVerge::default();
+        for (field, raw, count) in [(LOG_MAX_SIZE, "512", 8), (LOG_MAX_COUNT, "20", 20)] {
+            let patch = field.parse(raw, &verge).ok().flatten().unwrap_or_default();
             assert_eq!(patch.app_log_max_size, Some(512));
-            assert_eq!(patch.app_log_max_count, Some(snapshot.app_log_max_count));
+            assert_eq!(patch.app_log_max_count, Some(count));
+            verge.patch_config(&patch);
         }
-        assert_eq!(snapshot.app_log_max_count, 20);
     }
 }

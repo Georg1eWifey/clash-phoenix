@@ -64,29 +64,22 @@ pub(super) fn subscribe<V: 'static, M: serde::de::DeserializeOwned + Send + 'sta
     })
 }
 
-pub(super) fn format_bytes(n: u64) -> (String, &'static str) {
-    let mut value = n as f64;
-    let mut unit = "B";
-    for next in ["KB", "MB", "GB", "TB", "PB", "EB"] {
-        if value < 1024. {
-            break;
+pub(super) fn subscribe_connections<V: 'static>(
+    cx: &Context<V>,
+    mut consume: impl FnMut(&mut V, &crate::utils::connections_stream::ConnectionFrame, &mut Context<V>) + 'static,
+) -> Task<()> {
+    let stream = crate::utils::connections_stream::connections();
+    cx.spawn(async move |this, cx| {
+        while let Some(frame) = stream.recv().await {
+            if this.update(cx, |view, cx| consume(view, &frame, cx)).is_err() {
+                break;
+            }
         }
-        value /= 1024.;
-        unit = next;
-    }
-    let digits = if value >= 99.95 {
-        0
-    } else if value >= 9.995 {
-        1
-    } else {
-        2
-    };
-    (format!("{value:.digits$}"), unit)
+    })
 }
 
-pub(super) fn bytes(n: u64) -> String {
-    let (value, unit) = format_bytes(n);
-    format!("{value} {unit}")
+pub(super) fn format_bytes(n: u64) -> (String, &'static str) {
+    super::format::byte_parts(n)
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
@@ -131,12 +124,14 @@ pub(super) struct Meter {
     traffic: Option<Task<()>>,
     memory_stream: Option<Task<()>>,
     history: VecDeque<Reading>,
+    fallback: Option<Task<()>>,
     pub current: Sample,
     pub memory: u64,
+    pending_memory: u64,
     pub graph_enabled: bool,
     pub memory_enabled: bool,
     /// Whether anyone can see the readings. Recording continues either way.
-    visible: bool,
+    pub(super) visible: bool,
     linear: bool,
     graph: Graph,
 }
@@ -145,12 +140,19 @@ impl Meter {
     /// Records traffic while the core runs, and redraws only while `visible`. Stopping the
     /// recording in the background would leave a hole for every visit to another window.
     pub(super) fn set_active(&mut self, running: bool, visible: bool, memory: bool, cx: &mut Context<Self>) {
+        let memory_changed = self.memory_enabled != memory;
         self.memory_enabled = memory;
         if visible && !self.visible {
+            self.memory = self.pending_memory;
             cx.emit(Sampled);
+            cx.notify();
+        } else if memory_changed {
             cx.notify();
         }
         self.visible = visible;
+        if !running || !visible {
+            self.fallback = None;
+        }
         if !running {
             self.traffic = None;
             self.memory_stream = None;
@@ -163,9 +165,10 @@ impl Meter {
                 |sample: Sample| Some((sample, Reading::new(sample))),
                 |this, (data, reading), cx| {
                     if this.record(data, reading) {
-                        cx.emit(Sampled);
                         cx.notify();
                     }
+                    // Clock subscribers still need a beat on a flat, graph-free connection.
+                    cx.emit(Sampled);
                 },
             ));
         }
@@ -177,19 +180,41 @@ impl Meter {
                 "/memory",
                 |msg: Memory| Some(msg.inuse),
                 |this, memory, cx| {
+                    this.pending_memory = memory;
                     if this.memory != memory {
-                        this.memory = memory;
-                        cx.emit(Sampled);
-                        cx.notify();
+                        this.schedule_publish(cx);
                     }
                 },
             ));
         }
     }
 
+    /// Batch independent metrics with traffic, but bound the wait if that stream stalls.
+    pub(super) fn schedule_publish(&mut self, cx: &Context<Self>) {
+        if !self.visible || self.fallback.is_some() {
+            return;
+        }
+        self.fallback = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(1500)).await;
+            let _ = this.update(cx, |meter, cx| {
+                if meter.publish_metrics() {
+                    cx.notify();
+                }
+                cx.emit(Sampled);
+            });
+        }));
+    }
+
+    fn publish_metrics(&mut self) -> bool {
+        self.fallback = None;
+        let changed = self.memory != self.pending_memory;
+        self.memory = self.pending_memory;
+        changed
+    }
+
     /// Keeps a sample and reports whether it changes what is on screen.
     fn record(&mut self, data: Sample, reading: Reading) -> bool {
-        let changed = self.current != data;
+        let changed = self.publish_metrics() || self.current != data;
         self.current = data;
         if self.graph_enabled {
             if self.history.len() == HISTORY {
@@ -201,8 +226,10 @@ impl Meter {
     }
 
     pub(super) fn clear(&mut self, cx: &mut Context<Self>) {
+        self.fallback = None;
         self.current = Sample::default();
         self.memory = 0;
+        self.pending_memory = 0;
         self.history.clear();
         cx.emit(Sampled);
         cx.notify();
@@ -714,6 +741,7 @@ impl Render for Meter {
             self.trace(&self.graph, style, cx);
         }
         column()
+            .size_full()
             .gap(px(6.))
             .px(px(20.))
             .flex_shrink_0()
@@ -792,6 +820,34 @@ mod tests {
                 .selected
                 .is_none()
         );
+    }
+
+    #[test]
+    fn stalled_traffic_can_publish_memory_without_inventing_graph_samples() {
+        let mut meter = Meter {
+            visible: true,
+            pending_memory: 42,
+            ..Meter::default()
+        };
+        assert!(meter.publish_metrics());
+        assert_eq!(meter.memory, 42);
+        assert!(!meter.publish_metrics());
+        assert!(meter.history.is_empty());
+        let idle = Sample::default();
+        assert!(!meter.record(idle, Reading::new(idle)));
+    }
+
+    #[test]
+    fn memory_is_published_once_with_the_next_traffic_sample() {
+        let mut meter = Meter {
+            visible: true,
+            pending_memory: 27,
+            ..Meter::default()
+        };
+        let idle = Sample::default();
+        assert!(meter.record(idle, Reading::new(idle)));
+        assert_eq!(meter.memory, 27);
+        assert!(!meter.record(idle, Reading::new(idle)));
     }
 
     #[test]
@@ -892,7 +948,7 @@ mod tests {
             (3, 7, 55, 101)
         );
         assert!(serde_json::from_value::<Sample>(serde_json::json!({"up": -1, "down":7})).is_err());
-        assert_eq!(bytes(1024), "1.00 KB");
+        assert_eq!(crate::ui::format::bytes(1024), "1.00 KB");
         Ok(())
     }
 }

@@ -3,7 +3,7 @@ use super::claim_core_readiness_generation;
 use super::{CoreManager, PROFILE_SELECTIONS_PENDING_COMMIT, RunningMode};
 use crate::{
     AsyncHandler,
-    config::Config,
+    config::{Config, runtime::RuntimeSnapshot},
     core::{handle, logger::Logger, manager::CLASH_LOGGER, proxy_control, service},
     logging,
     utils::dirs,
@@ -17,6 +17,7 @@ use log::Level;
 use phoenix_logging::Type;
 use phoenix_task::retry::{RetryError, RetryPolicy, retry};
 use std::num::NonZeroUsize;
+#[cfg(unix)]
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -33,22 +34,20 @@ pub(super) fn explain_core_occupancy(error: anyhow::Error) -> anyhow::Error {
     }
 }
 
+/// The runtime with TUN off. `yaml` is the serialized `config`, returned as it is when TUN is already off.
 #[cfg(target_os = "windows")]
-fn sidecar_config_without_tun(yaml: &str) -> Result<std::string::String> {
-    use crate::config::mihomo_yaml;
+fn sidecar_config_without_tun<'a>(config: &serde_yaml_ng::Mapping, yaml: &'a str) -> Result<std::borrow::Cow<'a, str>> {
     use serde_yaml_ng::{Mapping, Value};
 
-    let mut config: Mapping = serde_yaml_ng::from_str(yaml)?;
-    let tun = config
-        .entry(Value::from("tun"))
-        .or_insert_with(|| Value::Mapping(Mapping::new()));
-    if !tun.is_mapping() {
-        *tun = Value::Mapping(Mapping::new());
+    let tun = config.get("tun").and_then(Value::as_mapping);
+    if tun.and_then(|tun| tun.get("enable")).and_then(Value::as_bool) == Some(false) {
+        return Ok(yaml.into());
     }
-    tun.as_mapping_mut()
-        .context("invalid Sidecar TUN configuration")?
-        .insert(Value::from("enable"), Value::Bool(false));
-    Ok(mihomo_yaml::serialize(&config)?)
+    let mut tun = tun.cloned().unwrap_or_else(Mapping::new);
+    tun.insert("enable".into(), Value::Bool(false));
+    let mut config = config.clone();
+    config.insert("tun".into(), Value::Mapping(tun));
+    Ok(crate::config::mihomo_yaml::serialize(&config)?.into())
 }
 
 const SIDECAR_READINESS_ATTEMPTS: usize = 30;
@@ -353,7 +352,8 @@ impl CoreManager {
             Config::generate_file().await?
         } else {
             // Reconciliation persists the preference later; the first spawn must already have TUN off.
-            let yaml = sidecar_config_without_tun(&Config::runtime_config_yaml().await?)?;
+            let runtime = Config::runtime_snapshot().await?;
+            let yaml = sidecar_config_without_tun(runtime.config()?, &runtime.yaml)?;
             Config::write_runtime_file(&yaml).await?
         };
         #[cfg(not(target_os = "windows"))]
@@ -499,19 +499,20 @@ impl CoreManager {
 
     pub(super) async fn start_core_by_service(&self) -> Result<()> {
         self.core_starting();
-        let config_file = Config::generate_file().await?;
+        let runtime = Config::runtime_snapshot().await?;
+        Config::write_runtime_file(&runtime.yaml).await?;
 
-        self.start_core_by_service_with_config(&config_file).await
+        self.start_core_by_service_with_config(&runtime).await
     }
 
-    #[tracing::instrument(skip_all, level = "info", fields(config_file = %config_file.display()))]
-    pub(super) async fn start_core_by_service_with_config(&self, config_file: &Path) -> Result<()> {
+    #[tracing::instrument(skip_all, level = "info")]
+    pub(super) async fn start_core_by_service_with_config(&self, runtime: &RuntimeSnapshot) -> Result<()> {
         // 交接时等待 sidecar 释放 ext-controller 通道。
         #[cfg(target_os = "windows")]
         {
             use crate::constants::timing;
             retry_service_start(timing::SERVICE_START_RETRIES, timing::SERVICE_START_RETRY_DELAY, || {
-                service::run_core_by_service(config_file)
+                service::run_core_by_service(runtime)
             })
             .await?;
             self.mark_core_ready();
@@ -523,7 +524,7 @@ impl CoreManager {
 
         #[cfg(not(target_os = "windows"))]
         {
-            service::run_core_by_service(config_file).await?;
+            service::run_core_by_service(runtime).await?;
             self.mark_core_ready();
             self.core_started(RunningMode::Service);
             self.restore_selected_nodes().await;
@@ -787,6 +788,44 @@ fn create_and_assign_sidecar_job(child_pid: u32) -> Result<OwnedHandle> {
 #[cfg(target_os = "windows")]
 fn last_win32_error(operation: &'static str) -> anyhow::Error {
     anyhow::Error::new(std::io::Error::last_os_error()).context(operation)
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod sidecar_config_tests {
+    use super::sidecar_config_without_tun;
+    use crate::config::mihomo_yaml;
+    use serde_yaml_ng::Mapping;
+    use std::borrow::Cow;
+
+    #[test]
+    fn a_sidecar_runs_the_same_configuration_with_tun_off() -> anyhow::Result<()> {
+        for tun in [
+            "tun: { enable: true, stack: mips }",
+            "tun: { stack: mips }",
+            "tun: null",
+            "{}",
+        ] {
+            let mut config: Mapping = serde_yaml_ng::from_str(tun)?;
+            config.insert("mode".into(), "rule".into());
+            let yaml = mihomo_yaml::serialize(&config)?;
+
+            let off: Mapping = serde_yaml_ng::from_str(&sidecar_config_without_tun(&config, &yaml)?)?;
+
+            assert_eq!(off["tun"]["enable"].as_bool(), Some(false), "{tun}");
+            assert_eq!(off["mode"], config["mode"], "{tun}");
+            let stack = |config: &Mapping| config.get("tun").and_then(|tun| tun.get("stack")).cloned();
+            assert_eq!(stack(&off), stack(&config), "{tun}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_configuration_with_tun_off_is_not_serialized_again() -> anyhow::Result<()> {
+        let yaml = "tun: { enable: false }";
+        let config: Mapping = serde_yaml_ng::from_str(yaml)?;
+        assert!(matches!(sidecar_config_without_tun(&config, yaml)?, Cow::Borrowed(same) if same == yaml));
+        Ok(())
+    }
 }
 
 #[cfg(all(test, target_os = "windows"))]

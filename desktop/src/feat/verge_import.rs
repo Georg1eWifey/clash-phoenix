@@ -664,9 +664,7 @@ pub async fn import_from_clash_verge(options: ClashVergeImportOptions) -> Result
     } else {
         let restored_profiles = load_profiles().await;
         let profiles_draft = Config::profiles().await;
-        profiles_draft.edit_draft(|d| {
-            *d = restored_profiles;
-        });
+        profiles_draft.replace_draft(restored_profiles);
         profiles_draft.apply();
         drop(config_write);
         drop(profile_write);

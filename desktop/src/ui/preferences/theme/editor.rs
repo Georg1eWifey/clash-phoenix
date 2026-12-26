@@ -1,8 +1,8 @@
 //! Creating and changing the user's own schemes.
 
 use gpui::{
-    Context, Div, FontWeight, InteractiveElement as _, ParentElement as _, Role, StatefulInteractiveElement as _,
-    Styled as _, Toggled, Window, div, prelude::FluentBuilder as _, px, rgb,
+    Context, Div, FontWeight, InteractiveElement as _, ParentElement as _, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Toggled, Window, div, prelude::FluentBuilder as _, px, rgb,
 };
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, button::ButtonVariants as _, input::Input,
@@ -11,17 +11,20 @@ use gpui_component::{
 
 use super::{
     super::{
-        Preferences, Section,
-        fields::InputKey,
-        model::{SelectOption, format_template},
-        widgets::{control, field_error, mono},
+        InputKey, Preferences, Section,
+        model::{self, SelectOption},
+        widgets::{field_error, mono},
     },
     compact, preview,
     scheme::{self, Colors, Hsv, PRIMARY},
 };
 use crate::{
-    config::{ColorScheme, IVerge},
-    ui::kit,
+    config::{ColorScheme, IVerge, IVergeTheme},
+    ui::{
+        format, kit,
+        locale::t,
+        style::{RADIUS_MD, RADIUS_SM, TEXT_SM},
+    },
 };
 
 /// An unsaved scheme. It outlives the dialog, so closing that by accident loses nothing.
@@ -34,7 +37,7 @@ pub(in crate::ui::preferences) struct SchemeEditor {
     slot: usize,
     color: Hsv,
     hex_invalid: bool,
-    error: Option<String>,
+    error: Option<SharedString>,
     /// Hidden while the gallery shows, which offers to return here.
     pub(super) open: bool,
 }
@@ -69,8 +72,8 @@ impl Preferences {
         if !self.loaded || self.theme_busy() || self.scheme_editor.is_some() {
             return;
         }
-        let items = scheme::items(&self.draft);
-        let source = id.unwrap_or_else(|| match self.draft.theme_mode.as_str() {
+        let items = scheme::items(self.draft());
+        let source = id.unwrap_or_else(|| match model::theme_mode(self.draft()) {
             scheme::SYSTEM => scheme::system_id(cx.theme().is_dark()),
             mode => mode,
         });
@@ -98,7 +101,7 @@ impl Preferences {
         };
         self.set_input(InputKey::SchemeName, editor.original.0.clone(), window, cx);
         // A filter left behind could hide the scheme once it is saved.
-        self.set_input(InputKey::SchemeFilter, String::new(), window, cx);
+        self.set_input(InputKey::SchemeFilter, "", window, cx);
         self.scheme_editor = Some(editor);
         self.select_slot(PRIMARY, window, cx);
         self.show_top();
@@ -110,7 +113,7 @@ impl Preferences {
         if self.theme_busy() {
             return;
         }
-        let items = scheme::items(&self.draft);
+        let items = scheme::items(self.draft());
         let name = self.input_value(InputKey::SchemeName, cx);
         let (Some(editor), Some(item)) = (&mut self.scheme_editor, items.iter().find(|item| item.id == id)) else {
             return;
@@ -199,7 +202,7 @@ impl Preferences {
 
     fn show_gallery(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_top();
-        self.reveal_scheme(self.draft.theme_mode.clone());
+        self.reveal_scheme(model::theme_mode(self.draft()).to_owned());
         self.focus_input(InputKey::SchemeFilter, window, cx);
         cx.notify();
     }
@@ -222,7 +225,7 @@ impl Preferences {
             return;
         };
         if name.is_empty() {
-            editor.error = Some(kit::tr("tests.modals.test.errors.nameRequired", "Enter a name"));
+            editor.error = Some(t!("tests.modals.test.errors.nameRequired"));
             return cx.notify();
         }
         // The hex field already explains itself.
@@ -237,23 +240,19 @@ impl Preferences {
             dark: scheme::is_dark(&editor.colors),
             colors: editor.colors,
         };
-        scheme::upsert(&mut self.draft.custom_schemes, saved);
-        self.draft.theme_mode.clone_from(&id);
-        let payload = IVerge {
-            theme_mode: Some(id.as_str().into()),
-            theme_setting: Some(self.draft.theme_setting()),
-            ..IVerge::default()
-        };
-        self.commit_theme(
-            payload,
-            |this, error, _| match error {
+        let mut theme = self.draft().theme_setting.clone().unwrap_or_default();
+        scheme::upsert(&mut theme.custom_schemes, saved);
+        self.commit_schemes(
+            Some(&id.clone()),
+            theme,
+            |this, error| match error {
                 None => {
                     this.scheme_editor = None;
                     this.show_saved(id);
                 }
                 Some(error) => {
                     if let Some(editor) = &mut this.scheme_editor {
-                        editor.error = Some(error);
+                        editor.error = Some(error.into());
                     }
                 }
             },
@@ -261,15 +260,31 @@ impl Preferences {
         );
     }
 
+    /// Schemes, colors and font are stored together, and the scheme in use changes with them.
+    fn commit_schemes(
+        &mut self,
+        mode: Option<&str>,
+        theme: IVergeTheme,
+        done: impl FnOnce(&mut Self, Option<String>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let patch = IVerge {
+            theme_mode: mode.map(Into::into),
+            theme_setting: Some(theme),
+            ..IVerge::default()
+        };
+        self.commit_then("theme_setting", patch, |this, error, _| done(this, error), cx);
+    }
+
     pub(super) fn confirm_delete(&self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(scheme) = self.draft.custom_schemes.iter().find(|scheme| scheme.id == id) else {
+        let Some(scheme) = model::custom_schemes(self.draft())
+            .iter()
+            .find(|scheme| scheme.id == id)
+        else {
             return;
         };
-        let question = format_template(
-            &kit::tr(
-                "settings.components.verge.theme.messages.confirmDelete",
-                "Delete \"{{name}}\"? This cannot be undone.",
-            ),
+        let question = format::template(
+            &t!("settings.components.verge.theme.messages.confirmDelete"),
             &[("{{name}}", &scheme.name)],
         );
         let view = cx.weak_entity();
@@ -282,10 +297,10 @@ impl Preferences {
                 .entrance(gpui_component::dialog::DialogEntrance::Fade)
                 .width(px(400.))
                 .show_cancel(true)
-                .title(kit::tr("shared.actions.delete", "Delete"))
+                .title(t!("shared.actions.delete"))
                 .description(question.clone())
-                .ok_text(kit::tr("shared.actions.delete", "Delete"))
-                .cancel_text(kit::tr("shared.actions.cancel", "Cancel"))
+                .ok_text(t!("shared.actions.delete"))
+                .cancel_text(t!("shared.actions.cancel"))
                 .on_ok(move |_, _, cx| {
                     let _ = view.update(cx, |this, cx| this.delete_scheme(&id, cx));
                     true
@@ -297,24 +312,17 @@ impl Preferences {
         if !self.loaded || self.theme_busy() {
             return;
         }
-        let schemes = &mut self.draft.custom_schemes;
-        let Some(index) = schemes.iter().position(|scheme| scheme.id == id) else {
+        let mut theme = self.draft().theme_setting.clone().unwrap_or_default();
+        let Some(index) = theme.custom_schemes.iter().position(|scheme| scheme.id == id) else {
             return;
         };
-        let removed = schemes.remove(index);
+        let removed = theme.custom_schemes.remove(index);
         // Losing the scheme in use must not switch between light and dark.
-        let fallback = (self.draft.theme_mode == removed.id).then(|| scheme::system_id(removed.dark));
-        if let Some(fallback) = fallback {
-            fallback.clone_into(&mut self.draft.theme_mode);
-        }
-        let payload = IVerge {
-            theme_mode: fallback.map(Into::into),
-            theme_setting: Some(self.draft.theme_setting()),
-            ..IVerge::default()
-        };
-        self.commit_theme(
-            payload,
-            move |this, error, _| {
+        let fallback = (model::theme_mode(self.draft()) == removed.id).then(|| scheme::system_id(removed.dark));
+        self.commit_schemes(
+            fallback,
+            theme,
+            move |this, error| {
                 if error.is_none() {
                     if this
                         .scheme_editor
@@ -323,7 +331,7 @@ impl Preferences {
                     {
                         this.scheme_editor = None;
                     }
-                    this.show_saved(this.draft.theme_mode.clone());
+                    this.show_saved(model::theme_mode(this.draft()).to_owned());
                 }
             },
             cx,
@@ -341,7 +349,7 @@ impl Preferences {
                 .flex_wrap()
                 .px(px(10.))
                 .py(px(6.))
-                .rounded(px(8.))
+                .rounded(px(RADIUS_MD))
                 .bg(accent.opacity(0.1))
                 .child(div().w(px(52.)).flex_shrink_0().child(preview(&editor.colors, 30.)))
                 .child(
@@ -353,16 +361,16 @@ impl Preferences {
                                 .truncate()
                                 .child(self.input_value(InputKey::SchemeName, cx).trim().to_owned()),
                         )
-                        .child(kit::muted(kit::tr("shared.statuses.unsaved", "Unsaved changes"), cx)),
+                        .child(kit::muted(t!("shared.statuses.unsaved"), cx)),
                 )
                 .child(
-                    kit::button("scheme-discard", kit::tr("shared.actions.discard", "Discard"))
+                    kit::button("scheme-discard", t!("shared.actions.discard"))
                         .ghost()
                         .disabled(self.theme_busy())
                         .on_click(cx.listener(|this, _, window, cx| this.discard_scheme(window, cx))),
                 )
                 .child(
-                    kit::button("scheme-resume", kit::tr("shared.actions.edit", "Edit"))
+                    kit::button("scheme-resume", t!("shared.actions.edit"))
                         .primary()
                         .on_click(cx.listener(|this, _, window, cx| {
                             if let Some(editor) = &mut this.scheme_editor {
@@ -378,16 +386,16 @@ impl Preferences {
 
     pub(super) fn editor_header(&self, editor: &SchemeEditor, cx: &Context<Self>) -> Div {
         let title = if editor.is_new {
-            kit::tr("settings.components.verge.theme.actions.create", "New Theme")
+            t!("settings.components.verge.theme.actions.create")
         } else {
-            kit::tr("settings.components.verge.theme.actions.edit", "Edit Theme")
+            t!("settings.components.verge.theme.actions.edit")
         };
         kit::row()
             .child(
                 kit::icon_button(
                     "scheme-back",
                     "ArrowBack",
-                    kit::tr("settings.components.verge.theme.actions.back", "Back to themes"),
+                    t!("settings.components.verge.theme.actions.back"),
                     cx,
                 )
                 .disabled(self.theme_busy())
@@ -412,7 +420,7 @@ impl Preferences {
             .border_color(cx.theme().border)
             .when(!editor.is_new, |row| {
                 row.child(
-                    kit::button("scheme-delete", kit::tr("shared.actions.delete", "Delete"))
+                    kit::button("scheme-delete", t!("shared.actions.delete"))
                         .danger()
                         .disabled(busy)
                         .on_click(cx.listener(move |this, _, window, cx| this.confirm_delete(&id, window, cx))),
@@ -425,16 +433,16 @@ impl Preferences {
                     .when_some(editor.error.clone(), |el, error| el.child(field_error(error, cx))),
             )
             .child(
-                kit::button("scheme-cancel", kit::tr("shared.actions.cancel", "Cancel"))
+                kit::button("scheme-cancel", t!("shared.actions.cancel"))
                     .ghost()
                     .disabled(busy)
                     .on_click(cx.listener(|this, _, window, cx| this.discard_scheme(window, cx))),
             )
             .child(
-                kit::button("scheme-save", kit::tr("shared.actions.save", "Save"))
+                kit::button("scheme-save", t!("shared.actions.save"))
                     .primary()
-                    .loading(busy)
                     .disabled(busy || !self.loaded || editor.hex_invalid)
+                    .when(busy, kit::loading_button)
                     .on_click(cx.listener(|this, _, _, cx| this.save_scheme(cx))),
             )
     }
@@ -442,7 +450,7 @@ impl Preferences {
     pub(super) fn editor_body(&self, editor: &SchemeEditor, window: &Window, cx: &Context<Self>) -> Div {
         let busy = self.theme_busy();
         let compact = compact(window);
-        let field = |label: String, input: Div| {
+        let field = |label: SharedString, input: Div| {
             kit::column()
                 .gap_1()
                 .flex_1()
@@ -455,13 +463,10 @@ impl Preferences {
             .items_start()
             .flex_wrap()
             .gap(px(12.))
-            .child(field(
-                kit::tr("shared.labels.name", "Name"),
-                input(InputKey::SchemeName),
-            ))
+            .child(field(t!("shared.labels.name"), input(InputKey::SchemeName)))
             .when(editor.is_new, |row| {
                 row.child(field(
-                    kit::tr("settings.components.verge.theme.fields.startFrom", "Start from"),
+                    t!("settings.components.verge.theme.fields.startFrom"),
                     div().w_full().child(
                         Select::new(&self.scheme_base)
                             .small()
@@ -481,15 +486,12 @@ impl Preferences {
                 div()
                     .size(px(26.))
                     .flex_shrink_0()
-                    .rounded(px(6.))
+                    .rounded(px(RADIUS_SM))
                     .border_1()
                     .border_color(cx.theme().border)
                     .bg(rgb(editor.colors[editor.slot])),
             )
-            .child(control(
-                110.,
-                Input::new(self.input(InputKey::SchemeHex)).small().disabled(busy),
-            ))
+            .child(input(InputKey::SchemeHex).w(px(110.)))
             .child(
                 div()
                     .flex_1()
@@ -504,20 +506,19 @@ impl Preferences {
             .child(hex)
             .when(editor.hex_invalid, |el| {
                 el.child(field_error(
-                    kit::tr(
-                        "settings.components.verge.theme.messages.invalidHex",
-                        "Use #RGB or #RRGGBB",
-                    ),
+                    t!("settings.components.verge.theme.messages.invalidHex"),
                     cx,
                 ))
             })
             .child(self.color_control(editor.color, !busy, cx))
             .child(preview(&editor.colors, 74.))
             .when(!scheme::is_legible(&editor.colors), |el| {
-                el.child(div().text_size(px(12.)).text_color(cx.theme().warning).child(kit::tr(
-                    "settings.components.verge.theme.messages.lowContrast",
-                    "Text may be hard to read on these backgrounds",
-                )))
+                el.child(
+                    div()
+                        .text_size(px(TEXT_SM))
+                        .text_color(cx.theme().warning)
+                        .child(t!("settings.components.verge.theme.messages.lowContrast")),
+                )
             });
         kit::column().gap(px(14.)).py(px(4.)).child(names).child(
             div()
@@ -538,7 +539,7 @@ impl Preferences {
         let swatch = div()
             .size(px(22.))
             .flex_shrink_0()
-            .rounded(px(6.))
+            .rounded(px(RADIUS_SM))
             .border_1()
             .border_color(cx.theme().foreground.opacity(0.25))
             .bg(rgb(editor.colors[slot]));
@@ -550,7 +551,7 @@ impl Preferences {
             .focusable()
             .tab_stop(true)
             .cursor_pointer()
-            .rounded(px(8.))
+            .rounded(px(RADIUS_MD))
             .border_1()
             .border_color(if selected { accent } else { gpui::transparent_black() })
             .p(px(4.))

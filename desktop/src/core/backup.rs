@@ -1,10 +1,12 @@
+mod archive;
+
 use crate::constants::files::DNS_CONFIG;
 use crate::{config::Config, core::auto_backup, process::AsyncHandler, utils::dirs};
 use anyhow::Error;
-use backon::{ConstantBuilder, Retryable as _};
+use archive::BackupWriter;
 use parking_lot::Mutex;
-use phoenix_backup_archive::BackupWriter;
 use phoenix_logging::{Type, logging};
+use phoenix_task::retry::{RetryError, RetryPolicy, retry};
 use reqwest_dav::list_cmd::{ListEntity, ListFile, ListMultiStatus};
 use std::{
     collections::HashMap,
@@ -12,6 +14,7 @@ use std::{
     error::Error as StdError,
     fmt,
     io::Write as _,
+    num::NonZeroUsize,
     path::PathBuf,
     sync::LazyLock,
     time::Duration,
@@ -214,23 +217,27 @@ impl WebDavClient {
 
         let file_content = fs::read(&file_path).await?;
 
-        let backoff = ConstantBuilder::default()
-            .with_delay(Duration::from_millis(500))
-            .with_max_times(1);
-
-        (|| async {
-            timeout(
+        let delay = Duration::from_millis(500);
+        let policy = RetryPolicy::fixed(NonZeroUsize::MIN.saturating_add(1), delay);
+        retry(policy, |attempt| {
+            let upload = timeout(
                 Duration::from_secs(TIMEOUT_UPLOAD),
                 client.put(&webdav_path, file_content.clone()),
-            )
-            .await?
-            .map_err(|error| self.failure(error))?;
-            Ok::<(), Error>(())
-        })
-        .retry(backoff)
-        .when(|error| !error.is::<UntrustedCertificate>())
-        .notify(|err, dur| {
-            logging!(warn, Type::Backup, "Upload failed: {err}, retrying in {dur:?}");
+            );
+            async move {
+                let error = match upload.await {
+                    Ok(Ok(())) => return Ok(()),
+                    Ok(Err(error)) => self.failure(error),
+                    Err(elapsed) => elapsed.into(),
+                };
+                if error.is::<UntrustedCertificate>() {
+                    return Err(RetryError::Stop(error));
+                }
+                if attempt + 1 < policy.attempts.get() {
+                    logging!(warn, Type::Backup, "Upload failed: {error}, retrying in {delay:?}");
+                }
+                Err(RetryError::Retry(error))
+            }
         })
         .await
     }

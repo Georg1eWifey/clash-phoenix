@@ -8,7 +8,7 @@ use anyhow::Result;
 use futures::{StreamExt as _, stream::FuturesUnordered};
 use parking_lot::Mutex;
 use phoenix_mihomo::models::{Proxies, Proxy, ProxyProviders, VehicleType};
-use phoenix_proxy_view::{ProxyGroupView, ProxyMemberRef, ProxyNodeSource, ProxyViewV1};
+use phoenix_mihomo::proxy_view::{ProxyGroupView, ProxyMemberRef, ProxyNodeSource, ProxyViewV1};
 use std::{
     collections::{HashMap, HashSet},
     sync::atomic::{AtomicBool, Ordering},
@@ -303,7 +303,7 @@ fn merge_provider_nodes(proxies: &mut Proxies, providers: ProxyProviders) {
 /// Checks the nodes of `group`, or of every group the current mode shows. Returns how many
 /// answered, and how many were checked. The core remembers the results.
 pub async fn check_groups(group: Option<&str>) -> Result<(usize, usize)> {
-    let view = crate::cmd::get_proxy_view().await?;
+    let view = super::get_proxy_view().await?;
     let verge = Config::verge().await.data_arc();
     let global = Config::clash()
         .await
@@ -444,7 +444,7 @@ mod tests {
             "DIRECT":{"type":"Direct"},"Idle":{"type":"Chain"}
         }}"#;
         let config = serde_yaml_ng::from_str("proxy-groups: [{name: Auto}, {name: Pick}]")?;
-        let view = crate::feat::proxy_view::load_proxy_view(
+        let view = phoenix_mihomo::proxy_view::load_proxy_view(
             Some(&config),
             std::future::ready(Ok(serde_json::from_str(proxies)?)),
             std::future::ready(Ok(serde_json::from_str(r#"{"providers":{}}"#)?)),

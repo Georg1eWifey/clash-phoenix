@@ -1,10 +1,12 @@
 //! Colour scheme values and list operations, independent of the views that show them.
 
+use gpui::SharedString;
+
 use crate::{
-    config::ColorScheme,
+    config::{ColorScheme, IVerge},
     ui::{
-        kit,
-        preferences::model::{PreferencesSnapshot, THEME_COLOR_DEFS, normalize_hex_color},
+        locale::{t, tr_dynamic},
+        preferences::model::{THEME_FIELDS, custom_schemes, normalize_hex_color},
         style,
     },
 };
@@ -24,13 +26,11 @@ pub(super) const TEXT: usize = 4;
 /// The overrides cover every colour after the two backgrounds, in the same order.
 pub(super) const FIRST_OVERRIDE: usize = 2;
 
-pub(super) fn slot_label(slot: usize) -> String {
+pub(super) fn slot_label(slot: usize) -> SharedString {
     match slot {
-        BACKGROUND => kit::tr("settings.components.verge.theme.fields.background", "Background"),
-        SURFACE => kit::tr("settings.components.verge.theme.fields.surface", "Surface"),
-        _ => THEME_COLOR_DEFS
-            .get(slot - FIRST_OVERRIDE)
-            .map_or_default(|def| kit::tr(def.label_key, def.fallback)),
+        BACKGROUND => t!("settings.components.verge.theme.fields.background"),
+        SURFACE => t!("settings.components.verge.theme.fields.surface"),
+        _ => tr_dynamic(THEME_FIELDS[slot - FIRST_OVERRIDE].label),
     }
 }
 
@@ -169,27 +169,26 @@ pub(super) struct Item {
 }
 
 /// Every scheme as the app would show it: the user's own first, then the presets.
-pub(super) fn items(snapshot: &PreferencesSnapshot) -> Vec<Item> {
+pub(super) fn items(verge: &IVerge) -> Vec<Item> {
     let item = |scheme: &ColorScheme, custom: bool| Item {
         id: scheme.id.clone(),
         name: scheme.name.clone(),
         dark: scheme.dark,
         custom,
-        colors: applied_colors(scheme, snapshot),
+        colors: applied_colors(scheme, verge),
     };
-    snapshot
-        .custom_schemes
+    custom_schemes(verge)
         .iter()
         .map(|scheme| item(scheme, true))
         .chain(style::presets().iter().map(|scheme| item(scheme, false)))
         .collect()
 }
 
-fn applied_colors(scheme: &ColorScheme, snapshot: &PreferencesSnapshot) -> Colors {
+fn applied_colors(scheme: &ColorScheme, verge: &IVerge) -> Colors {
     let mut colors = scheme.colors;
-    if is_overridable(&scheme.id) {
-        for (def, color) in THEME_COLOR_DEFS.iter().zip(&mut colors[FIRST_OVERRIDE..]) {
-            if let Some(value) = flatten(snapshot.theme_palette.color_str(def.field), scheme.colors[BACKGROUND]) {
+    if let Some(theme) = verge.theme_setting.as_ref().filter(|_| is_overridable(&scheme.id)) {
+        for (field, color) in THEME_FIELDS.iter().zip(&mut colors[FIRST_OVERRIDE..]) {
+            if let Some(value) = (field.get)(theme).and_then(|raw| flatten(raw, scheme.colors[BACKGROUND])) {
                 *color = value;
             }
         }
@@ -198,54 +197,46 @@ fn applied_colors(scheme: &ColorScheme, snapshot: &PreferencesSnapshot) -> Color
 }
 
 /// How a built-in scheme looks with the current overrides.
-pub(super) fn preset_colors(id: &str, snapshot: &PreferencesSnapshot) -> Colors {
-    preset(id).map_or([0; 10], |scheme| applied_colors(scheme, snapshot))
+pub(super) fn preset_colors(id: &str, verge: &IVerge) -> Colors {
+    preset(id).map_or([0; 10], |scheme| applied_colors(scheme, verge))
 }
 
 pub(super) struct Group {
-    pub title: Option<String>,
+    pub title: Option<SharedString>,
     pub items: Vec<Item>,
 }
 
 /// Schemes matching `query`, grouped as the gallery lists them.
-pub(super) fn groups(snapshot: &PreferencesSnapshot, query: &str) -> Vec<Group> {
+pub(super) fn groups(verge: &IVerge, query: &str) -> Vec<Group> {
     let query = query.to_lowercase();
     let words: Vec<&str> = query.split_whitespace().collect();
-    let system = kit::tr("settings.sections.appearance.system", "System");
-    let dark = kit::tr("settings.sections.appearance.dark", "Dark");
-    let light = kit::tr("settings.sections.appearance.light", "Light");
+    let system = t!("settings.sections.appearance.system");
+    let dark = t!("settings.sections.appearance.dark");
+    let light = t!("settings.sections.appearance.light");
     let matches = |name: &str, kind: &str| {
         let text = format!("{name} {kind}").to_lowercase();
         words.iter().all(|word| text.contains(word))
     };
-    let mut groups = vec![
-        Group {
-            title: None,
-            items: Vec::new(),
-        },
-        Group {
-            title: Some(kit::tr("settings.components.verge.theme.groups.custom", "My Themes")),
-            items: Vec::new(),
-        },
-        Group {
-            title: Some(dark.clone()),
-            items: Vec::new(),
-        },
-        Group {
-            title: Some(light.clone()),
-            items: Vec::new(),
-        },
-    ];
+    let mut groups = [
+        None,
+        Some(t!("settings.components.verge.theme.groups.custom")),
+        Some(dark.clone()),
+        Some(light.clone()),
+    ]
+    .map(|title| Group {
+        title,
+        items: Vec::new(),
+    });
     if matches(&system, "system") {
         groups[0].items.push(Item {
             id: SYSTEM.to_owned(),
-            name: system,
+            name: system.into(),
             dark: false,
             custom: false,
             colors: [0; 10],
         });
     }
-    for item in items(snapshot) {
+    for item in items(verge) {
         let kind = if item.dark {
             format!("{dark} dark")
         } else {
@@ -260,8 +251,7 @@ pub(super) fn groups(snapshot: &PreferencesSnapshot, query: &str) -> Vec<Group> 
             groups[group].items.push(item);
         }
     }
-    groups.retain(|group| !group.items.is_empty());
-    groups
+    groups.into_iter().filter(|group| !group.items.is_empty()).collect()
 }
 
 /// The index an arrow key leads to when each group starts a new row of `columns` cards.
@@ -315,7 +305,7 @@ pub(super) fn copy_name(base: &str, items: &[Item]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{IVerge, IVergeTheme};
+    use crate::config::IVergeTheme;
 
     const MUTED: usize = 5;
 
@@ -328,12 +318,12 @@ mod tests {
         }
     }
 
-    fn snapshot(theme: IVergeTheme) -> PreferencesSnapshot {
+    fn verge(theme: IVergeTheme) -> IVerge {
         crate::ui::locale::select(Some("en"));
-        PreferencesSnapshot::from_verge(&IVerge {
+        IVerge {
             theme_setting: Some(theme),
             ..IVerge::template()
-        })
+        }
     }
 
     #[test]
@@ -378,13 +368,13 @@ mod tests {
 
     #[test]
     fn overrides_show_on_the_schemes_they_apply_to_only() {
-        let snapshot = snapshot(IVergeTheme {
+        let verge = verge(IVergeTheme {
             primary_color: Some("#123456".into()),
             secondary_text: Some("#FFFFFF80".into()),
             custom_schemes: vec![scheme("custom:a", "Mine")],
             ..IVergeTheme::default()
         });
-        let items = items(&snapshot);
+        let items = items(&verge);
         let colors = |id: &str| items.iter().find(|item| item.id == id).map(|item| item.colors);
         let dark = colors("dark").unwrap_or_default();
         assert_eq!(dark[PRIMARY], 0x123456);
@@ -399,12 +389,12 @@ mod tests {
 
     #[test]
     fn search_finds_names_and_brightness() {
-        let snapshot = snapshot(IVergeTheme {
+        let verge = verge(IVergeTheme {
             custom_schemes: vec![scheme("custom:a", "Harbour Night")],
             ..IVergeTheme::default()
         });
         let ids = |query: &str| -> Vec<String> {
-            groups(&snapshot, query)
+            groups(&verge, query)
                 .into_iter()
                 .flat_map(|group| group.items)
                 .map(|item| item.id)

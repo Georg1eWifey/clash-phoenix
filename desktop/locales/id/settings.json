@@ -4,7 +4,6 @@
       "manual": "Manual",
       "github": "Repositori GitHub"
     },
-    "actionsGroupLabel": "Tautan pengaturan",
     "title": "Pengaturan",
     "sections": {
       "navigation": "Navigasi",
@@ -54,9 +53,7 @@
         "tunMode": "Mode Tun (NIC Virtual)"
       },
       "messages": {
-        "installedCheckProxy": "Layanan terpasang dan inti berjalan melaluinya. Periksa sakelar proxy sistem dan ulangi perubahan Anda jika belum diterapkan.",
-        "installedCoreNotOnService": "Layanan terpasang, tetapi inti tidak berjalan melaluinya. Periksa inti lalu coba lagi.",
-        "installedProxyRestored": "Layanan telah dipasang, core berjalan melaluinya, dan perubahan proxy sistem Anda telah diterapkan."
+        "installedCoreNotOnService": "Layanan terpasang, tetapi inti tidak berjalan melaluinya. Periksa inti lalu coba lagi."
       }
     },
     "externalController": {
@@ -66,17 +63,9 @@
         "address": "Alamat Pengendali Eksternal",
         "secret": "Rahasia Inti"
       },
-      "placeholders": {
-        "address": "Required",
-        "secret": "Direkomendasikan"
-      },
-      "tooltips": {
-        "copy": "Copy to clipboard"
-      },
       "messages": {
         "addressRequired": "Controller address cannot be empty",
         "secretRequired": "Secret cannot be empty",
-        "copyFailed": "Failed to copy",
         "controllerCopied": "Controller address copied to clipboard",
         "secretCopied": "Secret copied to clipboard"
       }
@@ -92,9 +81,6 @@
       },
       "actions": {
         "add": "Add"
-      },
-      "messages": {
-        "alwaysIncluded": "Always included origins: {{urls}}"
       },
       "tooltips": {
         "open": "External Cors Settings"
@@ -265,7 +251,6 @@
       "layout": {
         "title": "Pengaturan Tata Letak",
         "fields": {
-          "preferSystemTitlebar": "Prefer System Titlebar",
           "trafficGraph": "Grafik Lalu Lintas",
           "memoryUsage": "Penggunaan Memori",
           "proxyGroupIcon": "Ikon Grup Proksi",
@@ -280,13 +265,11 @@
           "commonTrayIcon": "Ikon Tray Umum",
           "systemProxyTrayIcon": "Ikon Tray Proksi Sistem",
           "tunTrayIcon": "Ikon Tray Tun",
-          "enableTrayIcon": "Enable Tray Icon",
           "enableTraySpeed": "Aktifkan Tray Speed",
           "pauseRenderTrafficStatsOnBlur": "Jeda render statistik lalu lintas saat jendela tidak fokus"
         },
         "tooltips": {
-          "hoverNavigator": "Otomatis beralih ke grup proxy saat mengarahkan kursor ke atasnya",
-          "hoverNavigatorDelay": "Jeda sebelum beralih grup proxy saat mengarahkan kursor, dalam milidetik"
+          "hoverNavigator": "Otomatis beralih ke grup proxy saat mengarahkan kursor ke atasnya"
         },
         "options": {
           "icon": {
@@ -330,9 +313,7 @@
         "saved": "Port settings saved",
         "saveFailed": "Failed to save port settings",
         "automaticFallback": "Port {{oldPort}} sedang digunakan, jadi sesi ini menggunakan {{newPort}}. Pengaturan Anda tidak berubah dan {{oldPort}} akan dicoba lagi saat mulai berikutnya.",
-        "automaticFallbackFailed": "Pengalihan otomatis port proxy campuran gagal: {{error}}",
-        "portTooLow": "Port harus 1000 atau lebih tinggi",
-        "portTooHigh": "Port harus 65535 atau lebih rendah"
+        "automaticFallbackFailed": "Pengalihan otomatis port proxy campuran gagal: {{error}}"
       }
     },
     "clashCore": {
@@ -360,9 +341,6 @@
       },
       "fields": {
         "delay": "Jeda Masuk Otomatis Mode Ringan"
-      },
-      "messages": {
-        "autoEnterHint": "Saat jendela ditutup, Mode Ringan akan diaktifkan secara otomatis setelah {{n}} menit"
       }
     },
     "vergeImport": {
@@ -393,7 +371,6 @@
         "webdav": "WebDAV backup"
       },
       "actions": {
-        "selectTarget": "Select backup target",
         "backup": "Cadangan",
         "export": "Export",
         "exportBackup": "Export Backup",
@@ -405,8 +382,7 @@
       },
       "fields": {
         "webdavUrl": "URL Server WebDAV",
-        "username": "Nama Pengguna",
-        "info": "Backups are stored locally in the application data directory. Use the list below to restore or delete backups."
+        "username": "Nama Pengguna"
       },
       "messages": {
         "webdavUrlRequired": "URL WebDAV tidak boleh kosong",
@@ -436,11 +412,7 @@
         "scheduleHelper": "Create local backups in the background at the configured interval.",
         "intervalLabel": "Backup frequency",
         "changeLabel": "Backup on critical changes",
-        "changeHelper": "Automatically backup when Global Extend Config/Script changes.",
-        "options": {
-          "hours": "Every {{n}} hours",
-          "days": "Every {{n}} days"
-        }
+        "changeHelper": "Automatically backup when Global Extend Config/Script changes."
       },
       "manual": {
         "title": "Manual backup",
@@ -466,13 +438,6 @@
         "acceptInvalidCerts": "Izinkan sertifikat tidak valid",
         "acceptInvalidCertsHelper": "Hanya untuk server yang Anda percayai, misalnya server rumah dengan sertifikat yang ditandatangani sendiri.",
         "certificateRejected": "Sertifikat server tidak dapat diverifikasi. Jika ini server Anda sendiri dengan sertifikat yang ditandatangani sendiri, aktifkan \"Izinkan sertifikat tidak valid\" lalu simpan."
-      },
-      "table": {
-        "filename": "Nama Berkas",
-        "backupTime": "Waktu Cadangan",
-        "actions": "Tindakan",
-        "noBackups": "Tidak ada cadangan yang tersedia",
-        "rowsPerPage": "Rows per page"
       },
       "folder": {
         "title": "Folder cadangan",
@@ -530,16 +495,6 @@
       "actions": {
         "goToRelease": "Pergi ke Halaman Rilis",
         "update": "Perbarui"
-      },
-      "messages": {
-        "available": "Versi baru tersedia"
-      },
-      "alerts": {
-        "note": "Catatan",
-        "tip": "Tips",
-        "important": "Penting",
-        "warning": "Peringatan",
-        "caution": "Perhatian"
       }
     },
     "sysproxy": {
@@ -548,7 +503,6 @@
         "currentStatus": "Proksi Sistem Saat Ini"
       },
       "fields": {
-        "enableStatus": "Status Pengaktifan:",
         "serverAddr": "Alamat Server: ",
         "pacUrl": "URL PAC: ",
         "proxyHost": "Host Proksi",
@@ -698,7 +652,6 @@
         "configError": "DNS configuration error:"
       },
       "errors": {
-        "invalid": "Invalid configuration",
         "invalidYaml": "Invalid YAML format"
       }
     },
@@ -747,7 +700,6 @@
     "networkInterface": {
       "title": "Antarmuka Jaringan",
       "fields": {
-        "ipAddress": "Alamat IP",
         "macAddress": "Alamat MAC"
       }
     },
@@ -795,28 +747,19 @@
   "feedback": {
     "errors": {
       "clash": {
-        "configUpdateFailed": "Gagal memperbarui konfigurasi core",
-        "modeUpdateFailed": "Gagal mengubah mode proxy",
         "restartFailed": "Gagal memulai ulang core",
         "startFailed": "Gagal memulai core",
-        "serviceCoreStopped": "Core yang dijalankan layanan berhenti secara tak terduga",
-        "stopFailed": "Gagal menghentikan core"
+        "serviceCoreStopped": "Core yang dijalankan layanan berhenti secara tak terduga"
       },
       "clashService": {
         "installFailed": "Gagal memasang layanan",
         "uninstallFailed": "Gagal mencopot layanan",
         "reinstallFailed": "Gagal memasang ulang layanan",
         "repairFailed": "Gagal memperbaiki layanan",
-        "sidecarFailed": "Gagal melanjutkan dengan Sidecar",
-        "coreAlreadyRunning": "Tidak dapat memulai inti: proses inti sudah berjalan. Tutup aplikasi terkait atau hentikan proses yang tersisa, lalu coba lagi. Jika masalah berlanjut, mulai ulang komputer."
+        "sidecarFailed": "Gagal melanjutkan dengan Sidecar"
       },
       "sysproxy": {
-        "privilegeRequired": "Tidak dapat mengatur proxy sistem: macOS menolak perubahan ini karena hak akses tidak mencukupi. Pasang layanan Clash Phoenix; jika Anda administrator, Anda juga dapat mematikan keharusan kata sandi administrator untuk pengaturan seluruh sistem di opsi lanjutan Pengaturan Sistem → Privasi & Keamanan.",
-        "directFallback": "Gagal mengatur proxy sistem; lalu lintas dikembalikan ke koneksi langsung.",
-        "guardStopped": "Penjaga proxy sistem berhenti setelah gagal beberapa kali berturut-turut. Proxy sistem tidak lagi dipertahankan secara otomatis.",
-        "sidecarWhileServiceReady": "Proxy sistem tidak dapat diatur: layanan Clash Phoenix sudah siap, tetapi inti masih berjalan sebagai Sidecar. Mulai ulang inti untuk beralih ke mode layanan.",
-        "coreNotReady": "Proxy sistem tidak dapat diaktifkan karena inti tidak berjalan. Jalankan inti (atau pasang/perbaiki layanan Clash Phoenix) lalu coba lagi.",
-        "systemCallFailed": "Proxy sistem gagal ditulis karena panggilan sistem Windows gagal. Ini biasanya sementara, coba lagi."
+        "coreNotReady": "Proxy sistem tidak dapat diaktifkan karena inti tidak berjalan. Jalankan inti (atau pasang/perbaiki layanan Clash Phoenix) lalu coba lagi."
       }
     },
     "notifications": {
@@ -833,9 +776,6 @@
         "appDataNotOwned": "Layanan menolak memulai inti karena, di disk, folder data aplikasi tidak dimiliki oleh akun Anda (sering terjadi jika folder beranda berada di drive eksternal). Memperbaiki layanan tidak akan mengatasinya. Jalankan perintah ini di terminal, lalu mulai ulang aplikasi:",
         "installSuccess": "Layanan Berhasil Diinstal",
         "permissionFallback": "{{reason}} Beralih ke mode Sidecar; TUN memerlukan hak administrator. Ikuti panduan untuk memperbaiki dan menginstal ulang layanan, atau jalankan aplikasi sebagai administrator tanpa menginstal layanan.",
-        "permissionWritableReason": "Akun biasa dapat mengubah berkas inti atau folder induknya, sehingga layanan menolak menjalankan inti dengan hak istimewa.",
-        "permissionRejectedReason": "Layanan tidak dapat memastikan bahwa berkas dan folder inti aman dijalankan dengan hak istimewa.",
-        "permissionRepairGuide": "Lihat panduan perbaikan",
         "sidecarFallback": "Layanan tidak dapat memulai inti. Beralih ke mode Sidecar; layanan masih tidak tersedia.",
         "uninstallSuccess": "Layanan Berhasil Dicopot"
       },
@@ -847,7 +787,6 @@
   },
   "statuses": {
     "clash": {
-      "stopping": "Stopping Core...",
       "restarting": "Restarting Core..."
     },
     "clashService": {
@@ -859,7 +798,6 @@
     "placeholder": "Cari pengaturan",
     "clear": "Hapus pencarian",
     "back": "Kembali ke hasil",
-    "results": "Hasil pencarian",
     "empty": "Pengaturan tidak ditemukan"
   }
 }

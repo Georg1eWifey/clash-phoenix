@@ -4,7 +4,6 @@
       "manual": "マニュアル",
       "github": "GitHubリポジトリ"
     },
-    "actionsGroupLabel": "設定リンク",
     "title": "設定",
     "sections": {
       "navigation": "ナビゲーション",
@@ -54,9 +53,7 @@
         "tunMode": "仮想ネットワークカードモード"
       },
       "messages": {
-        "installedCheckProxy": "サービスをインストールし、コアはサービス経由で動作しています。システムプロキシのスイッチを確認し、先ほどの変更が反映されていなければやり直してください。",
-        "installedCoreNotOnService": "サービスはインストールされましたが、コアはサービス経由で動作していません。コアの状態を確認してからやり直してください。",
-        "installedProxyRestored": "サービスがインストールされ、コアはサービス経由で動作しており、システムプロキシの変更が適用されました。"
+        "installedCoreNotOnService": "サービスはインストールされましたが、コアはサービス経由で動作していません。コアの状態を確認してからやり直してください。"
       }
     },
     "externalController": {
@@ -66,17 +63,9 @@
         "address": "外部コントローラーの監視アドレス",
         "secret": "APIアクセスキー"
       },
-      "placeholders": {
-        "address": "必須",
-        "secret": "推奨設定"
-      },
-      "tooltips": {
-        "copy": "クリップボードにコピー"
-      },
       "messages": {
         "addressRequired": "コントローラーのアドレスは空にできません",
         "secretRequired": "シークレットを空にすることはできません",
-        "copyFailed": "コピーに失敗しました",
         "controllerCopied": "API ポートがクリップボードにコピーされました",
         "secretCopied": "API キーがクリップボードにコピーされました"
       }
@@ -92,9 +81,6 @@
       },
       "actions": {
         "add": "追加"
-      },
-      "messages": {
-        "alwaysIncluded": "常に含まれるオリジン: {{urls}}"
       },
       "tooltips": {
         "open": "外部 CORS 設定"
@@ -265,7 +251,6 @@
       "layout": {
         "title": "レイアウト設定",
         "fields": {
-          "preferSystemTitlebar": "Prefer System Titlebar",
           "trafficGraph": "トラフィックグラフ",
           "memoryUsage": "コアメモリ使用量",
           "proxyGroupIcon": "プロキシグループアイコン",
@@ -280,13 +265,11 @@
           "commonTrayIcon": "通常のトレイアイコン",
           "systemProxyTrayIcon": "システムプロキシトレイアイコン",
           "tunTrayIcon": "TUNモードトレイアイコン",
-          "enableTrayIcon": "トレイアイコンを有効にする",
           "enableTraySpeed": "トレイの速度表示を有効にする",
           "pauseRenderTrafficStatsOnBlur": "フォーカスを失ったときにトラフィック統計の描画を一時停止"
         },
         "tooltips": {
-          "hoverNavigator": "プロキシグループにマウスカーソルを合わせると自動的に切り替えます",
-          "hoverNavigatorDelay": "ホバー時にプロキシグループを切り替えるまでの遅延時間（ミリ秒）"
+          "hoverNavigator": "プロキシグループにマウスカーソルを合わせると自動的に切り替えます"
         },
         "options": {
           "icon": {
@@ -330,9 +313,7 @@
         "saved": "Port settings saved",
         "saveFailed": "Failed to save port settings",
         "automaticFallback": "ポート {{oldPort}} が使用中のため、今回は {{newPort}} で動作します。設定は変更されておらず、次回起動時に {{oldPort}} を再試行します。",
-        "automaticFallbackFailed": "混合プロキシポートの自動切り替えに失敗しました: {{error}}",
-        "portTooLow": "ポート番号は 1000 以上である必要があります",
-        "portTooHigh": "ポート番号は 65535 以下である必要があります"
+        "automaticFallbackFailed": "混合プロキシポートの自動切り替えに失敗しました: {{error}}"
       }
     },
     "clashCore": {
@@ -360,9 +341,6 @@
       },
       "fields": {
         "delay": "自動的に軽量モードに入るまでの遅延時間"
-      },
-      "messages": {
-        "autoEnterHint": "ウィンドウを閉じると、{{n}}分後に自動的に軽量モードが有効になります。"
       }
     },
     "vergeImport": {
@@ -393,7 +371,6 @@
         "webdav": "WebDAV backup"
       },
       "actions": {
-        "selectTarget": "Select backup target",
         "backup": "バックアップ",
         "export": "Export",
         "exportBackup": "Export Backup",
@@ -405,8 +382,7 @@
       },
       "fields": {
         "webdavUrl": "WebDAVサーバーのURL http(s)://",
-        "username": "ユーザー名",
-        "info": "Backups are stored locally in the application data directory. Use the list below to restore or delete backups."
+        "username": "ユーザー名"
       },
       "messages": {
         "webdavUrlRequired": "WebDAVサーバーのURLは必須です。",
@@ -436,11 +412,7 @@
         "scheduleHelper": "Create local backups in the background at the configured interval.",
         "intervalLabel": "Backup frequency",
         "changeLabel": "Backup on critical changes",
-        "changeHelper": "Automatically backup when Global Extend Config/Script changes.",
-        "options": {
-          "hours": "Every {{n}} hours",
-          "days": "Every {{n}} days"
-        }
+        "changeHelper": "Automatically backup when Global Extend Config/Script changes."
       },
       "manual": {
         "title": "Manual backup",
@@ -466,13 +438,6 @@
         "acceptInvalidCerts": "無効な証明書を許可",
         "acceptInvalidCertsHelper": "自己署名証明書を使う自宅サーバーなど、信頼できるサーバーでのみ有効にしてください。",
         "certificateRejected": "サーバーの証明書を確認できませんでした。自己署名証明書を使う自分のサーバーの場合は、「無効な証明書を許可」をオンにして保存してください。"
-      },
-      "table": {
-        "filename": "ファイル名",
-        "backupTime": "バックアップ時間",
-        "actions": "操作",
-        "noBackups": "バックアップがありません。",
-        "rowsPerPage": "Rows per page"
       },
       "folder": {
         "title": "バックアップ先フォルダー",
@@ -530,16 +495,6 @@
       "actions": {
         "goToRelease": "リリースページに移動",
         "update": "更新"
-      },
-      "messages": {
-        "available": "新しいバージョンが利用可能です"
-      },
-      "alerts": {
-        "note": "メモ",
-        "tip": "ヒント",
-        "important": "重要",
-        "warning": "警告",
-        "caution": "注意"
       }
     },
     "sysproxy": {
@@ -548,7 +503,6 @@
         "currentStatus": "現在のシステムプロキシ"
       },
       "fields": {
-        "enableStatus": "有効状態：",
         "serverAddr": "サーバーアドレス：",
         "pacUrl": "PACアドレス：",
         "proxyHost": "プロキシホスト",
@@ -698,7 +652,6 @@
         "configError": "DNS configuration error:"
       },
       "errors": {
-        "invalid": "Invalid configuration",
         "invalidYaml": "Invalid YAML format"
       }
     },
@@ -747,7 +700,6 @@
     "networkInterface": {
       "title": "ネットワークインターフェース",
       "fields": {
-        "ipAddress": "IPアドレス",
         "macAddress": "MACアドレス"
       }
     },
@@ -795,28 +747,19 @@
   "feedback": {
     "errors": {
       "clash": {
-        "configUpdateFailed": "コア設定の更新に失敗しました",
-        "modeUpdateFailed": "プロキシモードの変更に失敗しました",
         "restartFailed": "コアの再起動に失敗しました",
         "startFailed": "コアの起動に失敗しました",
-        "serviceCoreStopped": "サービスで実行中のコアが予期せず停止しました",
-        "stopFailed": "コアの停止に失敗しました"
+        "serviceCoreStopped": "サービスで実行中のコアが予期せず停止しました"
       },
       "clashService": {
         "installFailed": "サービスのインストールに失敗しました",
         "uninstallFailed": "サービスのアンインストールに失敗しました",
         "reinstallFailed": "サービスの再インストールに失敗しました",
         "repairFailed": "サービスの修復に失敗しました",
-        "sidecarFailed": "Sidecar での続行に失敗しました",
-        "coreAlreadyRunning": "コアを起動できません：コアプロセスが実行中です。関連アプリまたは残存プロセスを終了して再試行してください。解決しない場合は、コンピューターを再起動してください。"
+        "sidecarFailed": "Sidecar での続行に失敗しました"
       },
       "sysproxy": {
-        "privilegeRequired": "システムプロキシを設定できません: 権限が不足しているため macOS が変更を拒否しました。Clash Phoenix サービスをインストールしてください。管理者であれば、システム設定 → プライバシーとセキュリティの詳細オプションで、システム全体の設定に管理者パスワードを要求する設定をオフにすることもできます。",
-        "directFallback": "システムプロキシの設定に失敗したため、直接接続に戻しました。",
-        "guardStopped": "システムプロキシガードが連続して失敗したため停止しました。システムプロキシは自動的に維持されなくなりました。",
-        "sidecarWhileServiceReady": "システムプロキシを設定できませんでした: Clash Phoenix サービスは準備できていますが、コアはまだ Sidecar で動作しています。コアを再起動するとサービスモードに切り替わります。",
-        "coreNotReady": "コアが実行されていないため、システムプロキシを有効にできませんでした。コアを起動する（または Clash Phoenix サービスをインストール／修復する）してから再試行してください。",
-        "systemCallFailed": "Windows のシステムコールが失敗したため、システムプロキシを書き込めませんでした。多くは一時的な問題です。再試行してください。"
+        "coreNotReady": "コアが実行されていないため、システムプロキシを有効にできませんでした。コアを起動する（または Clash Phoenix サービスをインストール／修復する）してから再試行してください。"
       }
     },
     "notifications": {
@@ -833,9 +776,6 @@
         "appDataNotOwned": "サービスがコアの起動を拒否しました。ディスク上のアプリデータフォルダーの所有者が現在のアカウントではありません（ホームフォルダーが外付けドライブにある場合によく起こります）。サービスを修復しても解決しません。ターミナルで次のコマンドを実行してから、アプリを再起動してください：",
         "installSuccess": "サービスのインストールに成功しました。",
         "permissionFallback": "{{reason}} 通常モード（Sidecar）に切り替えました。TUN には管理者権限が必要です。手順に従って修復しサービスを再インストールするか、サービスをインストールせずにアプリを管理者として実行してください。",
-        "permissionWritableReason": "一般アカウントがコアファイルまたは上位フォルダーを変更できるため、サービスは高い権限での実行を拒否しました。",
-        "permissionRejectedReason": "コアファイルとフォルダーを高い権限で安全に実行できるか確認できませんでした。",
-        "permissionRepairGuide": "修復方法を見る",
         "sidecarFallback": "サービスでコアを起動できなかったため、Sidecar モードで動作を継続しています。サービスは引き続き利用できません。",
         "uninstallSuccess": "サービスのアンインストールに成功しました。"
       },
@@ -847,7 +787,6 @@
   },
   "statuses": {
     "clash": {
-      "stopping": "コアを停止中...",
       "restarting": "コアを再起動中..."
     },
     "clashService": {
@@ -859,7 +798,6 @@
     "placeholder": "設定を検索",
     "clear": "検索をクリア",
     "back": "結果に戻る",
-    "results": "検索結果",
     "empty": "設定が見つかりません"
   }
 }

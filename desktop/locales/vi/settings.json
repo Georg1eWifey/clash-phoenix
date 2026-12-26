@@ -4,7 +4,6 @@
       "manual": "Hướng dẫn",
       "github": "Kho GitHub"
     },
-    "actionsGroupLabel": "Liên kết cài đặt",
     "title": "Cài đặt",
     "sections": {
       "navigation": "Điều hướng",
@@ -54,9 +53,7 @@
         "tunMode": "Chế độ Tun"
       },
       "messages": {
-        "installedCheckProxy": "Dịch vụ đã được cài và core đang chạy qua dịch vụ. Hãy kiểm tra công tắc proxy hệ thống và thao tác lại nếu thay đổi chưa có hiệu lực.",
-        "installedCoreNotOnService": "Dịch vụ đã được cài nhưng core không chạy qua dịch vụ. Hãy kiểm tra core rồi thử lại.",
-        "installedProxyRestored": "Dịch vụ đã được cài, core đang chạy qua dịch vụ và thay đổi proxy hệ thống của bạn đã được áp dụng."
+        "installedCoreNotOnService": "Dịch vụ đã được cài nhưng core không chạy qua dịch vụ. Hãy kiểm tra core rồi thử lại."
       }
     },
     "externalController": {
@@ -66,17 +63,9 @@
         "address": "Bộ điều khiển ngoài",
         "secret": "Mã bí mật của core"
       },
-      "placeholders": {
-        "address": "Bắt buộc",
-        "secret": "Nên đặt"
-      },
-      "tooltips": {
-        "copy": "Sao chép vào clipboard"
-      },
       "messages": {
         "addressRequired": "Địa chỉ bộ điều khiển không được để trống",
         "secretRequired": "Mã bí mật không được để trống",
-        "copyFailed": "Sao chép thất bại",
         "controllerCopied": "Đã sao chép địa chỉ bộ điều khiển vào clipboard",
         "secretCopied": "Đã sao chép mã bí mật vào clipboard"
       }
@@ -92,9 +81,6 @@
       },
       "actions": {
         "add": "Thêm"
-      },
-      "messages": {
-        "alwaysIncluded": "Các nguồn luôn được bao gồm: {{urls}}"
       },
       "tooltips": {
         "open": "Cài đặt CORS ngoài"
@@ -265,7 +251,6 @@
       "layout": {
         "title": "Cài đặt bố cục",
         "fields": {
-          "preferSystemTitlebar": "Ưu tiên thanh tiêu đề hệ thống",
           "trafficGraph": "Đồ thị lưu lượng",
           "memoryUsage": "Mức dùng core",
           "proxyGroupIcon": "Biểu tượng nhóm proxy",
@@ -280,13 +265,11 @@
           "commonTrayIcon": "Biểu tượng khay thông dụng",
           "systemProxyTrayIcon": "Biểu tượng khay proxy hệ thống",
           "tunTrayIcon": "Biểu tượng khay TUN",
-          "enableTrayIcon": "Bật biểu tượng khay",
           "enableTraySpeed": "Hiện tốc độ trên khay hệ thống",
           "pauseRenderTrafficStatsOnBlur": "Tạm dừng vẽ thống kê lưu lượng khi cửa sổ mất tiêu điểm"
         },
         "tooltips": {
-          "hoverNavigator": "Tự động chuyển sang nhóm proxy khi rê chuột qua",
-          "hoverNavigatorDelay": "Độ trễ trước khi chuyển nhóm proxy khi rê chuột, tính bằng mili giây"
+          "hoverNavigator": "Tự động chuyển sang nhóm proxy khi rê chuột qua"
         },
         "options": {
           "icon": {
@@ -330,9 +313,7 @@
         "saved": "Đã lưu cấu hình cổng",
         "saveFailed": "Không lưu được cấu hình cổng",
         "automaticFallback": "Cổng {{oldPort}} đang bị chiếm nên phiên này chạy trên cổng {{newPort}}. Cài đặt của bạn không thay đổi và {{oldPort}} sẽ được thử lại ở lần khởi động sau.",
-        "automaticFallbackFailed": "Tự động chuyển cổng proxy hỗn hợp thất bại: {{error}}",
-        "portTooLow": "Cổng phải từ 1000 trở lên",
-        "portTooHigh": "Cổng phải nhỏ hơn hoặc bằng 65535"
+        "automaticFallbackFailed": "Tự động chuyển cổng proxy hỗn hợp thất bại: {{error}}"
       }
     },
     "clashCore": {
@@ -360,9 +341,6 @@
       },
       "fields": {
         "delay": "Độ trễ tự động vào chế độ nhẹ"
-      },
-      "messages": {
-        "autoEnterHint": "Khi đóng cửa sổ, chế độ nhẹ sẽ tự động được kích hoạt sau {{n}} phút"
       }
     },
     "vergeImport": {
@@ -393,7 +371,6 @@
         "webdav": "Sao lưu WebDAV"
       },
       "actions": {
-        "selectTarget": "Chọn đích sao lưu",
         "backup": "Sao lưu",
         "export": "Xuất",
         "exportBackup": "Xuất bản sao lưu",
@@ -405,8 +382,7 @@
       },
       "fields": {
         "webdavUrl": "URL máy chủ WebDAV",
-        "username": "Tên người dùng",
-        "info": "Các bản sao lưu được lưu cục bộ trong thư mục dữ liệu của ứng dụng. Dùng danh sách bên dưới để khôi phục hoặc xoá bản sao lưu."
+        "username": "Tên người dùng"
       },
       "messages": {
         "webdavUrlRequired": "URL WebDAV không được để trống",
@@ -436,11 +412,7 @@
         "scheduleHelper": "Tạo bản sao lưu cục bộ ở chế độ nền theo chu kỳ đã đặt.",
         "intervalLabel": "Tần suất sao lưu",
         "changeLabel": "Sao lưu khi có thay đổi quan trọng",
-        "changeHelper": "Tự động sao lưu khi Cấu hình/Script mở rộng toàn cục thay đổi.",
-        "options": {
-          "hours": "Mỗi {{n}} giờ",
-          "days": "Mỗi {{n}} ngày"
-        }
+        "changeHelper": "Tự động sao lưu khi Cấu hình/Script mở rộng toàn cục thay đổi."
       },
       "manual": {
         "title": "Sao lưu thủ công",
@@ -466,13 +438,6 @@
         "acceptInvalidCerts": "Cho phép chứng chỉ không hợp lệ",
         "acceptInvalidCertsHelper": "Chỉ dùng cho máy chủ bạn tin cậy, chẳng hạn máy chủ tại nhà dùng chứng chỉ tự ký.",
         "certificateRejected": "Không thể xác minh chứng chỉ của máy chủ. Nếu đây là máy chủ của bạn dùng chứng chỉ tự ký, hãy bật \"Cho phép chứng chỉ không hợp lệ\" rồi lưu."
-      },
-      "table": {
-        "filename": "Tên tệp",
-        "backupTime": "Thời gian sao lưu",
-        "actions": "Thao tác",
-        "noBackups": "Không có bản sao lưu nào",
-        "rowsPerPage": "Số dòng mỗi trang"
       },
       "folder": {
         "title": "Thư mục sao lưu",
@@ -530,16 +495,6 @@
       "actions": {
         "goToRelease": "Tới trang phát hành",
         "update": "Cập nhật"
-      },
-      "messages": {
-        "available": "Đã có phiên bản mới"
-      },
-      "alerts": {
-        "note": "Ghi chú",
-        "tip": "Mẹo",
-        "important": "Quan trọng",
-        "warning": "Cảnh báo",
-        "caution": "Thận trọng"
       }
     },
     "sysproxy": {
@@ -548,7 +503,6 @@
         "currentStatus": "Proxy hệ thống hiện tại"
       },
       "fields": {
-        "enableStatus": "Trạng thái bật:",
         "serverAddr": "Địa chỉ máy chủ: ",
         "pacUrl": "URL PAC: ",
         "proxyHost": "Máy chủ proxy",
@@ -698,7 +652,6 @@
         "configError": "Lỗi cấu hình DNS:"
       },
       "errors": {
-        "invalid": "Cấu hình không hợp lệ",
         "invalidYaml": "Định dạng YAML không hợp lệ"
       }
     },
@@ -747,7 +700,6 @@
     "networkInterface": {
       "title": "Giao diện mạng",
       "fields": {
-        "ipAddress": "Địa chỉ IP",
         "macAddress": "Địa chỉ MAC"
       }
     },
@@ -795,28 +747,19 @@
   "feedback": {
     "errors": {
       "clash": {
-        "configUpdateFailed": "Không cập nhật được cấu hình của core",
-        "modeUpdateFailed": "Không đổi được chế độ proxy",
         "restartFailed": "Không khởi động lại được core",
         "startFailed": "Không khởi động được core",
-        "serviceCoreStopped": "Core của dịch vụ đã dừng ngoài ý muốn",
-        "stopFailed": "Không dừng được core"
+        "serviceCoreStopped": "Core của dịch vụ đã dừng ngoài ý muốn"
       },
       "clashService": {
         "installFailed": "Không cài được dịch vụ",
         "uninstallFailed": "Không gỡ được dịch vụ",
         "reinstallFailed": "Không cài lại được dịch vụ",
         "repairFailed": "Không sửa chữa được dịch vụ",
-        "sidecarFailed": "Không thể tiếp tục với Sidecar",
-        "coreAlreadyRunning": "Không thể khởi động core: đã có một tiến trình core đang chạy. Hãy đóng ứng dụng liên quan hoặc dừng tiến trình còn sót lại rồi thử lại. Nếu lỗi vẫn tiếp diễn, hãy khởi động lại máy tính."
+        "sidecarFailed": "Không thể tiếp tục với Sidecar"
       },
       "sysproxy": {
-        "privilegeRequired": "Không thể đặt proxy hệ thống: macOS đã từ chối thay đổi do thiếu quyền. Hãy cài dịch vụ Clash Phoenix; quản trị viên cũng có thể tắt yêu cầu mật khẩu quản trị cho cài đặt toàn hệ thống trong phần tuỳ chọn nâng cao của Cài đặt hệ thống → Quyền riêng tư & Bảo mật.",
-        "directFallback": "Không đặt được proxy hệ thống; lưu lượng đã được chuyển về kết nối trực tiếp.",
-        "guardStopped": "Tiến trình bảo vệ proxy hệ thống đã dừng sau nhiều lần chạy thất bại. Proxy hệ thống không còn được giữ nguyên nữa.",
-        "sidecarWhileServiceReady": "Không thể đặt proxy hệ thống vì core vẫn đang chạy dưới dạng Sidecar, dù dịch vụ Clash Phoenix đã sẵn sàng. Hãy khởi động lại core để chuyển sang chế độ dịch vụ.",
-        "coreNotReady": "Không thể bật proxy hệ thống vì core chưa chạy. Hãy khởi động core (hoặc cài/sửa chữa dịch vụ Clash Phoenix) rồi thử lại.",
-        "systemCallFailed": "Không ghi được proxy hệ thống vì lệnh gọi hệ thống của Windows thất bại. Lỗi này thường chỉ tạm thời, hãy thử lại."
+        "coreNotReady": "Không thể bật proxy hệ thống vì core chưa chạy. Hãy khởi động core (hoặc cài/sửa chữa dịch vụ Clash Phoenix) rồi thử lại."
       }
     },
     "notifications": {
@@ -833,9 +776,6 @@
         "appDataNotOwned": "Dịch vụ từ chối khởi chạy core vì trên ổ đĩa, thư mục dữ liệu của ứng dụng không thuộc tài khoản của bạn (thường gặp khi thư mục người dùng nằm trên ổ ngoài). Sửa chữa dịch vụ sẽ không khắc phục được lỗi này. Hãy chạy lệnh sau trong terminal rồi khởi động lại ứng dụng:",
         "installSuccess": "Đã cài dịch vụ thành công",
         "permissionFallback": "{{reason}} Đã chuyển sang chế độ thường (Sidecar); TUN cần quyền quản trị viên. Hãy làm theo hướng dẫn để khắc phục và cài lại dịch vụ. Nếu bạn không muốn khắc phục hoặc không biết cách, hãy chạy ứng dụng với quyền quản trị viên mà không cần cài dịch vụ.",
-        "permissionWritableReason": "Tài khoản thường có thể sửa các tệp của core hoặc thư mục cha, nên dịch vụ từ chối chạy core với quyền nâng cao.",
-        "permissionRejectedReason": "Dịch vụ không thể xác nhận rằng các tệp và thư mục của core an toàn để chạy với quyền nâng cao.",
-        "permissionRepairGuide": "Xem hướng dẫn khắc phục",
         "sidecarFallback": "Dịch vụ không khởi chạy được core. Đã chuyển sang chế độ Sidecar; dịch vụ vẫn không khả dụng.",
         "uninstallSuccess": "Đã gỡ dịch vụ thành công"
       },
@@ -847,7 +787,6 @@
   },
   "statuses": {
     "clash": {
-      "stopping": "Đang dừng core...",
       "restarting": "Đang khởi động lại core..."
     },
     "clashService": {
@@ -859,7 +798,6 @@
     "placeholder": "Tìm cài đặt",
     "clear": "Xoá tìm kiếm",
     "back": "Quay lại kết quả",
-    "results": "Kết quả tìm kiếm",
     "empty": "Không tìm thấy cài đặt nào"
   }
 }

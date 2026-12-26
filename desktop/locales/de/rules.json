@@ -19,10 +19,6 @@
   "feedback": {
     "notifications": {
       "provider": {
-        "updateSuccess": "{{name}} erfolgreich aktualisiert",
-        "updateFailed": "Aktualisierung von {{name}} fehlgeschlagen: {{message}}",
-        "genericError": "Aktualisierung fehlgeschlagen: {{message}}",
-        "none": "Keine Regelsammlungen zum Aktualisieren vorhanden",
         "allUpdated": "Alle Regelsammlungen erfolgreich aktualisiert"
       }
     }

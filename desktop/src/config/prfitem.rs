@@ -9,8 +9,8 @@ use crate::{
     },
 };
 use anyhow::{Context as _, Result, bail};
+use phoenix_profile::subscription::{decode_subscription, parse_subscription_url};
 use phoenix_profile::{CompanionKind, RemoteProfileRefresh};
-use phoenix_subscription::{decode_subscription, parse_subscription_url};
 use std::time::Duration;
 use tokio::fs;
 use tristr::alias::String;

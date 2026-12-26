@@ -1,5 +1,6 @@
 use crate::{
     config::{Config, IProfiles, PrfItem},
+    core::handle::Handle,
     feat,
     process::AsyncHandler,
     singleton,
@@ -7,9 +8,9 @@ use crate::{
 };
 use anyhow::{Context as _, Result};
 use futures::{FutureExt as _, StreamExt as _};
-use phoenix_draft::Draft;
-use phoenix_logging::{Type, logging, logging_error};
+use phoenix_logging::{Type, logging};
 use phoenix_profile::SubscriptionSchedule as TaskSchedule;
+use phoenix_task::draft::Draft;
 use std::{collections::HashMap, panic::AssertUnwindSafe, time::Duration};
 use tokio::{
     sync::{mpsc, oneshot},
@@ -32,24 +33,6 @@ struct TaskState {
     /// Disabled mid-update. Entry outlives removal so re-enabling reuses the `running` guard
     /// instead of building a fresh state that would fire a second update at zero delay.
     retired: bool,
-}
-
-async fn run_timer_profile_update_transition<Started, Update, UpdateFuture, Finished, Completed, Output>(
-    update_started: Started,
-    update_profile: Update,
-    update_finished: Finished,
-    update_completed: Completed,
-) where
-    Started: FnOnce(),
-    Update: FnOnce() -> UpdateFuture,
-    UpdateFuture: std::future::Future<Output = Output>,
-    Finished: FnOnce(std::thread::Result<Output>),
-    Completed: FnOnce(),
-{
-    update_started();
-    let result = AssertUnwindSafe(async { update_profile().await }).catch_unwind().await;
-    update_finished(result);
-    update_completed();
 }
 
 impl TaskState {
@@ -320,33 +303,19 @@ impl Timer {
         TaskSchedule::reported_deadline(task.interval_minutes, updated)
     }
 
-    fn emit_update_event(uid: &str, is_start: bool) {
-        if is_start {
-            super::handle::Handle::notify_profile_update_started(uid);
-        } else {
-            super::handle::Handle::notify_profile_update_completed(uid);
-        }
-    }
-
     #[tracing::instrument(skip_all, level = "info", fields(uid = %uid))]
-    async fn async_task(uid: &String) {
-        logging!(debug, Type::Timer, "Running timer task for profile: {}", uid);
+    async fn async_task(uid: &str) {
+        logging!(debug, Type::Timer, "Running timer task for profile: {uid}");
 
-        run_timer_profile_update_transition(
-            || Self::emit_update_event(uid, true),
-            || feat::update_profile(uid, None, false),
-            |result| match result {
-                Ok(Ok(_)) => {
-                    logging!(debug, Type::Timer, "timer task completed for uid: {}", uid);
-                }
-                Ok(Err(e)) => {
-                    logging_error!(Type::Timer, "Failed to update profile uid {}: {e:#}", uid);
-                }
-                Err(_) => logging!(error, Type::Timer, "Profile update worker panicked"),
-            },
-            || Self::emit_update_event(uid, false),
-        )
-        .await;
+        Handle::notify_profile_update_started(uid);
+        // The scheduler and the page both wait for the end of an update, even of one that panicked.
+        let update = AssertUnwindSafe(feat::update_profile(uid, None, false)).catch_unwind();
+        match update.await {
+            Ok(Ok(())) => logging!(debug, Type::Timer, "timer task completed for uid: {uid}"),
+            Ok(Err(error)) => logging!(error, Type::Timer, "Failed to update profile uid {uid}: {error:#}"),
+            Err(_) => logging!(error, Type::Timer, "Profile update worker panicked"),
+        }
+        Handle::notify_profile_update_completed(uid);
     }
 
     async fn wait_until_resolve_done(max_wait: Duration) {
@@ -362,35 +331,12 @@ impl Timer {
 
 #[cfg(test)]
 mod tests {
-    use super::{TaskSchedule, Timer, run_timer_profile_update_transition};
+    use super::{TaskSchedule, Timer};
     use crate::config::{PrfItem, PrfOption};
     use futures::StreamExt as _;
-    use parking_lot::Mutex;
-    use std::collections::HashMap;
-    use std::{
-        sync::{
-            Arc,
-            atomic::{AtomicBool, Ordering},
-        },
-        task::Poll,
-        time::Duration,
-    };
-    use tokio::sync::Barrier;
+    use std::{collections::HashMap, task::Poll, time::Duration};
     use tokio_util::time::DelayQueue;
     use tristr::alias::String;
-
-    struct CancellationProbe {
-        cancelled: Arc<AtomicBool>,
-        completed: Arc<AtomicBool>,
-    }
-
-    impl Drop for CancellationProbe {
-        fn drop(&mut self) {
-            if !self.completed.load(Ordering::Acquire) {
-                self.cancelled.store(true, Ordering::Release);
-            }
-        }
-    }
 
     fn remote_profile(uid: &str, allow_auto_update: Option<bool>, update_interval: Option<u64>) -> PrfItem {
         PrfItem {
@@ -593,66 +539,5 @@ mod tests {
         );
         tokio::time::advance(Duration::from_secs(7200)).await;
         assert!(nothing_due(&mut queue).await, "and must never be scheduled again");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn timer_profile_update_runs_past_former_deadline_and_pairs_events() -> anyhow::Result<()> {
-        let calls = Arc::new(Mutex::new(Vec::new()));
-        let update_started = Arc::new(Barrier::new(2));
-        let release_update = Arc::new(Barrier::new(2));
-        let update_cancelled = Arc::new(AtomicBool::new(false));
-        let update_completed = Arc::new(AtomicBool::new(false));
-
-        let mut update = Box::pin(run_timer_profile_update_transition(
-            {
-                let calls = Arc::clone(&calls);
-                move || calls.lock().push("update-started")
-            },
-            {
-                let update_started = Arc::clone(&update_started);
-                let release_update = Arc::clone(&release_update);
-                let update_cancelled = Arc::clone(&update_cancelled);
-                let update_completed = Arc::clone(&update_completed);
-                move || async move {
-                    let _probe = CancellationProbe {
-                        cancelled: update_cancelled,
-                        completed: Arc::clone(&update_completed),
-                    };
-                    update_started.wait().await;
-                    release_update.wait().await;
-                    update_completed.store(true, Ordering::Release);
-                    Ok::<(), anyhow::Error>(())
-                }
-            },
-            {
-                let calls = Arc::clone(&calls);
-                move |result| {
-                    assert!(matches!(result, Ok(Ok(()))));
-                    calls.lock().push("terminal-result");
-                }
-            },
-            {
-                let calls = Arc::clone(&calls);
-                move || calls.lock().push("update-completed")
-            },
-        ));
-
-        assert!(matches!(futures::poll!(update.as_mut()), Poll::Pending));
-        update_started.wait().await;
-        tokio::time::advance(Duration::from_secs(41)).await;
-
-        assert!(matches!(futures::poll!(update.as_mut()), Poll::Pending));
-        assert!(!update_cancelled.load(Ordering::Acquire));
-        assert_eq!(&*calls.lock(), &["update-started"]);
-
-        release_update.wait().await;
-        update.await;
-        assert!(update_completed.load(Ordering::Acquire));
-        assert!(!update_cancelled.load(Ordering::Acquire));
-        assert_eq!(
-            &*calls.lock(),
-            &["update-started", "terminal-result", "update-completed"]
-        );
-        Ok(())
     }
 }

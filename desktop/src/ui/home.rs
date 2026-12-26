@@ -16,23 +16,24 @@ use gpui::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, Task, Window, div,
 };
-use phoenix_proxy_view::ProxyViewV1;
+use phoenix_mihomo::proxy_view::ProxyViewV1;
 use serde_json::Value;
 
 use super::{
     Page, Snapshot,
-    kit::{error, notice, page, run, tr},
+    kit::{self, error, notice, run},
+    locale::t,
     network_settings::{Snapshot as NetworkSnapshot, SystemProxySummary},
+    pane::Pane,
     preferences::{TestSite, test_sites},
     proxies::model::{self as pm, DelayValue, MemberEntry},
     rules::{RuleBook, RuleSource},
-    streams::Meter,
+    streams::{Meter, Sampled},
 };
 use crate::{
-    cmd,
     config::IVerge,
     core::{handle::Handle, updater::SilentUpdater},
-    desktop,
+    desktop, feat,
     feat::latency::{self, BatchControl},
 };
 use traffic::Traffic;
@@ -54,7 +55,8 @@ fn visible(config: &IVerge, name: &str) -> bool {
 struct CoreInfo {
     version: String,
     rules: Arc<RuleBook>,
-    view: Option<ProxyViewV1>,
+    view: Option<Arc<ProxyViewV1>>,
+    revision: u64,
     entries: Vec<node::Entry>,
     proxy: SystemProxySummary,
     loaded: bool,
@@ -63,16 +65,38 @@ struct CoreInfo {
 struct LoadedInfo {
     version: String,
     rules: Arc<RuleBook>,
-    view: Option<ProxyViewV1>,
+    view: Option<Arc<ProxyViewV1>>,
     proxy: SystemProxySummary,
 }
 
-async fn load_info(source: RuleSource) -> LoadedInfo {
+#[derive(Debug, PartialEq, Eq)]
+enum LoadDecision {
+    Ignore,
+    Retry,
+    Apply,
+}
+
+fn load_decision(
+    seq: u64,
+    current: u64,
+    source: &super::ProxySource,
+    read: &super::proxy_source::ProxyRead,
+) -> LoadDecision {
+    if seq != current {
+        LoadDecision::Ignore
+    } else if source.accepts(read) {
+        LoadDecision::Apply
+    } else {
+        LoadDecision::Retry
+    }
+}
+
+async fn load_info(source: RuleSource, proxies: super::proxy_source::ProxyRead) -> LoadedInfo {
     let api = Handle::mihomo();
     let (version, rules, view, proxy) = tokio::join!(
         api.get_version(),
         source.load(),
-        cmd::get_proxy_view(),
+        proxies.load(),
         NetworkSnapshot::system_proxy_summary()
     );
     let rules = rules.unwrap_or_default();
@@ -92,13 +116,45 @@ const SORT: Preference<Sort> = Preference::new("home.nodeSort");
 const PICKED: Preference<HashMap<String, String>> = Preference::new("home.ruleTargets");
 const AUTO_IP: Preference<bool> = Preference::new("home.autoIp");
 
+type CardPair = (&'static str, Option<&'static str>);
+
+#[derive(Default)]
+struct Heartbeat {
+    last: Option<Instant>,
+}
+
+impl Heartbeat {
+    // A missing traffic frame must not stop the clock or the five-minute IP check.
+    fn advance(&mut self, now: Instant, sample: bool) -> bool {
+        if !sample
+            && self
+                .last
+                .is_some_and(|last| now.duration_since(last) < Duration::from_millis(1500))
+        {
+            return false;
+        }
+        if sample {
+            self.last = Some(now);
+        }
+        true
+    }
+}
+
+fn ip_due(elapsed: Option<Duration>, automatic: bool, loading: bool) -> bool {
+    automatic && !loading && elapsed.is_some_and(|age| age >= IP_REFRESH)
+}
+
 pub(super) struct Home {
+    header: Pane<Self>,
+    rows: HashMap<CardPair, Pane<Self>>,
+    heartbeat: Heartbeat,
     snapshot: Snapshot,
     scroll: ScrollHandle,
     wheel: super::wheel::Wheel,
     traffic: Entity<Traffic>,
     info: CoreInfo,
     rules: RuleSource,
+    proxy_source: super::ProxySource,
     generation: u64,
     active: bool,
     mutation: bool,
@@ -128,14 +184,34 @@ pub(super) struct Home {
 }
 
 impl Home {
-    pub(super) fn new(snapshot: Snapshot, meter: Entity<Meter>, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(
+        snapshot: Snapshot,
+        meter: Entity<Meter>,
+        proxy_source: super::ProxySource,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.subscribe(&meter, |home, _, _: &Sampled, cx| home.tick(true, cx))
+            .detach();
+        cx.observe_self(|home, cx| {
+            home.header.repaint(cx);
+            for pane in home.rows.values() {
+                pane.invalidate(cx);
+            }
+        })
+        .detach();
         let traffic = cx.new(|cx| Traffic::new(meter, cx));
         Self {
             snapshot,
             scroll: ScrollHandle::new(),
             wheel: Default::default(),
             traffic,
+            header: Pane::new(cx, |_, _, cx| {
+                kit::page_header(t!("home.page.title"), cards::header(cx), cx)
+            }),
+            rows: HashMap::new(),
+            heartbeat: Heartbeat::default(),
             rules: RuleSource::default(),
+            proxy_source,
             info: CoreInfo::default(),
             generation: 0,
             active: false,
@@ -160,7 +236,7 @@ impl Home {
             last_update_check: None,
             cards_draft: None,
             ticker: None,
-            os: phoenix_sysinfo::os_info(),
+            os: crate::core::sysinfo::os_info(),
         }
     }
 
@@ -169,6 +245,7 @@ impl Home {
         self.generation = self.generation.wrapping_add(1);
         self.auto_delay = None;
         self.ticker = None;
+        self.info.view = None;
         self.cancel_batch();
         self.traffic.update(cx, |view, _| view.stop());
     }
@@ -199,6 +276,7 @@ impl Home {
         self.load_icons(cx);
         self.snapshot = snapshot;
         if changed || !self.snapshot.running() {
+            self.info.view = None;
             self.delays.clear();
             self.cancel_batch();
             self.ip = None;
@@ -206,14 +284,14 @@ impl Home {
             self.timings.clear();
         }
         self.auto_delay = None;
-        // Uptime and the IP countdown advance once a second while Home is shown.
+        // The watchdog only repaints after a gap in the traffic stream.
         let ticking = self.snapshot.running()
             && (visible(&self.snapshot.verge, "clashinfo") || visible(&self.snapshot.verge, "ip"));
         self.ticker = ticking.then(|| {
             cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(Duration::from_secs(1)).await;
-                    if this.update(cx, |view, cx| view.tick(cx)).is_err() {
+                    if this.update(cx, |view, cx| view.tick(false, cx)).is_err() {
                         break;
                     }
                 }
@@ -221,31 +299,7 @@ impl Home {
         });
         let seq = self.generation;
         if self.snapshot.running() {
-            let source = self.rules.clone();
-            run(
-                cx,
-                async move { Ok(load_info(source).await) },
-                move |view, result, cx| {
-                    if seq != view.generation {
-                        return;
-                    }
-                    if let Ok(info) = result {
-                        let entries = info
-                            .view
-                            .as_ref()
-                            .map_or_else(Vec::new, |view| node::entries(view, &info.rules));
-                        view.info = CoreInfo {
-                            version: info.version,
-                            rules: info.rules,
-                            view: info.view,
-                            entries,
-                            proxy: info.proxy,
-                            loaded: true,
-                        };
-                        view.start_checks(cx);
-                    }
-                },
-            );
+            self.load_core_info(seq, cx);
         } else {
             self.info = CoreInfo::default();
             run(
@@ -263,16 +317,54 @@ impl Home {
         cx.notify();
     }
 
-    fn tick(&mut self, cx: &mut Context<Self>) {
-        if self.auto_ip
-            && self.snapshot.running()
-            && visible(&self.snapshot.verge, "ip")
-            && !self.ip_loading
-            && self.ip.as_ref().is_some_and(|ip| ip.checked.elapsed() >= IP_REFRESH)
-        {
+    fn load_core_info(&self, seq: u64, cx: &Context<Self>) {
+        let source = self.rules.clone();
+        let generation = self.proxy_source.read();
+        let proxies = generation.clone();
+        run(
+            cx,
+            async move { Ok(load_info(source, proxies).await) },
+            move |view, result, cx| {
+                // Stop and refresh advance the page sequence. A source-only change still needs a result.
+                match load_decision(seq, view.generation, &view.proxy_source, &generation) {
+                    LoadDecision::Ignore => return,
+                    LoadDecision::Retry => return view.load_core_info(seq, cx),
+                    LoadDecision::Apply => {}
+                }
+                if let Ok(info) = result {
+                    let entries = info
+                        .view
+                        .as_ref()
+                        .map_or_else(Vec::new, |view| node::entries(view, &info.rules));
+                    view.info = CoreInfo {
+                        version: info.version,
+                        rules: info.rules,
+                        view: info.view,
+                        revision: seq,
+                        entries,
+                        proxy: info.proxy,
+                        loaded: true,
+                    };
+                    view.start_checks(cx);
+                }
+            },
+        );
+    }
+
+    fn tick(&mut self, sample: bool, cx: &mut Context<Self>) {
+        if !self.active || self.ticker.is_none() || !self.heartbeat.advance(Instant::now(), sample) {
+            return;
+        }
+        let ip = visible(&self.snapshot.verge, "ip") && self.auto_ip;
+        if ip_due(self.ip.as_ref().map(|info| info.checked.elapsed()), ip, self.ip_loading) {
             self.lookup_ip(cx);
         }
-        cx.notify();
+        let timed = |key| key == "clashinfo" || (key == "ip" && ip && self.ip.is_some());
+        for (&(left, right), pane) in &self.rows {
+            if timed(left) || right.is_some_and(timed) {
+                pane.repaint(cx);
+            }
+        }
     }
 
     fn start_checks(&mut self, cx: &mut Context<Self>) {
@@ -299,7 +391,11 @@ impl Home {
         }
     }
 
-    fn write(&mut self, cx: &mut Context<Self>, task: impl Future<Output = cmd::CmdResult> + Send + 'static) {
+    fn write<E: Into<anyhow::Error>>(
+        &mut self,
+        cx: &mut Context<Self>,
+        task: impl Future<Output = Result<(), E>> + Send + 'static,
+    ) {
         if self.mutation {
             return;
         }
@@ -307,7 +403,7 @@ impl Home {
         run(
             cx,
             async move {
-                task.await?;
+                task.await.map_err(Into::into)?;
                 Ok(Snapshot::read().await)
             },
             |view, result, cx| {
@@ -417,10 +513,7 @@ impl Home {
     fn select_member(&self, group: String, member: String, cx: &Context<Self>) {
         run(
             cx,
-            async move {
-                cmd::switch_proxy_node(group, member, false).await?;
-                Ok(())
-            },
+            async move { feat::switch_proxy_node(&group, &member, false).await },
             |_, result, _| {
                 if let Err(err) = result {
                     error(err);
@@ -522,7 +615,7 @@ impl Home {
         let target = url.clone();
         run(
             cx,
-            async move { Ok(cmd::test_delay(target).await?) },
+            async move { Ok(feat::test_delay(&target).await) },
             move |this, result, _| {
                 if this.timings.contains_key(&url) {
                     this.timings.insert(url, Some(result.unwrap_or(10_000)));
@@ -569,10 +662,10 @@ impl Home {
                 );
                 run(
                     cx,
-                    async move { Ok(cmd::download_icon_cache(url, name).await?) },
+                    async move { feat::download_icon_cache(&url, &name).await },
                     move |view, result, _| {
                         if let Ok(path) = result {
-                            view.icons.insert(key, std::path::PathBuf::from(path).into());
+                            view.icons.insert(key, path.into());
                         }
                     },
                 );
@@ -619,7 +712,7 @@ impl Home {
         run(
             cx,
             async move {
-                cmd::update_profile(uid, option).await?;
+                feat::refresh_profile(&uid, option.as_ref()).await?;
                 Ok(Snapshot::read().await)
             },
             |view, result, cx| {
@@ -641,17 +734,14 @@ impl Home {
         run(
             cx,
             async {
-                cmd::restart_core().await?;
+                feat::restart_core().await?;
                 Ok(Snapshot::read().await)
             },
             |view, result, cx| {
                 view.restarting = false;
                 match result {
                     Ok(snapshot) => {
-                        notice(tr(
-                            "settings.feedback.notifications.clash.restartSuccess",
-                            "Clash core restarted",
-                        ));
+                        notice(t!("settings.feedback.notifications.clash.restartSuccess"));
                         view.refresh(snapshot, cx);
                     }
                     Err(err) => error(err),
@@ -677,12 +767,9 @@ impl Home {
                 view.checking_update = false;
                 view.last_update_check = Some(chrono::Local::now().format("%Y/%m/%d %H:%M:%S").to_string());
                 match result {
-                    Ok(None) => notice(tr(
-                        "settings.components.verge.advanced.notifications.latestVersion",
-                        "Currently on the Latest Version",
-                    )),
+                    Ok(None) => notice(t!("settings.components.verge.advanced.notifications.latestVersion")),
                     Ok(Some(_)) => {
-                        notice(tr("shared.feedback.notifications.updateAvailable", "Update available"));
+                        notice(t!("shared.feedback.notifications.updateAvailable"));
                         desktop::navigate(Page::Settings);
                     }
                     Err(err) => error(format!("{err:#}")),
@@ -724,7 +811,7 @@ impl Home {
         }
         self.write(
             cx,
-            cmd::patch_verge_config(IVerge {
+            feat::patch_verge_config(IVerge {
                 home_cards: Some(Value::Object(cards)),
                 ..Default::default()
             }),
@@ -754,16 +841,15 @@ fn percent_decode(text: &str) -> Vec<u8> {
 
 impl Render for Home {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let actions = cards::header(cx);
         let area = div()
             .id("home-scroll")
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .on_scroll(self.wheel.listener(&self.scroll, cx))
-            .child(self.grid(window.viewport_size().width.into(), cx));
+            .child(self.grid(window, cx));
         let body = super::kit::scroll_frame(area, &self.scroll).size_full();
-        page(tr("home.page.title", "Home"), actions, body, cx)
+        kit::page_with_header(self.header.header(), body, cx)
     }
 }
 
@@ -858,6 +944,29 @@ async fn lookup_ip() -> Result<IpInfo> {
 mod tests {
     use super::*;
     use anyhow::Context as _;
+
+    #[test]
+    fn an_inactive_provider_completion_only_retries_the_current_home_load() {
+        let source = crate::ui::ProxySource::default();
+        let pending = source.read();
+        source.invalidate();
+        assert_eq!(load_decision(7, 7, &source, &pending), LoadDecision::Retry);
+        assert_eq!(load_decision(7, 7, &source, &source.read()), LoadDecision::Apply);
+        assert_eq!(load_decision(7, 8, &source, &pending), LoadDecision::Ignore);
+    }
+
+    #[test]
+    fn samples_suppress_the_watchdog_and_ip_refresh_needs_no_traffic_card() {
+        let mut clock = Heartbeat::default();
+        let now = Instant::now();
+        assert!(clock.advance(now, true));
+        assert!(!clock.advance(now + Duration::from_secs(1), false));
+        assert!(clock.advance(now + Duration::from_secs(2), false));
+        assert!(!ip_due(Some(IP_REFRESH - Duration::from_secs(1)), true, false));
+        assert!(ip_due(Some(IP_REFRESH), true, false));
+        assert!(!ip_due(Some(IP_REFRESH), false, false));
+        assert!(!ip_due(Some(IP_REFRESH), true, true));
+    }
 
     #[test]
     fn parses_ip_sb_shape() -> anyhow::Result<()> {

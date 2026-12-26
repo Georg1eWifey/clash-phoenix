@@ -15,7 +15,7 @@ use super::{
     super::{Preferences, interaction::focus_ring},
     scheme::Hsv,
 };
-use crate::ui::kit;
+use crate::ui::{kit, locale::t, style::RADIUS_SM};
 
 const HANDLE: f32 = 16.;
 
@@ -65,11 +65,11 @@ impl Part {
 impl Preferences {
     pub(super) fn color_control(&self, color: Hsv, enabled: bool, cx: &Context<Self>) -> Div {
         let pure: Hsla = hsla(color.hue / 360., 1., 0.5, 1.);
-        let layer = || div().absolute().inset_0().rounded(px(6.));
+        let layer = || div().absolute().inset_0().rounded(px(RADIUS_SM));
         let square = self
             .track(Part::Square, color, enabled, cx)
             .h(px(128.))
-            .rounded(px(6.))
+            .rounded(px(RADIUS_SM))
             .bg(pure)
             .child(layer().bg(linear_gradient(
                 90.,
@@ -128,15 +128,12 @@ impl Preferences {
         let (id, label, value) = match part {
             Part::Square => (
                 "scheme-square",
-                kit::tr(
-                    "settings.components.verge.theme.fields.saturation",
-                    "Saturation and brightness",
-                ),
+                t!("settings.components.verge.theme.fields.saturation"),
                 format!("{:.0}% {:.0}%", color.saturation * 100., color.value * 100.),
             ),
             Part::Hue => (
                 "scheme-hue",
-                kit::tr("settings.components.verge.theme.fields.hue", "Hue"),
+                t!("settings.components.verge.theme.fields.hue"),
                 format!("{:.0}°", color.hue),
             ),
         };

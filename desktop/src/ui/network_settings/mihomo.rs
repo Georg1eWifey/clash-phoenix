@@ -1,52 +1,92 @@
-use gpui::{App, AppContext as _, Context, Div, Entity, ParentElement as _, Styled as _, Window, div, px};
-use gpui_component::{
-    Sizable as _,
-    input::{Input, Textarea, TextareaState},
-    select::{SelectEvent, SelectState},
-};
+use gpui::{AppContext as _, Context, Div, Entity, ParentElement as _, SharedString, Window};
+use gpui_component::select::{SelectEvent, SelectState};
 use serde_yaml_ng::{Mapping, Value};
 
+use super::form::{Control, Editable, Label, Row, SectionForm};
+use super::model::{SnifferDraft, normalize_log_level};
+use super::validation::split_comma_list;
+use super::widgets::card_title;
+use super::{NetworkSettings, Snapshot};
 use crate::core::handle::Handle;
 use crate::ui::{
-    kit::{self, tr},
+    kit,
+    locale::{t, tr_dynamic},
     preferences::interaction,
 };
 
-use super::fields::{self, Draft, Field, Queue};
-use super::model::{SnifferDraft, normalize_log_level};
-use super::validation::split_comma_list;
-use super::widgets::{card_title, divider, field_block, setting_row};
-use super::{NetworkSettings, SaveState, Snapshot};
-
 const LOG_LEVELS: [&str; 5] = ["debug", "info", "warning", "error", "silent"];
 
+const fn switch(
+    label: &'static str,
+    get: fn(&SnifferDraft) -> bool,
+    set: fn(&mut SnifferDraft, bool),
+) -> Row<SnifferDraft> {
+    Row::new(Label::Text(label), Control::Switch(get, set))
+}
+
+const fn ports(
+    label: &'static str,
+    placeholder: &'static str,
+    slot: fn(&mut SnifferDraft) -> &mut String,
+) -> Row<SnifferDraft> {
+    Row::new(Label::Text(label), Control::Line(220., placeholder, slot))
+}
+
+const fn domains(
+    label: &'static str,
+    placeholder: &'static str,
+    slot: fn(&mut SnifferDraft) -> &mut String,
+) -> Row<SnifferDraft> {
+    Row::new(Label::Text(label), Control::Area(60., placeholder, slot)).hint(Label::Text("Comma or newline separated"))
+}
+
+const SNIFFER: &[Row<SnifferDraft>] = &[
+    switch("Enable Sniffer", |s| s.enable, |s, on| s.enable = on),
+    switch(
+        "Force DNS Mapping",
+        |s| s.force_dns_mapping,
+        |s, on| s.force_dns_mapping = on,
+    )
+    .hint(Label::Text("Sniff connections whose domain came from DNS mapping.")),
+    switch("Parse Pure IP", |s| s.parse_pure_ip, |s, on| s.parse_pure_ip = on)
+        .hint(Label::Text("Sniff connections made directly to IP addresses.")),
+    switch(
+        "Override Destination",
+        |s| s.override_destination,
+        |s, on| s.override_destination = on,
+    )
+    .hint(Label::Text(
+        "Route by the sniffed domain instead of the original address.",
+    )),
+    Row::DIVIDER,
+    ports("HTTP Ports", "80, 8080-8880", |s| &mut s.http_ports),
+    switch(
+        "HTTP Override Destination",
+        |s| s.http_override_destination,
+        |s, on| s.http_override_destination = on,
+    ),
+    ports("TLS Ports", "443, 8443", |s| &mut s.tls_ports),
+    ports("QUIC Ports", "443, 8443", |s| &mut s.quic_ports),
+    domains("Force Domains", "+.v2ex.com", |s| &mut s.force_domain),
+    domains("Skip Domains", "Mijia Cloud, +.push.apple.com", |s| &mut s.skip_domain),
+];
+
+/// Settings shown on the Settings page that apply at once, and the sniffer editor.
 pub(super) struct State {
+    pub(super) form: SectionForm<SnifferDraft>,
     /// A quick setting being written; shown until the refresh after the write lands.
     pending: Option<(&'static str, Value)>,
     pending_done: bool,
-    updating_geo: bool,
-    level: Entity<SelectState<Vec<String>>>,
-    labels: Vec<String>,
-    http_ports: Field,
-    tls_ports: Field,
-    quic_ports: Field,
-    force_domain: Field<TextareaState>,
-    skip_domain: Field<TextareaState>,
-    enable: Draft<bool>,
-    force_dns_mapping: Draft<bool>,
-    parse_pure_ip: Draft<bool>,
-    override_destination: Draft<bool>,
-    http_override: Draft<bool>,
-    /// Sniffer keys the form does not edit, preserved on save.
-    raw: Mapping,
-    saving: bool,
+    geo: kit::AsyncJob,
+    level: Entity<SelectState<Vec<SharedString>>>,
+    labels: Vec<SharedString>,
 }
 
 impl State {
-    pub(super) fn new(queue: &Queue, window: &mut Window, cx: &mut Context<NetworkSettings>) -> Self {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<NetworkSettings>) -> Self {
         let labels = LOG_LEVELS.map(log_level_label).to_vec();
         let level = cx.new(|cx| SelectState::new(labels.clone(), None, window, cx));
-        cx.subscribe(&level, |view, state, event: &SelectEvent<Vec<String>>, cx| {
+        cx.subscribe(&level, |view, state, event: &SelectEvent<Vec<SharedString>>, cx| {
             if matches!(event, SelectEvent::Confirm(Some(_)))
                 && let Some(index) = state.read(cx).selected_index(cx)
                 && let Some(level) = LOG_LEVELS.get(index.row)
@@ -56,144 +96,20 @@ impl State {
         })
         .detach();
         Self {
-            level,
-            labels,
+            form: SectionForm::new("sniffer", SnifferDraft::default(), |view| &mut view.mihomo.form)
+                .with_rows(SNIFFER, window, cx),
             pending: None,
             pending_done: false,
-            updating_geo: false,
-            http_ports: fields::input(queue, "80, 8080-8880", window, cx),
-            tls_ports: fields::input(queue, "443, 8443", window, cx),
-            quic_ports: fields::input(queue, "443, 8443", window, cx),
-            force_domain: fields::textarea(queue, "+.v2ex.com", 2, window, cx),
-            skip_domain: fields::textarea(queue, "Mijia Cloud, +.push.apple.com", 2, window, cx),
-            enable: Draft::default(),
-            force_dns_mapping: Draft::default(),
-            parse_pure_ip: Draft::default(),
-            override_destination: Draft::default(),
-            http_override: Draft::default(),
-            raw: Mapping::new(),
-            saving: false,
+            geo: kit::AsyncJob::default(),
+            level,
+            labels,
         }
-    }
-
-    pub(super) fn apply(&mut self, snap: &Snapshot, cx: &App) {
-        self.show(
-            SnifferDraft::from_config(snap.effective("sniffer"), snap.live.as_ref()),
-            true,
-            cx,
-        );
     }
 
     /// Drop a finished quick write once a refresh has landed or failed.
     pub(super) fn settle(&mut self) {
         if std::mem::take(&mut self.pending_done) {
             self.pending = None;
-        }
-    }
-
-    /// Sync from persisted state, or only display a draft when `persisted` is false.
-    fn show(&mut self, draft: SnifferDraft, persisted: bool, cx: &App) {
-        let texts = [
-            (&mut self.http_ports, draft.http_ports),
-            (&mut self.tls_ports, draft.tls_ports),
-            (&mut self.quic_ports, draft.quic_ports),
-        ];
-        for (field, value) in texts {
-            if persisted {
-                field.sync(value, cx)
-            } else {
-                field.set(value, cx)
-            }
-        }
-        for (field, value) in [
-            (&mut self.force_domain, draft.force_domain),
-            (&mut self.skip_domain, draft.skip_domain),
-        ] {
-            if persisted {
-                field.sync(value, cx)
-            } else {
-                field.set(value, cx)
-            }
-        }
-        let flags = [
-            (&mut self.enable, draft.enable),
-            (&mut self.force_dns_mapping, draft.force_dns_mapping),
-            (&mut self.parse_pure_ip, draft.parse_pure_ip),
-            (&mut self.override_destination, draft.override_destination),
-            (&mut self.http_override, draft.http_override_destination),
-        ];
-        for (flag, value) in flags {
-            if persisted {
-                flag.sync(value)
-            } else {
-                flag.value = value
-            }
-        }
-        if persisted {
-            self.raw = draft.raw_baseline;
-        }
-    }
-
-    fn read(&self, cx: &App) -> SnifferDraft {
-        SnifferDraft {
-            enable: self.enable.value,
-            force_dns_mapping: self.force_dns_mapping.value,
-            parse_pure_ip: self.parse_pure_ip.value,
-            override_destination: self.override_destination.value,
-            http_ports: self.http_ports.trimmed(cx),
-            http_override_destination: self.http_override.value,
-            tls_ports: self.tls_ports.trimmed(cx),
-            quic_ports: self.quic_ports.trimmed(cx),
-            force_domain: self.force_domain.value(cx),
-            skip_domain: self.skip_domain.value(cx),
-            raw_baseline: self.raw.clone(),
-        }
-    }
-
-    pub(super) fn save_state(&self, cx: &App) -> SaveState {
-        SaveState {
-            id: "sniffer-save",
-            dirty: self.dirty(cx),
-            busy: self.saving,
-            error: invalid(&self.read(cx)),
-            discard: |this, cx| this.mihomo.discard(cx),
-            save: NetworkSettings::save_sniffer,
-        }
-    }
-
-    fn dirty(&self, cx: &App) -> bool {
-        [&self.http_ports, &self.tls_ports, &self.quic_ports]
-            .iter()
-            .any(|field| field.dirty(cx))
-            || [&self.force_domain, &self.skip_domain]
-                .iter()
-                .any(|field| field.dirty(cx))
-            || [
-                &self.enable,
-                &self.force_dns_mapping,
-                &self.parse_pure_ip,
-                &self.override_destination,
-                &self.http_override,
-            ]
-            .iter()
-            .any(|flag| flag.dirty())
-    }
-
-    fn discard(&mut self, cx: &App) {
-        for field in [&self.http_ports, &self.tls_ports, &self.quic_ports] {
-            field.reset(cx);
-        }
-        for field in [&self.force_domain, &self.skip_domain] {
-            field.reset(cx);
-        }
-        for flag in [
-            &mut self.enable,
-            &mut self.force_dns_mapping,
-            &mut self.parse_pure_ip,
-            &mut self.override_destination,
-            &mut self.http_override,
-        ] {
-            flag.reset();
         }
     }
 }
@@ -207,49 +123,42 @@ fn valid_ports(raw: &str) -> bool {
     })
 }
 
-fn invalid(draft: &SnifferDraft) -> Option<String> {
-    [&draft.http_ports, &draft.tls_ports, &draft.quic_ports]
-        .iter()
-        .any(|ports| !valid_ports(ports))
-        .then(|| "Ports must be numbers or ranges such as 8080-8880".to_owned())
+fn log_level_label(level: &str) -> SharedString {
+    tr_dynamic(&format!("settings.sections.clash.form.options.logLevel.{level}"))
 }
 
-fn log_level_label(level: &str) -> String {
-    let fallback = match level {
-        "debug" => "Debug",
-        "warning" => "Warning",
-        "error" => "Error",
-        "silent" => "Silent",
-        _ => "Info",
-    };
-    tr(
-        &format!("settings.sections.clash.form.options.logLevel.{level}"),
-        fallback,
-    )
+impl Editable for SnifferDraft {
+    fn load(snap: &Snapshot) -> Self {
+        Self::from_config(snap.effective("sniffer"), snap.live.as_ref())
+    }
+
+    fn invalid(&self, _: &Self) -> Option<SharedString> {
+        (![&self.http_ports, &self.tls_ports, &self.quic_ports]
+            .into_iter()
+            .all(|ports| valid_ports(ports)))
+        .then(|| "Ports must be numbers or ranges such as 8080-8880".into())
+    }
+
+    fn save(view: &mut NetworkSettings, cx: &mut Context<NetworkSettings>) {
+        let form = &view.mihomo.form;
+        let patch = form.value().to_patch(view.snap.effective("sniffer"));
+        let stored = Self::from_config(&patch, None);
+        form.write_as(stored, async move { Ok(crate::feat::patch_clash(&patch).await?) }, cx);
+    }
 }
 
 impl NetworkSettings {
     /// A Mihomo top-level value as the core runs it, falling back to the app-owned config.
     fn clash_value(&self, key: &'static str) -> Option<Value> {
-        if let Some((pending, value)) = &self.mihomo.pending
-            && *pending == key
-        {
-            return Some(value.clone());
+        match &self.mihomo.pending {
+            Some((pending, value)) if *pending == key => Some(value.clone()),
+            _ => self.snap.effective(key).get(key).cloned(),
         }
-        self.snap.effective(key).get(key).cloned()
-    }
-
-    fn clash_flag(&self, key: &'static str) -> bool {
-        self.clash_value(key).and_then(|value| value.as_bool()).unwrap_or(false)
     }
 
     pub(in crate::ui) fn controls(&mut self, window: &mut Window, cx: &mut Context<Self>) -> super::Controls {
-        let level = normalize_log_level(
-            self.clash_value("log-level")
-                .as_ref()
-                .and_then(Value::as_str)
-                .unwrap_or("info"),
-        );
+        let level = self.clash_value("log-level");
+        let level = normalize_log_level(level.as_ref().and_then(Value::as_str).unwrap_or("info"));
         let labels = LOG_LEVELS.map(log_level_label).to_vec();
         let selected = log_level_label(level);
         let state = &mut self.mihomo;
@@ -265,15 +174,15 @@ impl NetworkSettings {
         }
         let enabled = self.loaded && state.pending.is_none();
         let log_level = crate::ui::settings::select(&state.level, 100., enabled, cx);
-        let updating_geo = state.updating_geo;
         let toggle = |key: &'static str| {
+            let on = self.clash_value(key).and_then(|value| value.as_bool()).unwrap_or(false);
             interaction::focus_ring(
                 kit::toggle(
                     key,
-                    self.clash_flag(key),
+                    on,
                     enabled,
                     cx,
-                    cx.listener(move |this, checked: &bool, _, cx| this.patch_quick(key, Value::Bool(*checked), cx)),
+                    cx.listener(move |this, on: &bool, _, cx| this.patch_quick(key, Value::Bool(*on), cx)),
                 ),
                 cx,
             )
@@ -289,20 +198,11 @@ impl NetworkSettings {
                 String::new()
             },
             log_level,
-            updating_geo,
+            updating_geo: self.mihomo.geo.busy(),
         }
     }
 
     pub(super) fn render_sniffer(&self, cx: &Context<Self>) -> Div {
-        let state = &self.mihomo;
-        let draft = state.read(cx);
-        let saving = state.saving;
-        let input = |field: &Field| {
-            div()
-                .w(px(220.))
-                .child(Input::new(&field.input).small().disabled(saving))
-        };
-        let area = |field: &Field<TextareaState>| Textarea::new(&field.input).small().h(px(60.)).disabled(saving);
         kit::card(cx)
             .child(card_title(
                 "Sniffer",
@@ -313,67 +213,7 @@ impl NetworkSettings {
                 None,
                 cx,
             ))
-            .child(Self::flag_row(
-                "sniffer-enable",
-                "Enable Sniffer".into(),
-                None,
-                draft.enable,
-                saving,
-                |this| &mut this.mihomo.enable,
-                cx,
-            ))
-            .child(Self::flag_row(
-                "sniffer-force-dns-mapping",
-                "Force DNS Mapping".into(),
-                Some("Sniff connections whose domain came from DNS mapping.".into()),
-                draft.force_dns_mapping,
-                saving,
-                |this| &mut this.mihomo.force_dns_mapping,
-                cx,
-            ))
-            .child(Self::flag_row(
-                "sniffer-parse-pure-ip",
-                "Parse Pure IP".into(),
-                Some("Sniff connections made directly to IP addresses.".into()),
-                draft.parse_pure_ip,
-                saving,
-                |this| &mut this.mihomo.parse_pure_ip,
-                cx,
-            ))
-            .child(Self::flag_row(
-                "sniffer-override-destination",
-                "Override Destination".into(),
-                Some("Route by the sniffed domain instead of the original address.".into()),
-                draft.override_destination,
-                saving,
-                |this| &mut this.mihomo.override_destination,
-                cx,
-            ))
-            .child(divider(cx))
-            .child(setting_row("HTTP Ports", None, input(&state.http_ports), cx))
-            .child(Self::flag_row(
-                "sniffer-http-override",
-                "HTTP Override Destination".into(),
-                None,
-                draft.http_override_destination,
-                saving,
-                |this| &mut this.mihomo.http_override,
-                cx,
-            ))
-            .child(setting_row("TLS Ports", None, input(&state.tls_ports), cx))
-            .child(setting_row("QUIC Ports", None, input(&state.quic_ports), cx))
-            .child(field_block(
-                "Force Domains",
-                Some("Comma or newline separated".into()),
-                area(&state.force_domain),
-                cx,
-            ))
-            .child(field_block(
-                "Skip Domains",
-                Some("Comma or newline separated".into()),
-                area(&state.skip_domain),
-                cx,
-            ))
+            .children(self.mihomo.form.rows(cx))
     }
 
     fn patch_quick(&mut self, key: &'static str, value: Value, cx: &mut Context<Self>) {
@@ -385,7 +225,7 @@ impl NetworkSettings {
         patch.insert(key.into(), value);
         kit::run(
             cx,
-            async move { Ok(crate::cmd::patch_clash_config(patch).await?) },
+            async move { Ok(crate::feat::patch_clash(&patch).await?) },
             |this, result, cx| {
                 if let Err(err) = result {
                     kit::error(err);
@@ -398,56 +238,13 @@ impl NetworkSettings {
         cx.notify();
     }
 
-    pub(in crate::ui) fn update_geo(&mut self, cx: &mut Context<Self>) {
-        if self.mihomo.updating_geo {
-            return;
+    pub(in crate::ui) fn update_geo(&self, cx: &mut Context<Self>) {
+        if !self.mihomo.geo.busy() {
+            self.mihomo
+                .geo
+                .run(cx, async { Ok(Handle::mihomo().update_geo().await?) }, |_, (), _| {
+                    kit::notice(t!("settings.feedback.notifications.clash.geoDataUpdated"))
+                });
         }
-        self.mihomo.updating_geo = true;
-        kit::run(
-            cx,
-            async { Ok(Handle::mihomo().update_geo().await?) },
-            |this, result, _| {
-                this.mihomo.updating_geo = false;
-                match result {
-                    Ok(()) => kit::notice(tr(
-                        "settings.feedback.notifications.clash.geoDataUpdated",
-                        "GeoData Updated",
-                    )),
-                    Err(err) => kit::error(err),
-                }
-            },
-        );
-        cx.notify();
-    }
-
-    fn save_sniffer(&mut self, cx: &mut Context<Self>) {
-        let draft = self.mihomo.read(cx);
-        if let Some(error) = invalid(&draft) {
-            kit::error(error);
-            return;
-        }
-        let mut patch = Mapping::new();
-        patch.insert("sniffer".into(), draft.to_mapping().into());
-        let stored = SnifferDraft::from_config(&patch, None);
-        self.mihomo.saving = true;
-        kit::run(
-            cx,
-            async move { Ok(crate::cmd::patch_clash_config(patch).await?) },
-            move |this, result, cx| {
-                this.mihomo.saving = false;
-                match result {
-                    Ok(()) => {
-                        this.mihomo.show(stored, false, cx);
-                        kit::notice(tr(
-                            "shared.feedback.notifications.common.saveSuccess",
-                            "Saved Successfully",
-                        ));
-                    }
-                    Err(err) => kit::error(err),
-                }
-                this.refresh(cx);
-            },
-        );
-        cx.notify();
     }
 }

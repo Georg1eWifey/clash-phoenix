@@ -3,7 +3,6 @@
     "actions": {
       "testAll": "すべてテスト"
     },
-    "title": "テスト",
     "description": "テストページおよびホームのテストカードで検証するサイト"
   },
   "components": {
@@ -20,15 +19,11 @@
         "edit": "テストを編集"
       },
       "fields": {
-        "url": "テストURL",
         "icon": "アイコン（URL または SVG、任意）"
       },
       "errors": {
         "nameRequired": "名前を入力してください",
-        "urlRequired": "テストURLを入力してください",
-        "invalidSvg": "アイコンが有効なSVGではありません",
-        "uidMissing": "テスト項目の識別子がありません",
-        "saveFailed": "テスト項目の保存に失敗しました"
+        "urlRequired": "テストURLを入力してください"
       }
     }
   },
@@ -51,11 +46,6 @@
     "page": {
       "actions": {
         "testing": "テスト中..."
-      },
-      "empty": "アンロックテスト項目はありません",
-      "messages": {
-        "detectionFailedWithName": "{{name}} の検出に失敗しました",
-        "detectionTimeout": "Detection timeout or failed"
       },
       "title": "ロック解除テスト",
       "summary": "{{total}} 件中 {{count}} 件が利用可能"

@@ -19,10 +19,6 @@
   "feedback": {
     "notifications": {
       "provider": {
-        "updateSuccess": "{{name}} atualizado com sucesso",
-        "updateFailed": "Falha ao atualizar {{name}}: {{message}}",
-        "genericError": "Falha na atualização: {{message}}",
-        "none": "Nenhum provedor disponível para atualizar",
         "allUpdated": "Todos os provedores foram atualizados com sucesso"
       }
     }

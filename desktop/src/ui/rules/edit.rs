@@ -1,9 +1,11 @@
 use super::{RuleBook, Rules};
 use crate::{
-    cmd,
     config::rules::{RuleEdit, RuleSnapshot},
+    feat,
     ui::{
-        kit::{self, button, column, error, muted, row, run, tr},
+        format,
+        kit::{self, button, column, error, muted, row, run},
+        locale::t,
         search::Filter,
     },
 };
@@ -69,14 +71,8 @@ impl Rules {
     pub(super) fn load_edits(&self, cx: &Context<Self>) {
         let book = Arc::clone(&self.book);
         let count = book.len();
-        let unavailable = tr(
-            "connections.ruleDialog.noProfile",
-            "No active profile with an editable rule extension is available.",
-        );
-        let mismatch = tr(
-            "rules.page.mismatch",
-            "The core and profile have different rule counts. Editing is unavailable.",
-        );
+        let unavailable = t!("connections.ruleDialog.noProfile").to_string();
+        let mismatch = t!("rules.page.mismatch").to_string();
         run(
             cx,
             async move {
@@ -119,12 +115,12 @@ impl Rules {
             return;
         }
         let target = edits.snapshot.target.clone();
-        let changed = tr("rules.page.changed", "The active profile changed. Try again.");
+        let changed = t!("rules.page.changed").to_string();
         self.saving = true;
         let book = Arc::clone(&self.book);
         run(
             cx,
-            async move { Ok(cmd::edit_rule(target, rule, edit, changed).await?) },
+            feat::edit_rule(target, rule, edit, changed),
             move |this, result, _| {
                 this.saving = false;
                 match result {
@@ -134,7 +130,7 @@ impl Rules {
                         }
                     }
                     Ok(outcome) => error(outcome),
-                    Err(err) => error(err),
+                    Err(err) => error(format!("{err:#}")),
                 }
             },
         );
@@ -174,11 +170,14 @@ impl Rules {
                     .child(div().flex_1().min_w_0().child(self.search.clone()))
                     .when(!self.providers, |r| {
                         r.when(!self.disabled().is_empty(), |r| {
-                            let label = if self.off {
-                                tr("rules.page.title", "Rules")
+                            let label: gpui::SharedString = if self.off {
+                                t!("rules.page.title")
                             } else {
-                                tr("rules.page.off", "{{count}} off")
-                                    .replace("{{count}}", &self.disabled().len().to_string())
+                                format::template(
+                                    &t!("rules.page.off"),
+                                    &[("{{count}}", &self.disabled().len().to_string())],
+                                )
+                                .into()
                             };
                             r.child(button("toggle-off", label).on_click(cx.listener(|view, _, _, cx| {
                                 view.off = !view.off;
@@ -191,9 +190,9 @@ impl Rules {
                             button(
                                 "toggle-test",
                                 if self.tester.open {
-                                    tr("shared.actions.close", "Close")
+                                    t!("shared.actions.close")
                                 } else {
-                                    tr("rules.test.run", "Test")
+                                    t!("rules.test.run")
                                 },
                             )
                             .on_click(cx.listener(|view, _, window, cx| view.toggle_test(window, cx))),
@@ -222,15 +221,21 @@ impl Rules {
                                                 .child(Input::new(&self.note_input).small().disabled(self.saving)),
                                         )
                                         .child(
-                                            button("save-rule-note", tr("shared.actions.save", "Save"))
-                                                .loading(self.saving)
+                                            button("save-rule-note", t!("shared.actions.save"))
+                                                .when(self.saving, |button| {
+                                                    kit::loading_button(button)
+                                                        .bg(cx.theme().button)
+                                                        .border_color(cx.theme().input)
+                                                        .text_color(cx.theme().button_foreground)
+                                                        .opacity(0.8)
+                                                })
                                                 .on_click(cx.listener(|view, _, _, cx| view.save_note(cx))),
                                         )
                                         .child(
                                             kit::icon_button(
                                                 "cancel-note",
                                                 "CloseRounded",
-                                                tr("shared.actions.cancel", "Cancel"),
+                                                t!("shared.actions.cancel"),
                                                 cx,
                                             )
                                             .disabled(self.saving)
@@ -256,7 +261,7 @@ impl Rules {
                 .edits
                 .as_ref()
                 .is_some_and(|edits| edits.snapshot.is_app_rule(rule));
-        let label = tr("rules.page.note", "Rule note");
+        let label = t!("rules.page.note");
         let ring = cx.theme().ring;
         row()
             .gap_0()

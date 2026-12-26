@@ -3,10 +3,11 @@
 - Apply [crate ownership](../crates/AGENTS.md#choose-the-owner-first) before
   editing callers. Fix incorrect inputs or misuse of a correct result here.
   Application use cases decide when to persist, apply or notify.
-- Commands validate input and map failures from application use cases. GPUI
-  owns the desktop event loop and window state. Dispatch tray and hotkey work
-  on the appropriate native thread. Preserve typed notices, status values
-  and the service IPC contract.
+- The interface, tray and hotkeys call `feat` use cases or their `core` owner
+  directly. Use cases validate input and return typed failures. GPUI owns the
+  desktop event loop and window state. Dispatch tray and hotkey work on the
+  appropriate native thread. Preserve typed notices, status values and the
+  service IPC contract.
 - `config` owns source configuration, drafts and persistence coordination.
   Storage adapters handle persistence and recovery. Preserve existing files,
   missing-field defaults and migration behavior when changing formats.

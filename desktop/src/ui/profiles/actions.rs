@@ -1,20 +1,24 @@
+use crate::ui::locale::t;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use gpui::{Context, ExternalPaths, Window};
-use phoenix_subscription::share_links;
+use phoenix_profile::subscription::share_links;
 
 use super::format::{
-    describe_command_failure, describe_failure, extract_host, format_datetime, format_expire, format_interval_short,
-    format_traffic, is_legacy_tls_error, is_yaml_path, usage_percent, validate_subscription_url,
+    describe_command_failure, describe_failure, extract_host, format_interval_short, is_legacy_tls_error, is_yaml_path,
+    usage_percent, validate_subscription_url,
 };
 use super::logs::{DeleteConfirmation, LogViewerState};
 use super::{NextUpdateState, ProfileCardMeta, ProfilesModal, ProfilesPage};
-use crate::cmd::{self, ProfileCreate, ProfileSelection};
 use crate::config::{Config, IProfiles, IVerge, PrfItem, PrfOption};
 use crate::core::handle::Handle;
+use crate::core::timer::Timer;
 use crate::core::validate::ValidationOutcome;
-use crate::ui::kit::{self, tr};
+use crate::enhance::take_discarded_keys_notice;
+use crate::feat;
+use crate::ui::format::{datetime, expiry_date, traffic};
+use crate::ui::kit;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum UpdateMode {
@@ -24,9 +28,9 @@ pub(super) enum UpdateMode {
 }
 
 struct SnapshotPayload {
-    profiles: phoenix_draft::SharedDraft<IProfiles>,
+    profiles: phoenix_task::draft::SharedDraft<IProfiles>,
     chain_logs: HashMap<String, Vec<(String, String)>>,
-    verge: phoenix_draft::SharedDraft<IVerge>,
+    verge: phoenix_task::draft::SharedDraft<IVerge>,
 }
 
 struct BatchDeleteResult {
@@ -77,38 +81,30 @@ pub(super) fn notify_saved(discarded: Option<String>) {
     if discarded.is_some() {
         notify_discarded_keys(discarded);
     } else {
-        kit::notice(tr("shared.feedback.notifications.saved", "Saved successfully"));
+        kit::notice(t!("shared.feedback.notifications.saved").to_string());
     }
 }
 
 fn notify_discarded_keys(keys: Option<String>) {
     if let Some(keys) = keys {
-        let msg = tr(
-            "profiles.page.feedback.notices.discardedKeys",
-            "Extensions wrote {{keys}}, which Settings manages, so those values were discarded",
-        )
-        .replace("{{keys}}", &keys);
+        let msg = t!("profiles.page.feedback.notices.discardedKeys").replace("{{keys}}", &keys);
         kit::notice(msg);
     }
 }
 
 impl ProfilesPage {
-    pub(super) fn load_snapshot(&mut self, cx: &Context<Self>) {
-        self.refresh_seq = self.refresh_seq.wrapping_add(1);
-        let seq = self.refresh_seq;
-
-        kit::run(cx, async { Ok(read_snapshot().await) }, move |this, result, cx| {
-            if seq != this.refresh_seq {
-                return;
-            }
-            match result {
+    pub(super) fn load_snapshot(&self, cx: &mut Context<Self>) {
+        self.snapshot_job.start(
+            cx,
+            async { Ok(read_snapshot().await) },
+            |this, result, cx| match result {
                 Ok(payload) => this.apply_snapshot(payload, cx),
                 Err(err) => this.load_error = Some(err.to_string()),
-            }
-        });
+            },
+        );
     }
 
-    fn apply_snapshot(&mut self, payload: SnapshotPayload, cx: &Context<Self>) {
+    fn apply_snapshot(&mut self, payload: SnapshotPayload, cx: &mut Context<Self>) {
         self.profiles = payload.profiles;
         self.chain_logs = payload.chain_logs;
         self.verge = payload.verge;
@@ -118,6 +114,11 @@ impl ProfilesPage {
         let shown_uids: Vec<String> = self.show_next_update.iter().cloned().collect();
         for uid in shown_uids {
             self.fetch_next_update_time(uid, cx);
+        }
+        if let Some(previous) = self.import_baseline.take()
+            && previous.as_deref() != self.profiles.current.as_deref()
+        {
+            self.reactivate_profiles(false, cx);
         }
     }
 
@@ -135,7 +136,7 @@ impl ProfilesPage {
         let payload = patch.clone();
         kit::run(
             cx,
-            async move { Ok(cmd::patch_verge_config(payload).await?) },
+            async move { Ok(feat::patch_verge_config(payload).await?) },
             move |this, result, cx| {
                 this.switching_extension = None;
                 match result {
@@ -180,23 +181,23 @@ impl ProfilesPage {
             let host = url.map_or_default(extract_host);
             let updated = item.updated.unwrap_or_default();
             let updated_date = if updated > 0 {
-                format_expire(updated as u64)
+                expiry_date(updated as u64)
             } else {
                 String::new()
             };
             let updated_datetime = if updated > 0 {
-                format_datetime(updated as u64)
+                datetime(updated as u64)
             } else {
                 String::new()
             };
             let (extra_usage_label, extra_expire_label, extra_percent) = if let Some(extra) = item.extra {
                 let used = extra.upload.saturating_add(extra.download);
                 let usage = if extra.total > 0 {
-                    format!("{} / {}", format_traffic(used), format_traffic(extra.total))
+                    format!("{} / {}", traffic(used), traffic(extra.total))
                 } else {
-                    format_traffic(used)
+                    traffic(used)
                 };
-                (usage, format_expire(extra.expire), usage_percent(&extra))
+                (usage, expiry_date(extra.expire), usage_percent(&extra))
             } else {
                 (String::new(), String::new(), 0.0)
             };
@@ -243,7 +244,7 @@ impl ProfilesPage {
         self.show_next_update.retain(|uid| valid_uids.contains(uid.as_str()));
         self.next_update_times
             .retain(|uid, _| valid_uids.contains(uid.as_str()));
-        self.next_update_seq.retain(|uid, _| valid_uids.contains(uid.as_str()));
+        self.next_update_jobs.retain(|uid, _| valid_uids.contains(uid.as_str()));
         self.update_errors.retain(|uid, _| valid_uids.contains(uid.as_str()));
     }
 
@@ -285,7 +286,7 @@ impl ProfilesPage {
     }
 
     pub(super) fn import_url_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.importing {
+        if self.import_job.busy() {
             return;
         }
         let url = self.url_input.read(cx).value().trim().to_owned();
@@ -298,52 +299,39 @@ impl ProfilesPage {
             return;
         }
         if !validate_subscription_url(&url) {
-            kit::error(tr(
-                "profiles.page.feedback.errors.invalidUrl",
-                "Invalid profile URL. Please enter a URL starting with http:// or https://",
-            ));
+            kit::error(t!("profiles.page.feedback.errors.invalidUrl"));
             return;
         }
 
-        self.importing = true;
         let prev_current = self.profiles.current.as_deref().map(str::to_owned);
-        cx.notify();
 
         let retry_url = url.clone();
-        kit::run(
+        self.import_job.start(
             cx,
             async move {
-                cmd::import_profile(url, None).await?;
+                feat::import_profile(&url, None).await?;
                 Ok(())
             },
             move |this, result, cx| match result {
                 Ok(()) => {
-                    this.importing = false;
                     this.pending_url_value = Some(String::new());
-                    kit::notice(tr(
-                        "shared.feedback.notifications.importSuccess",
-                        "Profile Imported Successfully",
-                    ));
+                    kit::notice(t!("shared.feedback.notifications.importSuccess").to_string());
                     this.finish_import_refresh(prev_current, cx);
                 }
                 Err(initial_err) => {
                     if is_legacy_tls_error(&initial_err.to_string()) {
-                        this.importing = false;
                         kit::error(describe_failure(&initial_err));
                         return;
                     }
-                    kit::notice(tr(
-                        "profiles.page.feedback.notifications.importRetry",
-                        "Import failed, retrying with Clash proxy...",
-                    ));
+                    kit::notice(t!("profiles.page.feedback.notifications.importRetry").to_string());
                     this.retry_import_with_clash_proxy(retry_url, prev_current, cx);
                 }
             },
         );
     }
 
-    fn retry_import_with_clash_proxy(&self, url: String, prev_current: Option<String>, cx: &Context<Self>) {
-        kit::run(
+    fn retry_import_with_clash_proxy(&self, url: String, prev_current: Option<String>, cx: &mut Context<Self>) {
+        self.import_job.start(
             cx,
             async move {
                 let option = PrfOption {
@@ -351,54 +339,27 @@ impl ProfilesPage {
                     self_proxy: Some(true),
                     ..PrfOption::default()
                 };
-                cmd::import_profile(url, Some(option)).await?;
+                feat::import_profile(&url, Some(&option)).await?;
                 Ok(())
             },
-            move |this, result, cx| {
-                this.importing = false;
-                match result {
-                    Ok(()) => {
-                        this.pending_url_value = Some(String::new());
-                        kit::notice(tr(
-                            "shared.feedback.notifications.importWithClashProxy",
-                            "Profile Imported with Clash proxy",
-                        ));
-                        this.finish_import_refresh(prev_current, cx);
-                    }
-                    Err(err) => {
-                        let prefix = tr(
-                            "profiles.page.feedback.notifications.importFail",
-                            "Import failed even with Clash proxy",
-                        );
-                        kit::error(format!("{prefix}: {err}"));
-                    }
+            move |this, result, cx| match result {
+                Ok(()) => {
+                    this.pending_url_value = Some(String::new());
+                    kit::notice(t!("shared.feedback.notifications.importWithClashProxy").to_string());
+                    this.finish_import_refresh(prev_current, cx);
+                }
+                Err(err) => {
+                    let prefix = t!("profiles.page.feedback.notifications.importFail");
+                    kit::error(format!("{prefix}: {err}"));
                 }
             },
         );
     }
 
-    fn finish_import_refresh(&mut self, prev_current: Option<String>, cx: &Context<Self>) {
-        self.refresh_seq = self.refresh_seq.wrapping_add(1);
-        let seq = self.refresh_seq;
-
-        kit::run(cx, async { Ok(read_snapshot().await) }, move |this, result, cx| {
-            let payload = match result {
-                Ok(payload) => payload,
-                Err(err) => {
-                    this.load_error = Some(err.to_string());
-                    return;
-                }
-            };
-            // The import also announces itself, and that refresh can replace this one.
-            // The first profile still has to be applied to the core.
-            let current_changed = payload.profiles.current.as_deref() != prev_current.as_deref();
-            if seq == this.refresh_seq {
-                this.apply_snapshot(payload, cx);
-            }
-            if current_changed {
-                this.reactivate_profiles(false, cx);
-            }
-        });
+    fn finish_import_refresh(&mut self, prev_current: Option<String>, cx: &mut Context<Self>) {
+        // A backend event can supersede this read. Carry activation through to the newest snapshot.
+        self.import_baseline.get_or_insert(prev_current);
+        self.refresh(cx);
     }
 
     pub(super) fn on_drop_external_files(
@@ -407,41 +368,26 @@ impl ProfilesPage {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.importing_files {
+        if self.import_files_job.busy() {
             return;
         }
         let files: Vec<PathBuf> = paths.paths().to_vec();
         if files.is_empty() {
             return;
         }
-        self.importing_files = true;
-        cx.notify();
-
-        kit::run(
+        self.import_files_job.run(
             cx,
             async move { Ok(import_yaml_files(files).await) },
-            |this, result, cx| {
-                this.importing_files = false;
-                match result {
-                    Ok(report) => this.handle_file_import_report(report, cx),
-                    Err(err) => kit::error(err),
-                }
-            },
+            Self::handle_file_import_report,
         );
     }
 
-    fn handle_file_import_report(&mut self, report: FileImportResult, cx: &Context<Self>) {
+    fn handle_file_import_report(&mut self, report: FileImportResult, cx: &mut Context<Self>) {
         if report.skipped_non_yaml > 0 {
-            kit::error(tr(
-                "profiles.page.feedback.errors.onlyYaml",
-                "Only YAML Files Supported",
-            ));
+            kit::error(t!("profiles.page.feedback.errors.onlyYaml"));
         }
         if report.imported > 0 {
-            kit::notice(tr(
-                "shared.feedback.notifications.importSuccess",
-                "Profile Imported Successfully",
-            ));
+            kit::notice(t!("shared.feedback.notifications.importSuccess").to_string());
             self.refresh(cx);
         }
         if let Some((name, err)) = report.failed.first() {
@@ -488,13 +434,10 @@ impl ProfilesPage {
         kit::run(
             cx,
             async move {
-                let selection = ProfileSelection {
-                    current: Some(uid.into()),
-                };
-                let outcome = cmd::patch_profiles_config(selection).await?;
+                let outcome = feat::switch_profile(&uid.into()).await?;
                 let discarded = if outcome.is_valid() {
                     let _ = Handle::mihomo().close_all_connections().await;
-                    cmd::take_discarded_keys_notice()
+                    take_discarded_keys_notice()
                 } else {
                     None
                 };
@@ -507,18 +450,12 @@ impl ProfilesPage {
                     Ok((ValidationOutcome::Valid, discarded)) => {
                         notify_discarded_keys(discarded);
                         if !has_more {
-                            kit::notice(tr(
-                                "profiles.page.feedback.notifications.profileSwitched",
-                                "Profile Switched",
-                            ));
+                            kit::notice(t!("profiles.page.feedback.notifications.profileSwitched").to_string());
                         }
                     }
                     Ok((ValidationOutcome::Busy, _)) => {
                         if !has_more {
-                            kit::notice(tr(
-                                "profiles.page.feedback.notifications.switchBusy",
-                                "Profile switch is already in progress",
-                            ));
+                            kit::notice(t!("profiles.page.feedback.notifications.switchBusy").to_string());
                         }
                     }
                     // The backend notice reports why a profile was rejected.
@@ -533,34 +470,27 @@ impl ProfilesPage {
         );
     }
 
-    pub(super) fn reactivate_profiles(&mut self, notify_success: bool, cx: &mut Context<Self>) {
-        if self.reactivating || self.switching_uid.is_some() {
+    pub(super) fn reactivate_profiles(&self, notify_success: bool, cx: &mut Context<Self>) {
+        if self.reactivate_job.busy() || self.switching_uid.is_some() {
             return;
         }
-        self.reactivating = true;
-        cx.notify();
-
-        kit::run(
+        self.reactivate_job.start(
             cx,
             async move {
-                let outcome = cmd::enhance_profiles().await?;
+                let outcome = feat::enhance_profiles().await?;
                 let discarded = if outcome.is_valid() {
-                    cmd::take_discarded_keys_notice()
+                    take_discarded_keys_notice()
                 } else {
                     None
                 };
                 Ok((outcome, discarded))
             },
             move |this, result, cx| {
-                this.reactivating = false;
                 match result {
                     Ok((ValidationOutcome::Valid, discarded)) => {
                         notify_discarded_keys(discarded);
                         if notify_success {
-                            kit::notice(tr(
-                                "profiles.page.feedback.notifications.profileReactivated",
-                                "Profile Reactivated",
-                            ));
+                            kit::notice(t!("profiles.page.feedback.notifications.profileReactivated").to_string());
                         }
                     }
                     // The backend notice reports why a profile was rejected.
@@ -612,16 +542,13 @@ impl ProfilesPage {
         kit::run(
             cx,
             async move {
-                cmd::update_profile(uid, option).await?;
+                feat::refresh_profile(&uid, option.as_ref()).await?;
                 Ok(())
             },
             move |this, result, cx| {
                 this.updating_uids.remove(&uid_done);
                 match result {
-                    Ok(()) => kit::notice(tr(
-                        "profiles.page.feedback.notifications.updateSuccess",
-                        "Profile updated",
-                    )),
+                    Ok(()) => kit::notice(t!("profiles.page.feedback.notifications.updateSuccess").to_string()),
                     // The backend already shows a notice. The card keeps the reason after it is gone.
                     Err(err) => {
                         this.update_errors.insert(uid_done, describe_failure(&err));
@@ -633,7 +560,7 @@ impl ProfilesPage {
     }
 
     pub(super) fn update_all_profiles(&mut self, cx: &mut Context<Self>) {
-        if self.updating_all {
+        if self.update_all_job.busy() {
             return;
         }
         let targets: Vec<String> = self
@@ -644,52 +571,41 @@ impl ProfilesPage {
             .collect();
 
         if targets.is_empty() {
-            kit::notice(tr(
-                "profiles.page.feedback.notifications.nothingToUpdate",
-                "There are no remote profiles to update",
-            ));
+            kit::notice(t!("profiles.page.feedback.notifications.nothingToUpdate").to_string());
             return;
         }
 
-        self.updating_all = true;
         let tracked_uids = targets.clone();
         for uid in &tracked_uids {
             self.updating_uids.insert(uid.clone());
             self.update_errors.remove(uid);
         }
-        cx.notify();
-
-        kit::run(
+        self.update_all_job.start(
             cx,
             async move {
-                let failed = cmd::update_profiles(targets).await;
+                let failed = feat::refresh_profiles(targets).await;
                 Ok(failed
                     .into_iter()
                     .map(|(uid, err)| (uid, describe_command_failure(&err)))
                     .collect::<Vec<_>>())
             },
             move |this, result, cx| {
-                this.updating_all = false;
                 for uid in &tracked_uids {
                     this.updating_uids.remove(uid);
                 }
                 match result {
                     Ok(failed) if failed.is_empty() => kit::notice(
-                        tr(
-                            "profiles.page.feedback.notifications.updateAllSuccess",
-                            "Updated profiles: {{count}}",
-                        )
-                        .replace("{{count}}", &tracked_uids.len().to_string()),
+                        t!("profiles.page.feedback.notifications.updateAllSuccess")
+                            .replace("{{count}}", &tracked_uids.len().to_string()),
                     ),
                     Ok(failed) => {
-                        kit::error(
-                            tr(
-                                "profiles.page.feedback.errors.updateAllPartial",
-                                "Updated profiles: {{updated}}. Failed: {{failed}}",
-                            )
-                            .replace("{{updated}}", &(tracked_uids.len() - failed.len()).to_string())
-                            .replace("{{failed}}", &failed.len().to_string()),
-                        );
+                        kit::error(crate::ui::format::template(
+                            &t!("profiles.page.feedback.errors.updateAllPartial"),
+                            &[
+                                ("{{updated}}", &(tracked_uids.len() - failed.len()).to_string()),
+                                ("{{failed}}", &failed.len().to_string()),
+                            ],
+                        ));
                         this.update_errors.extend(failed);
                     }
                     Err(err) => kit::error(err),
@@ -699,40 +615,25 @@ impl ProfilesPage {
         );
     }
 
-    pub(super) fn reorder_profiles(&mut self, active_uid: String, over_uid: String, cx: &Context<Self>) {
+    pub(super) fn reorder_profiles(&self, active_uid: String, over_uid: String, cx: &mut Context<Self>) {
         // The next move has to start from the order this one leaves behind.
-        if active_uid == over_uid || self.reordering {
+        if active_uid == over_uid || self.reorder.busy() {
             return;
         }
-        self.reordering = true;
-        self.refresh_seq = self.refresh_seq.wrapping_add(1);
-        let seq = self.refresh_seq;
-        kit::run(
+        self.snapshot_job.cancel();
+        self.reorder.start(
             cx,
-            async move {
-                let result = cmd::reorder_profile(active_uid, over_uid).await;
-                Ok((result, read_snapshot().await))
-            },
-            move |this, result, cx| {
-                this.reordering = false;
-                match result {
-                    Ok((moved, payload)) => {
-                        if let Err(err) = moved {
-                            kit::error(describe_command_failure(&err));
-                        }
-                        if seq == this.refresh_seq {
-                            this.apply_snapshot(payload, cx);
-                        } else {
-                            this.refresh(cx);
-                        }
-                    }
-                    Err(err) => kit::error(err),
+            async move { Ok(feat::reorder_profile(&active_uid, &over_uid).await?) },
+            |this, result, cx| {
+                if let Err(err) = result {
+                    kit::error(describe_failure(&err));
                 }
+                this.refresh(cx);
             },
         );
     }
 
-    pub(super) fn move_profile_step(&mut self, uid: &str, delta: isize, cx: &Context<Self>) {
+    pub(super) fn move_profile_step(&self, uid: &str, delta: isize, cx: &mut Context<Self>) {
         let Some(pos) = self.cached_profiles.iter().position(|meta| meta.uid == uid) else {
             return;
         };
@@ -749,7 +650,7 @@ impl ProfilesPage {
         kit::run(
             cx,
             async move {
-                cmd::view_profile(uid).await?;
+                feat::view_profile(&uid).await?;
                 Ok(())
             },
             |_this, result, _cx| {
@@ -783,52 +684,47 @@ impl ProfilesPage {
     }
 
     pub(super) fn request_delete_single(&mut self, uid: String, cx: &mut Context<Self>) {
-        let target_label = self
-            .get_profile_item(&uid)
-            .and_then(|item| item.name.as_deref())
-            .unwrap_or("Profile")
-            .to_owned();
-        self.modal = Some(ProfilesModal::ConfirmDelete(DeleteConfirmation {
-            uids: vec![uid],
-            target_label,
-            deleting: false,
-        }));
-        cx.notify();
+        self.request_delete(vec![uid], cx);
     }
 
     pub(super) fn request_delete_selected(&mut self, cx: &mut Context<Self>) {
-        let uids: Vec<_> = self
+        let uids = self
             .cached_profiles
             .iter()
             .filter(|meta| self.selected_uids.contains(&meta.uid))
             .map(|meta| meta.uid.clone())
             .collect();
-        if !uids.is_empty() {
-            let target_label = if uids.len() == 1 {
-                self.get_profile_item(&uids[0])
-                    .and_then(|item| item.name.as_deref())
-                    .unwrap_or("Profile")
-                    .to_owned()
-            } else {
-                String::new()
-            };
-            self.modal = Some(ProfilesModal::ConfirmDelete(DeleteConfirmation {
-                uids,
-                target_label,
-                deleting: false,
-            }));
-            cx.notify();
+        self.request_delete(uids, cx);
+    }
+
+    fn request_delete(&mut self, uids: Vec<String>, cx: &mut Context<Self>) {
+        if uids.is_empty() {
+            return;
         }
+        let target_label = if let [uid] = uids.as_slice() {
+            self.get_profile_item(uid)
+                .and_then(|item| item.name.as_deref())
+                .unwrap_or("Profile")
+                .to_owned()
+        } else {
+            String::new()
+        };
+        self.modal = Some(ProfilesModal::ConfirmDelete(DeleteConfirmation {
+            uids,
+            target_label,
+            deleting: Default::default(),
+        }));
+        cx.notify();
     }
 
     pub(super) fn execute_confirmed_delete(&mut self, cx: &mut Context<Self>) {
-        let mut uids = match self.modal.as_mut() {
-            Some(ProfilesModal::ConfirmDelete(confirm)) if !confirm.deleting => {
-                confirm.deleting = true;
-                confirm.uids.clone()
-            }
-            _ => return,
+        let Some(ProfilesModal::ConfirmDelete(confirm)) = &self.modal else {
+            return;
         };
+        if confirm.deleting.busy() {
+            return;
+        }
+        let mut uids = confirm.uids.clone();
         // Deleting the active profile activates the next one, so it goes last. That way the
         // core reloads once, and not into a profile that is about to be deleted as well.
         uids.sort_by_key(|uid| self.profiles.current.as_deref() == Some(uid.as_str()));
@@ -836,16 +732,15 @@ impl ProfilesPage {
         for uid in &uids {
             self.deleting_uids.insert(uid.clone());
         }
-        cx.notify();
 
         let tracked = uids.clone();
-        kit::run(
+        confirm.deleting.start(
             cx,
             async move {
                 let mut deleted = Vec::new();
                 let mut failed = Vec::new();
                 for uid in uids {
-                    match cmd::delete_profile(uid.clone()).await {
+                    match feat::delete_profile(&uid).await {
                         Ok(()) => deleted.push(uid),
                         Err(err) => failed.push(describe_command_failure(&err)),
                     }
@@ -866,25 +761,21 @@ impl ProfilesPage {
                             if is_batch {
                                 this.batch_mode = false;
                                 this.selected_uids.clear();
-                                kit::notice(tr(
-                                    "profiles.page.feedback.notifications.batchDeleted",
-                                    "Selected profiles deleted successfully",
-                                ));
+                                kit::notice(t!("profiles.page.feedback.notifications.batchDeleted").to_string());
                             }
                         } else if let [detail] = report.failed.as_slice()
                             && report.deleted.is_empty()
                         {
                             kit::error(detail);
                         } else if let Some(detail) = report.failed.first() {
-                            kit::error(
-                                tr(
-                                    "profiles.page.feedback.errors.batchDeletePartial",
-                                    "Deleted: {{deleted}}. Failed: {{failed}}. {{message}}",
-                                )
-                                .replace("{{deleted}}", &report.deleted.len().to_string())
-                                .replace("{{failed}}", &report.failed.len().to_string())
-                                .replace("{{message}}", detail),
-                            );
+                            kit::error(crate::ui::format::template(
+                                &t!("profiles.page.feedback.errors.batchDeletePartial"),
+                                &[
+                                    ("{{deleted}}", &report.deleted.len().to_string()),
+                                    ("{{failed}}", &report.failed.len().to_string()),
+                                    ("{{message}}", detail),
+                                ],
+                            ));
                         }
                     }
                     Err(err) => kit::error(err),
@@ -902,24 +793,14 @@ impl ProfilesPage {
         cx.notify();
     }
 
-    pub(super) fn fetch_next_update_time(&mut self, uid: String, cx: &Context<Self>) {
-        let seq = self
-            .next_update_seq
-            .entry(uid.clone())
-            .and_modify(|v| *v = v.wrapping_add(1))
-            .or_insert(1);
-        let seq = *seq;
-
+    pub(super) fn fetch_next_update_time(&mut self, uid: String, cx: &mut Context<Self>) {
         self.next_update_times.insert(uid.clone(), NextUpdateState::Loading);
 
         let uid_done = uid.clone();
-        kit::run(
+        self.next_update_jobs.entry(uid.clone()).or_default().start(
             cx,
-            async move { Ok(cmd::get_next_update_time(uid).await?) },
+            async move { Ok(Timer::global().get_next_update_time(&uid).await) },
             move |this, result, _cx| {
-                if this.next_update_seq.get(&uid_done).copied() != Some(seq) {
-                    return;
-                }
                 let state = match result {
                     Ok(ts) => NextUpdateState::Loaded(ts),
                     Err(_) => NextUpdateState::Failed,
@@ -952,19 +833,18 @@ async fn import_yaml_files(paths: Vec<PathBuf>) -> FileImportResult {
                 continue;
             }
         };
-        let item = ProfileCreate {
+        let item = PrfItem {
             itype: Some("local".into()),
             name: Some(file_name.clone().into()),
             desc: Some(String::new().into()),
-            url: None,
             option: Some(PrfOption {
                 with_proxy: Some(false),
                 self_proxy: Some(false),
                 ..PrfOption::default()
             }),
-            ..ProfileCreate::default()
+            ..PrfItem::default()
         };
-        match cmd::create_profile(item, Some(data)).await {
+        match feat::create_profile(&item, Some(data), None, None).await {
             Ok(()) => imported += 1,
             Err(err) => failed.push((file_name, describe_command_failure(&err))),
         }
@@ -972,7 +852,7 @@ async fn import_yaml_files(paths: Vec<PathBuf>) -> FileImportResult {
 
     // A rejected profile raises a backend notice. Only a failure to try is reported here.
     let enhance_error = if imported > 0 {
-        cmd::enhance_profiles()
+        feat::enhance_profiles()
             .await
             .err()
             .map(|err| describe_command_failure(&err))

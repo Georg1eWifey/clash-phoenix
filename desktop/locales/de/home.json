@@ -85,9 +85,7 @@
         "unknown": "Unbekannt"
       },
       "errors": {
-        "load": "IP-Informationen konnten nicht abgerufen werden",
-        "loadWithDetails": "IP-Informationen konnten nicht abgerufen werden: {{message}}",
-        "noServices": "Keine IP-Erkennungsdienste verfügbar"
+        "load": "IP-Informationen konnten nicht abgerufen werden"
       }
     },
     "currentProxy": {
@@ -135,12 +133,10 @@
       "patterns": {
         "minutes": "{{time}} Minuten"
       },
-      "unknownTime": "Unbekannte Zeit",
       "chartStyles": {
         "smooth": "Weich",
         "linear": "Linear"
-      },
-      "diagnostics": "Punkte: {{points}} | Komprimiert: {{compressed}} | FPS: {{fps}}"
+      }
     },
     "clashMode": {
       "errors": {

@@ -9,7 +9,6 @@
     },
     "batch": {
       "actions": {
-        "delete": "Delete Selected Profiles",
         "selectAll": "Select All",
         "deselectAll": "Deselect All",
         "done": "Done"
@@ -45,8 +44,6 @@
       "notifications": {
         "importRetry": "Error al importar la suscripción. Intentando con el proxy de Clash...",
         "importFail": "Error al importar incluso con el proxy de Clash",
-        "importNeedsRefresh": "Profile imported but may need manual refresh",
-        "importSuccess": "Profile imported successfully, please restart if not visible",
         "profileSwitched": "Suscripción cambiada",
         "profileReactivated": "Suscripción reactivada",
         "switchBusy": "Profile switch is already in progress",
@@ -56,9 +53,7 @@
         "updateAllSuccess": "Perfiles actualizados: {{count}}"
       },
       "notices": {
-        "forceRefreshCompleted": "Force refresh completed",
         "discardedKeys": "Las extensiones escribieron {{keys}}, campos gestionados por los ajustes, por lo que esos valores se descartaron",
-        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}",
         "savedWhileOff": "Guardado. Se aplicará cuando lo actives.",
         "retiredKeys": "{{keys}} en tus extensiones ya no hace nada. Usa Editar reglas, Editar nodos o Editar grupos de proxy en el perfil."
       },
@@ -143,7 +138,6 @@
         "local": "Local"
       },
       "errors": {
-        "typeRequired": "Selecciona un tipo de suscripción",
         "urlRequired": "Introduce una URL de suscripción",
         "uidMissing": "Falta el identificador de la suscripción",
         "saveFailed": "No se pudo guardar la suscripción",
@@ -216,9 +210,6 @@
     "editor": {
       "actions": {
         "format": "Formatear documento"
-      },
-      "messages": {
-        "readOnly": "No se puede editar en modo de solo lectura"
       },
       "enhance": {
         "globalMerge": "Se aplica a todos los perfiles, después de los ajustes de la aplicación. El script global, la configuración del perfil y el script del perfil aún pueden modificar el resultado.",

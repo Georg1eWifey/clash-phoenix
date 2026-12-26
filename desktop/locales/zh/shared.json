@@ -7,13 +7,11 @@
     "delete": "删除",
     "edit": "编辑",
     "new": "新建",
-    "enable": "启用",
     "upgrade": "升级内核",
     "restart": "重启内核",
     "resetToDefault": "重置为默认值",
     "refresh": "刷新",
     "retry": "重试",
-    "refreshPage": "刷新页面",
     "showDetails": "显示详情",
     "hideDetails": "隐藏详情",
     "listView": "列表视图",
@@ -32,7 +30,6 @@
   "labels": {
     "updateAt": "更新于",
     "timeout": "超时",
-    "icon": "图标",
     "name": "名称",
     "readOnly": "只读",
     "expireTime": "到期时间",
@@ -40,7 +37,6 @@
     "usedTotal": "已使用 / 总量",
     "from": "来自",
     "password": "密码",
-    "retryAttempts": "重试次数",
     "downloaded": "下载量",
     "uploaded": "上传量",
     "unsaved": "未保存"
@@ -48,7 +44,6 @@
   "statuses": {
     "enabled": "已启用",
     "disabled": "未启用",
-    "saving": "保存中...",
     "empty": "空空如也",
     "loading": "加载中...",
     "unsaved": "未保存的更改",
@@ -86,19 +81,7 @@
   },
   "feedback": {
     "errors": {
-      "unexpected": "出现了一些问题",
-      "label": "错误",
-      "unknown": "未知错误",
-      "details": "错误详情",
-      "stack": "错误堆栈",
-      "trafficUnavailable": "流量数据暂不可用",
-      "operationFailed": "操作失败",
-      "trafficStats": "流量统计错误",
-      "trafficStatsDescription": "流量统计组件发生错误，为防止崩溃已暂时停用。"
-    },
-    "notices": {
-      "raw": "{{message}}",
-      "prefixedRaw": "{{prefix}} {{message}}"
+      "label": "错误"
     },
     "notifications": {
       "importSuccess": "导入订阅成功",
@@ -110,8 +93,7 @@
       "common": {
         "copySuccess": "复制成功",
         "saveSuccess": "配置保存成功",
-        "saveFailed": "配置保存失败",
-        "refreshFailed": "刷新失败"
+        "saveFailed": "配置保存失败"
       }
     },
     "validation": {
@@ -140,7 +122,6 @@
   "filters": {
     "logLevels": {
       "all": "ALL",
-      "debug": "DEBUG",
       "info": "INFO",
       "warn": "WARN",
       "error": "ERROR"

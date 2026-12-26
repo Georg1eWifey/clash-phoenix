@@ -1,3 +1,5 @@
+use crate::ui::locale::t;
+use crate::ui::style;
 use std::ops::Range;
 
 use chrono::Local;
@@ -8,18 +10,19 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_component::spinner::Spinner;
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _};
+use gpui_component::{ActiveTheme as _, Sizable as _};
 
 use super::actions::{UpdateMode, remote_url};
-use super::dialogs::{self, compact_icon_button};
+use super::dialogs;
 use super::editor::EditorTarget;
 use super::enhancements::{SequenceKind, SequenceTarget};
-use super::format::{ExpireState, expire_state_at, format_next_update_at, format_relative_time_at};
+use super::format::format_next_update_at;
 use super::{NextUpdateState, ProfileCardMeta, ProfilesPage};
 use crate::config::PrfItem;
-use crate::ui::kit::{self, tr};
+use crate::ui::format::profile_time;
+use crate::ui::format::{ExpireState, expire_state_at};
+use crate::ui::kit;
 
 const CARD_HEIGHT: f32 = 108.0;
 const GRID_GAP: f32 = 8.0;
@@ -56,51 +59,45 @@ impl Render for DragPreview {
 
 struct CardLabels {
     now_ts: i64,
-    remote_type: String,
-    local_type: String,
-    select: String,
-    refresh: String,
-    more_actions: String,
-    from: String,
-    loading: String,
-    unknown: String,
-    show_last: String,
-    show_next: String,
-    update_time: String,
-    used_total: String,
-    expire_time: String,
+    remote_type: SharedString,
+    local_type: SharedString,
+    select: SharedString,
+    refresh: SharedString,
+    more_actions: SharedString,
+    from: SharedString,
+    loading: SharedString,
+    unknown: SharedString,
+    show_last: SharedString,
+    show_next: SharedString,
+    update_time: SharedString,
+    used_total: SharedString,
+    expire_time: SharedString,
 }
 
 impl CardLabels {
     fn new() -> Self {
         Self {
             now_ts: Local::now().timestamp(),
-            remote_type: tr("profiles.modals.profileForm.types.remote", "Remote"),
-            local_type: tr("profiles.modals.profileForm.types.local", "Local"),
-            select: tr("profiles.components.menu.select", "Select"),
-            refresh: tr("shared.actions.refresh", "Refresh"),
-            more_actions: tr("shared.actions.showDetails", "Actions"),
-            from: tr("shared.labels.from", "From"),
-            loading: tr("shared.statuses.loading", "Loading..."),
-            unknown: tr("profiles.components.profileItem.status.unknown", "Unknown"),
-            show_last: tr(
-                "profiles.components.profileItem.tooltips.showLast",
-                "Click to show last update time",
-            ),
-            show_next: tr(
-                "profiles.components.profileItem.tooltips.showNext",
-                "Click to show next update",
-            ),
-            update_time: tr("shared.labels.updateTime", "Update Time"),
-            used_total: tr("shared.labels.usedTotal", "Used / Total"),
-            expire_time: tr("shared.labels.expireTime", "Expire Time"),
+            remote_type: t!("profiles.modals.profileForm.types.remote"),
+            local_type: t!("profiles.modals.profileForm.types.local"),
+            select: t!("profiles.components.menu.select"),
+            refresh: t!("shared.actions.refresh"),
+            more_actions: t!("shared.actions.showDetails"),
+            from: t!("shared.labels.from"),
+            loading: t!("shared.statuses.loading"),
+            unknown: t!("profiles.components.profileItem.status.unknown"),
+            show_last: t!("profiles.components.profileItem.tooltips.showLast"),
+            show_next: t!("profiles.components.profileItem.tooltips.showNext"),
+            update_time: t!("shared.labels.updateTime"),
+            used_total: t!("shared.labels.usedTotal"),
+            expire_time: t!("shared.labels.expireTime"),
         }
     }
 }
 
 fn menu_item(
     view: &WeakEntity<ProfilesPage>,
-    label: String,
+    label: impl Into<SharedString>,
     action: impl Fn(&mut ProfilesPage, &mut Window, &mut Context<ProfilesPage>) + 'static,
 ) -> PopupMenuItem {
     let view = view.clone();
@@ -142,7 +139,7 @@ fn profile_menu(mut menu: PopupMenu, item: PrfItem, view: &WeakEntity<ProfilesPa
     if remote && let Some(home) = item.home.as_deref().filter(|s| !s.is_empty()).map(str::to_owned) {
         menu = menu.item(menu_item(
             view,
-            tr("profiles.components.menu.home", "Home"),
+            t!("profiles.components.menu.home"),
             move |this, _, cx| {
                 this.open_home_url(home.clone(), cx);
             },
@@ -151,7 +148,7 @@ fn profile_menu(mut menu: PopupMenu, item: PrfItem, view: &WeakEntity<ProfilesPa
     let select_uid = uid.clone();
     menu = menu.item(menu_item(
         view,
-        tr("profiles.components.menu.select", "Select"),
+        t!("profiles.components.menu.select"),
         move |this, _, cx| {
             this.select_profile(select_uid.clone(), true, cx);
         },
@@ -164,7 +161,7 @@ fn profile_menu(mut menu: PopupMenu, item: PrfItem, view: &WeakEntity<ProfilesPa
         let share_name = name;
         menu = menu.item(menu_item(
             view,
-            tr("profiles.components.menu.shareQrCode", "Share QR Code"),
+            t!("profiles.components.menu.shareQrCode"),
             move |this, _, cx| {
                 this.share_qr(&url, &share_name, cx);
             },
@@ -176,14 +173,14 @@ fn profile_menu(mut menu: PopupMenu, item: PrfItem, view: &WeakEntity<ProfilesPa
         .separator()
         .item(menu_item(
             view,
-            tr("profiles.components.menu.editInfo", "Edit Info"),
+            t!("profiles.components.menu.editInfo"),
             move |this, window, cx| {
                 this.open_edit_form(&edit_item, window, cx);
             },
         ))
         .item(menu_item(
             view,
-            tr("profiles.components.menu.editFile", "Edit File"),
+            t!("profiles.components.menu.editFile"),
             move |this, window, cx| {
                 this.open_code_editor(file.clone(), window, cx);
             },
@@ -192,7 +189,7 @@ fn profile_menu(mut menu: PopupMenu, item: PrfItem, view: &WeakEntity<ProfilesPa
     let open_uid = uid.clone();
     menu = menu.item(menu_item(
         view,
-        tr("profiles.components.menu.openFile", "Open File"),
+        t!("profiles.components.menu.openFile"),
         move |this, _, cx| {
             this.open_profile_external(open_uid.clone(), cx);
         },
@@ -200,20 +197,16 @@ fn profile_menu(mut menu: PopupMenu, item: PrfItem, view: &WeakEntity<ProfilesPa
 
     menu = menu.separator();
     for (kind, id, label) in [
-        (
-            SequenceKind::Rules,
-            rules,
-            tr("profiles.components.menu.editRules", "Edit Rules"),
-        ),
+        (SequenceKind::Rules, rules, t!("profiles.components.menu.editRules")),
         (
             SequenceKind::Proxies,
             proxies.clone(),
-            tr("profiles.components.menu.editProxies", "Edit Proxies"),
+            t!("profiles.components.menu.editProxies"),
         ),
         (
             SequenceKind::Groups,
             groups.clone(),
-            tr("profiles.components.menu.editGroups", "Edit Proxy Groups"),
+            t!("profiles.components.menu.editGroups"),
         ),
     ] {
         let target = id.map(|companion_uid| SequenceTarget {
@@ -237,11 +230,11 @@ fn profile_menu(mut menu: PopupMenu, item: PrfItem, view: &WeakEntity<ProfilesPa
     for (target, label) in [
         (
             merge.map(|uid| EditorTarget::ProfileMerge { uid }),
-            tr("profiles.components.menu.extendConfig", "Extend Config"),
+            t!("profiles.components.menu.extendConfig"),
         ),
         (
             script.map(|uid| EditorTarget::ProfileScript { uid }),
-            tr("profiles.components.menu.extendScript", "Extend Script"),
+            t!("profiles.components.menu.extendScript"),
         ),
     ] {
         let disabled = target.is_none();
@@ -258,11 +251,8 @@ fn profile_menu(mut menu: PopupMenu, item: PrfItem, view: &WeakEntity<ProfilesPa
     if remote {
         menu = menu.separator();
         for (mode, label) in [
-            (UpdateMode::Direct, tr("profiles.components.menu.update", "Update")),
-            (
-                UpdateMode::ViaProxy,
-                tr("profiles.components.menu.updateViaProxy", "Update via proxy"),
-            ),
+            (UpdateMode::Direct, t!("profiles.components.menu.update")),
+            (UpdateMode::ViaProxy, t!("profiles.components.menu.updateViaProxy")),
         ] {
             let update_uid = uid.clone();
             menu = menu.item(menu_item(view, label, move |this, _, cx| {
@@ -272,7 +262,7 @@ fn profile_menu(mut menu: PopupMenu, item: PrfItem, view: &WeakEntity<ProfilesPa
     }
 
     menu.separator().item(
-        menu_item(view, tr("shared.actions.delete", "Delete"), move |this, _, cx| {
+        menu_item(view, t!("shared.actions.delete"), move |this, _, cx| {
             if this.batch_mode {
                 this.toggle_batch_selection(&uid, cx);
             } else {
@@ -317,7 +307,7 @@ pub(super) fn render_empty_profiles(cx: &Context<ProfilesPage>) -> Div {
         .gap(px(10.))
         .px(px(24.))
         .py(px(32.))
-        .rounded(px(12.))
+        .rounded(px(style::RADIUS_LG))
         .bg(theme.background)
         .border_1()
         .border_dashed()
@@ -325,7 +315,7 @@ pub(super) fn render_empty_profiles(cx: &Context<ProfilesPage>) -> Div {
         .child(
             div()
                 .size(px(44.))
-                .rounded(px(12.))
+                .rounded(px(style::RADIUS_LG))
                 .bg(theme.primary.opacity(0.10))
                 .flex()
                 .items_center()
@@ -334,23 +324,20 @@ pub(super) fn render_empty_profiles(cx: &Context<ProfilesPage>) -> Div {
         )
         .child(
             div()
-                .text_size(px(15.))
+                .text_size(px(style::TEXT_LG))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.foreground)
-                .child(tr("shared.statuses.empty", "Empty")),
+                .child(t!("shared.statuses.empty")),
         )
         .child(
             div()
                 .text_center()
-                .text_size(px(13.))
+                .text_size(px(style::TEXT_MD))
                 .text_color(theme.muted_foreground)
-                .child(tr(
-                    "profiles.page.empty.hint",
-                    "Paste a subscription URL above, drop a YAML file, or create a profile.",
-                )),
+                .child(t!("profiles.page.empty.hint")),
         )
         .child(
-            dialogs::primary_button("empty-new-profile", tr("shared.actions.new", "New"))
+            dialogs::primary_button("empty-new-profile", t!("shared.actions.new"))
                 .on_click(cx.listener(|this, _, window, cx| this.open_create_form(window, cx))),
         )
 }
@@ -417,7 +404,7 @@ fn render_profile_card(
     let selected = page.switching_uid.as_deref().or(current) == Some(uid.as_str());
     let batch_checked = page.batch_mode && page.selected_uids.contains(&uid);
     let activating = page.switching_uid.as_deref() == Some(uid.as_str())
-        || (page.reactivating && current == Some(uid.as_str()))
+        || (page.reactivate_job.busy() && current == Some(uid.as_str()))
         || page.deleting_uids.contains(&uid);
 
     let header = render_header(page, meta, selected, batch_checked, labels, cx);
@@ -499,7 +486,7 @@ fn render_profile_card(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(Spinner::new().with_size(px(18.)).color(theme.primary)),
+                    .child(kit::spinner(theme.primary).size(px(18.))),
             )
         })
         .context_menu(move |menu, _, cx| {
@@ -531,19 +518,22 @@ fn render_header(
     if page.batch_mode {
         let toggle_uid = uid.clone();
         row = row.child(
-            compact_icon_button(
+            kit::icon_button(
                 SharedString::from(format!("batch-chk-{uid}")),
-                if batch_checked {
-                    "CheckBoxRounded"
-                } else {
-                    "CheckBoxOutlineBlankRounded"
-                },
+                kit::ButtonIcon::Compact(
+                    if batch_checked {
+                        "CheckBoxRounded"
+                    } else {
+                        "CheckBoxOutlineBlankRounded"
+                    },
+                    if batch_checked {
+                        theme.primary
+                    } else {
+                        theme.muted_foreground
+                    },
+                ),
                 labels.select.clone(),
-                if batch_checked {
-                    theme.primary
-                } else {
-                    theme.muted_foreground
-                },
+                cx,
             )
             .ml(px(-4.))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -597,7 +587,7 @@ fn render_header(
             .id(SharedString::from(format!("profile-name-{uid}")))
             .min_w_0()
             .flex_1()
-            .text_size(px(15.))
+            .text_size(px(style::TEXT_LG))
             .font_weight(FontWeight::SEMIBOLD)
             .line_height(px(22.))
             .text_color(if selected { theme.primary } else { theme.foreground })
@@ -613,53 +603,51 @@ fn render_header(
             let error = page.update_errors.get(uid);
             let update_uid = uid.clone();
             let refresh_btn = if busy {
-                Button::new(SharedString::from(format!("profile-update-{uid}")))
-                    .ghost()
-                    .xsmall()
-                    .size(px(26.))
-                    .p_0()
-                    .rounded(px(6.))
-                    .disabled(true)
-                    .child(Spinner::new().with_size(px(14.)).color(theme.primary))
+                kit::loading_icon_button(
+                    SharedString::from(format!("profile-update-{uid}")),
+                    labels.refresh.clone(),
+                    26.,
+                )
             } else {
                 let (icon, label, color) = error.map_or_else(
                     || ("RefreshRounded", labels.refresh.clone(), theme.muted_foreground),
                     |error| {
-                        let retry = tr("shared.actions.retry", "Retry");
-                        ("WarningAmberRounded", format!("{retry}: {error}"), theme.danger)
+                        let retry = t!("shared.actions.retry");
+                        ("WarningAmberRounded", format!("{retry}: {error}").into(), theme.danger)
                     },
                 );
-                compact_icon_button(SharedString::from(format!("profile-update-{uid}")), icon, label, color).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.update_profile_item(update_uid.clone(), UpdateMode::Configured, cx);
-                    }),
+                kit::icon_button(
+                    SharedString::from(format!("profile-update-{uid}")),
+                    kit::ButtonIcon::Compact(icon, color),
+                    label,
+                    cx,
                 )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.update_profile_item(update_uid.clone(), UpdateMode::Configured, cx);
+                }))
             };
             right_actions = right_actions.child(refresh_btn);
         }
 
         let menu_uid = uid.clone();
         let view = cx.entity().downgrade();
-        let more_btn = Button::new(SharedString::from(format!("profile-more-{uid}")))
-            .ghost()
-            .xsmall()
-            .size(px(26.))
-            .p_0()
-            .rounded(px(6.))
-            .accessibility_label(labels.more_actions.clone())
-            .tooltip(labels.more_actions.clone())
-            .child(kit::material("MoreVert", 17., theme.muted_foreground))
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
-                let item = view
-                    .read_with(cx, |page, _| page.get_profile_item(&menu_uid).cloned())
-                    .ok()
-                    .flatten();
-                match item {
-                    Some(item) => profile_menu(menu, item, &view),
-                    None => menu,
-                }
-            });
+        let more_btn = kit::icon_button(
+            SharedString::from(format!("profile-more-{uid}")),
+            kit::ButtonIcon::Compact("MoreVert", theme.muted_foreground),
+            labels.more_actions.clone(),
+            cx,
+        )
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
+            let item = view
+                .read_with(cx, |page, _| page.get_profile_item(&menu_uid).cloned())
+                .ok()
+                .flatten();
+            match item {
+                Some(item) => profile_menu(menu, item, &view),
+                None => menu,
+            }
+        });
 
         right_actions = right_actions.child(
             div()
@@ -697,7 +685,7 @@ fn render_meta(page: &ProfilesPage, meta: &ProfileCardMeta, labels: &CardLabels,
         .child(kit::material(badge_icon, 12., badge_color))
         .child(
             div()
-                .text_size(px(11.))
+                .text_size(px(style::TEXT_XS))
                 .line_height(px(16.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(badge_color)
@@ -734,20 +722,20 @@ fn render_meta(page: &ProfilesPage, meta: &ProfileCardMeta, labels: &CardLabels,
         let showing_next = page.show_next_update.contains(uid);
         let time_label = if showing_next {
             match page.next_update_times.get(uid) {
-                Some(NextUpdateState::Loading) => labels.loading.clone(),
-                Some(NextUpdateState::Failed) => labels.unknown.clone(),
+                Some(NextUpdateState::Loading) => labels.loading.to_string(),
+                Some(NextUpdateState::Failed) => labels.unknown.to_string(),
                 Some(NextUpdateState::Loaded(next)) => {
                     format_next_update_at(*next, meta.update_interval, meta.allow_auto_update, labels.now_ts)
                 }
                 None => format_next_update_at(None, meta.update_interval, meta.allow_auto_update, labels.now_ts),
             }
         } else {
-            format_relative_time_at(meta.updated, labels.now_ts)
+            profile_time(meta.updated, labels.now_ts)
         };
 
         if !time_label.is_empty() {
             let tooltip = if showing_next {
-                labels.show_last.clone()
+                labels.show_last.to_string()
             } else {
                 format!(
                     "{}: {}\n{}",
@@ -804,7 +792,7 @@ fn render_footer(meta: &ProfileCardMeta, labels: &CardLabels, cx: &App) -> Div {
                 .justify_between()
                 .gap(px(8.))
                 .h(px(18.))
-                .text_size(px(12.))
+                .text_size(px(style::TEXT_SM))
                 .child(
                     div()
                         .id(SharedString::from(format!("profile-used-{}", meta.uid)))
@@ -908,7 +896,7 @@ fn render_global_card(
         (
             "global-script-card",
             "Script",
-            tr("profiles.components.more.chips.script", "Script"),
+            t!("profiles.components.more.chips.script"),
             theme.secondary,
             "CodeRounded",
         )
@@ -916,7 +904,7 @@ fn render_global_card(
         (
             "global-merge-card",
             "Merge",
-            tr("profiles.components.more.chips.merge", "Merge"),
+            t!("profiles.components.more.chips.merge"),
             theme.primary,
             "ExtensionOutlined",
         )
@@ -934,7 +922,7 @@ fn render_global_card(
         .flex_shrink_0()
         .on_click(|_, _, cx| cx.stop_propagation())
         .when(pending.is_some_and(|(switching, _)| switching == uid), |d| {
-            d.child(Spinner::new().xsmall())
+            d.child(kit::spinner(theme.foreground).size_3())
         })
         .child(kit::toggle(
             SharedString::from(format!("{id}-switch")),
@@ -946,17 +934,17 @@ fn render_global_card(
     let (chip, chip_color) = if on {
         (chip, accent)
     } else {
-        (tr("profiles.components.more.global.off", "Off"), theme.muted_foreground)
+        (t!("profiles.components.more.global.off"), theme.muted_foreground)
     };
-    let edit_label = tr("shared.actions.edit", "Edit");
-    let open_label = tr("profiles.components.menu.openFile", "Open File");
+    let edit_label = t!("shared.actions.edit");
+    let open_label = t!("profiles.components.menu.openFile");
     let edit_target = target.clone();
     let dbl_target = target.clone();
     let menu_target = target;
     let view = cx.entity().downgrade();
 
     let left_slot = if script {
-        let log_title = tr("profiles.modals.logViewer.title", "Script Console");
+        let log_title = t!("profiles.modals.logViewer.title").to_string();
         let log_color = if has_error {
             theme.danger
         } else {
@@ -967,7 +955,7 @@ fn render_global_card(
             .xsmall()
             .h(px(26.))
             .px(px(8.))
-            .rounded(px(6.))
+            .rounded(px(style::RADIUS_SM))
             .min_w_0()
             .flex_shrink(1.)
             .when(has_error, |btn| btn.bg(theme.danger.opacity(0.10)))
@@ -981,7 +969,7 @@ fn render_global_card(
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(12.))
+                            .text_size(px(style::TEXT_SM))
                             .font_weight(if has_error {
                                 FontWeight::SEMIBOLD
                             } else {
@@ -1002,7 +990,7 @@ fn render_global_card(
             .into_any_element()
     } else {
         div()
-            .text_size(px(12.))
+            .text_size(px(style::TEXT_SM))
             .text_color(theme.muted_foreground)
             .child("YAML")
             .into_any_element()
@@ -1017,16 +1005,16 @@ fn render_global_card(
                 .xsmall()
                 .h(px(26.))
                 .px(px(8.))
-                .rounded(px(6.))
+                .rounded(px(style::RADIUS_SM))
                 .bg(theme.muted.opacity(0.65))
-                .tooltip(tr("profiles.components.menu.editFile", "Edit File"))
+                .tooltip(t!("profiles.components.menu.editFile"))
                 .child(
                     kit::row()
                         .gap(px(5.))
                         .child(kit::material("EditRounded", 14., theme.foreground))
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(px(style::TEXT_SM))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme.foreground)
                                 .child(edit_label),
@@ -1038,11 +1026,11 @@ fn render_global_card(
                 })),
         )
         .child(
-            compact_icon_button(
+            kit::icon_button(
                 SharedString::from(format!("{id}-open")),
-                "OpenInNewRounded",
+                kit::ButtonIcon::Compact("OpenInNewRounded", theme.muted_foreground),
                 open_label,
-                theme.muted_foreground,
+                cx,
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
@@ -1136,14 +1124,14 @@ fn render_global_card(
             menu.min_w(px(140.))
                 .item(menu_item(
                     &view,
-                    tr("profiles.components.menu.editFile", "Edit File"),
+                    t!("profiles.components.menu.editFile"),
                     move |this, window, cx| {
                         this.open_code_editor(target.clone(), window, cx);
                     },
                 ))
                 .item(menu_item(
                     &view,
-                    tr("profiles.components.menu.openFile", "Open File"),
+                    t!("profiles.components.menu.openFile"),
                     move |this, _, cx| {
                         this.open_profile_external(uid.to_owned(), cx);
                     },

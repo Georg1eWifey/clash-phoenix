@@ -4,7 +4,6 @@
       "manual": "راهنما",
       "github": "مخزن GitHub"
     },
-    "actionsGroupLabel": "پیوندهای تنظیمات",
     "title": "تنظیمات",
     "sections": {
       "navigation": "ناوبری",
@@ -54,9 +53,7 @@
         "tunMode": "Tun (کارت شبکه مجازی)"
       },
       "messages": {
-        "installedCheckProxy": "سرویس نصب شد و هسته از طریق آن اجرا می‌شود. کلید پراکسی سیستم را بررسی کنید و اگر تغییر شما اعمال نشده، دوباره انجامش دهید.",
-        "installedCoreNotOnService": "سرویس نصب شد، اما هسته از طریق آن اجرا نمی‌شود. وضعیت هسته را بررسی کنید و دوباره تلاش کنید.",
-        "installedProxyRestored": "سرویس نصب شد، هسته از طریق آن اجرا می‌شود و تغییر پروکسی سیستم شما اعمال شد."
+        "installedCoreNotOnService": "سرویس نصب شد، اما هسته از طریق آن اجرا نمی‌شود. وضعیت هسته را بررسی کنید و دوباره تلاش کنید."
       }
     },
     "externalController": {
@@ -66,17 +63,9 @@
         "address": "کنترل‌کننده خارجی",
         "secret": "رمز اصلی"
       },
-      "placeholders": {
-        "address": "مورد نیاز",
-        "secret": "توصیه شده"
-      },
-      "tooltips": {
-        "copy": "کپی در کلیپ بورد"
-      },
       "messages": {
         "addressRequired": "آدرس کنترلر نمی‌تواند خالی باشد",
         "secretRequired": "راز نمی‌تواند خالی باشد",
-        "copyFailed": "کپی نشد",
         "controllerCopied": "آدرس کنترلر در کلیپ بورد کپی شد",
         "secretCopied": "Secret copied to clipboard"
       }
@@ -92,9 +81,6 @@
       },
       "actions": {
         "add": "افزودن"
-      },
-      "messages": {
-        "alwaysIncluded": "Always included origins: {{urls}}"
       },
       "tooltips": {
         "open": "External Cors Settings"
@@ -265,7 +251,6 @@
       "layout": {
         "title": "تنظیمات چیدمان",
         "fields": {
-          "preferSystemTitlebar": "Prefer System Titlebar",
           "trafficGraph": "نمودار ترافیک",
           "memoryUsage": "استفاده از حافظه",
           "proxyGroupIcon": "آیکون گروه پراکسی",
@@ -280,13 +265,11 @@
           "commonTrayIcon": "آیکون مشترک سینی سیستم",
           "systemProxyTrayIcon": "آیکون سینی پراکسی سیستم",
           "tunTrayIcon": "آیکون سینی Tun",
-          "enableTrayIcon": "Enable Tray Icon",
           "enableTraySpeed": "فعال کردن سرعت ترای",
           "pauseRenderTrafficStatsOnBlur": "توقف رندر آمار ترافیک هنگام از دست رفتن فوکوس"
         },
         "tooltips": {
-          "hoverNavigator": "تغییر خودکار به گروه پراکسی هنگام نگه داشتن نشانگر روی آن",
-          "hoverNavigatorDelay": "تأخیر پیش از تغییر خودکار گروه پراکسی هنگام نگه داشتن نشانگر، بر حسب میلی‌ثانیه"
+          "hoverNavigator": "تغییر خودکار به گروه پراکسی هنگام نگه داشتن نشانگر روی آن"
         },
         "options": {
           "icon": {
@@ -330,9 +313,7 @@
         "saved": "Port settings saved",
         "saveFailed": "Failed to save port settings",
         "automaticFallback": "پورت {{oldPort}} در حال استفاده بود، بنابراین این اجرا از {{newPort}} استفاده می‌کند. تنظیم شما تغییر نکرده و در اجرای بعدی {{oldPort}} دوباره امتحان می‌شود.",
-        "automaticFallbackFailed": "تغییر خودکار پورت پراکسی ترکیبی ناموفق بود: {{error}}",
-        "portTooLow": "پورت باید ۱۰۰۰ یا بیشتر باشد",
-        "portTooHigh": "پورت باید ۶۵۵۳۵ یا کمتر باشد"
+        "automaticFallbackFailed": "تغییر خودکار پورت پراکسی ترکیبی ناموفق بود: {{error}}"
       }
     },
     "clashCore": {
@@ -360,9 +341,6 @@
       },
       "fields": {
         "delay": "تأخیر ورود خودکار به حالت LightWeight"
-      },
-      "messages": {
-        "autoEnterHint": "هنگام بستن پنجره، حالت LightWeight پس از {{n}} دقیقه به طور خودکار فعال می‌شود"
       }
     },
     "vergeImport": {
@@ -393,7 +371,6 @@
         "webdav": "WebDAV backup"
       },
       "actions": {
-        "selectTarget": "Select backup target",
         "backup": "پشتیبان‌گیری",
         "export": "Export",
         "exportBackup": "Export Backup",
@@ -405,8 +382,7 @@
       },
       "fields": {
         "webdavUrl": "http(s):// URL سرور WebDAV",
-        "username": "نام کاربری",
-        "info": "Backups are stored locally in the application data directory. Use the list below to restore or delete backups."
+        "username": "نام کاربری"
       },
       "messages": {
         "webdavUrlRequired": "آدرس WebDAV نمی‌تواند خالی باشد",
@@ -436,11 +412,7 @@
         "scheduleHelper": "Create local backups in the background at the configured interval.",
         "intervalLabel": "Backup frequency",
         "changeLabel": "Backup on critical changes",
-        "changeHelper": "Automatically backup when Global Extend Config/Script changes.",
-        "options": {
-          "hours": "Every {{n}} hours",
-          "days": "Every {{n}} days"
-        }
+        "changeHelper": "Automatically backup when Global Extend Config/Script changes."
       },
       "manual": {
         "title": "پشتیبان گیری دستی",
@@ -466,13 +438,6 @@
         "acceptInvalidCerts": "پذیرش گواهی‌نامه‌های نامعتبر",
         "acceptInvalidCertsHelper": "فقط برای سروری که به آن اعتماد دارید، مانند سرور خانگی با گواهی‌نامهٔ خودامضا.",
         "certificateRejected": "گواهی‌نامهٔ سرور تأیید نشد. اگر این سرور خودتان با گواهی‌نامهٔ خودامضا است، «پذیرش گواهی‌نامه‌های نامعتبر» را روشن و سپس ذخیره کنید."
-      },
-      "table": {
-        "filename": "نام فایل",
-        "backupTime": "زمان پشتیبان‌گیری",
-        "actions": "عملیات",
-        "noBackups": "هیچ پشتیبانی موجود نیست",
-        "rowsPerPage": "Rows per page"
       },
       "folder": {
         "title": "پوشه پشتیبان",
@@ -530,16 +495,6 @@
       "actions": {
         "goToRelease": "رفتن به صفحه انتشار",
         "update": "به‌روزرسانی"
-      },
-      "messages": {
-        "available": "نسخه جدیدی در دسترس است"
-      },
-      "alerts": {
-        "note": "یادداشت",
-        "tip": "نکته",
-        "important": "مهم",
-        "warning": "هشدار",
-        "caution": "احتیاط"
       }
     },
     "sysproxy": {
@@ -548,7 +503,6 @@
         "currentStatus": "پراکسی سیستم فعلی"
       },
       "fields": {
-        "enableStatus": "وضعیت فعال",
         "serverAddr": "آدرس سرور: ",
         "pacUrl": "PAC URL: ",
         "proxyHost": "میزبان پراکسی",
@@ -698,7 +652,6 @@
         "configError": "خطای پیکربندی DNS:"
       },
       "errors": {
-        "invalid": "پیکربندی نامعتبر",
         "invalidYaml": "قالب YAML نامعتبر است"
       }
     },
@@ -747,7 +700,6 @@
     "networkInterface": {
       "title": "رابط شبکه",
       "fields": {
-        "ipAddress": "آدرس IP",
         "macAddress": "آدرس MAC"
       }
     },
@@ -795,28 +747,19 @@
   "feedback": {
     "errors": {
       "clash": {
-        "configUpdateFailed": "به‌روزرسانی پیکربندی هسته ناموفق بود",
-        "modeUpdateFailed": "تغییر حالت پروکسی ناموفق بود",
         "restartFailed": "راه‌اندازی مجدد هسته ناموفق بود",
         "startFailed": "راه‌اندازی هسته ناموفق بود",
-        "serviceCoreStopped": "هسته‌ای که سرویس اجرا می‌کرد به‌طور غیرمنتظره متوقف شد",
-        "stopFailed": "توقف هسته ناموفق بود"
+        "serviceCoreStopped": "هسته‌ای که سرویس اجرا می‌کرد به‌طور غیرمنتظره متوقف شد"
       },
       "clashService": {
         "installFailed": "نصب سرویس ناموفق بود",
         "uninstallFailed": "حذف سرویس ناموفق بود",
         "reinstallFailed": "نصب مجدد سرویس ناموفق بود",
         "repairFailed": "تعمیر سرویس ناموفق بود",
-        "sidecarFailed": "ادامه با Sidecar ناموفق بود",
-        "coreAlreadyRunning": "هسته شروع نمی‌شود: یک فرایند هسته از قبل در حال اجراست. برنامه مرتبط را ببندید یا فرایند باقی‌مانده را متوقف کنید و دوباره تلاش کنید. اگر مشکل ادامه داشت، رایانه را راه‌اندازی مجدد کنید."
+        "sidecarFailed": "ادامه با Sidecar ناموفق بود"
       },
       "sysproxy": {
-        "privilegeRequired": "تنظیم پراکسی سیستم ممکن نیست: macOS به دلیل نداشتن دسترسی، این تغییر را رد کرد. سرویس Clash Phoenix را نصب کنید؛ اگر مدیر هستید می‌توانید در گزینه‌های پیشرفتهٔ تنظیمات سیستم ← حریم خصوصی و امنیت، الزام رمز مدیر برای تنظیمات سراسری سیستم را نیز خاموش کنید.",
-        "directFallback": "تنظیم پراکسی سیستم ناموفق بود؛ ترافیک به اتصال مستقیم بازگردانده شد.",
-        "guardStopped": "نگهبان پراکسی سیستم پس از چند شکست پیاپی متوقف شد. پراکسی سیستم دیگر به‌طور خودکار نگه داشته نمی‌شود.",
-        "sidecarWhileServiceReady": "تنظیم پراکسی سیستم ممکن نشد: سرویس Clash Phoenix آماده است اما هسته هنوز به‌صورت Sidecar اجرا می‌شود. برای رفتن به حالت سرویس، هسته را دوباره راه‌اندازی کنید.",
-        "coreNotReady": "فعال‌سازی پراکسی سیستم ممکن نشد: هسته در حال اجرا نیست. ابتدا هسته را اجرا کنید (یا سرویس Clash Phoenix را نصب/تعمیر کنید) و دوباره تلاش کنید.",
-        "systemCallFailed": "نوشتن پراکسی سیستم ناموفق بود: یک فراخوانی سیستمی ویندوز شکست خورد. این معمولاً گذراست؛ دوباره تلاش کنید."
+        "coreNotReady": "فعال‌سازی پراکسی سیستم ممکن نشد: هسته در حال اجرا نیست. ابتدا هسته را اجرا کنید (یا سرویس Clash Phoenix را نصب/تعمیر کنید) و دوباره تلاش کنید."
       }
     },
     "notifications": {
@@ -833,9 +776,6 @@
         "appDataNotOwned": "سرویس از اجرای هسته خودداری کرد، زیرا مالک پوشه داده‌های برنامه روی دیسک، حساب شما نیست (معمولاً وقتی پوشه خانگی روی درایو خارجی باشد). تعمیر سرویس این مشکل را حل نمی‌کند. این دستور را در ترمینال اجرا کنید و سپس برنامه را دوباره اجرا کنید:",
         "installSuccess": "سرویس با موفقیت نصب شد",
         "permissionFallback": "{{reason}} به حالت Sidecar تغییر یافت؛ TUN به دسترسی مدیر نیاز دارد. طبق راهنما مشکل را برطرف و سرویس را دوباره نصب کنید، یا برنامه را بدون نصب سرویس با دسترسی مدیر اجرا کنید.",
-        "permissionWritableReason": "حساب‌های عادی می‌توانند فایل‌های هسته یا پوشهٔ والد را تغییر دهند، بنابراین سرویس از اجرای هسته با دسترسی بالا خودداری کرد.",
-        "permissionRejectedReason": "سرویس نتوانست ایمن بودن فایل‌ها و پوشه‌های هسته را برای اجرا با دسترسی بالا تأیید کند.",
-        "permissionRepairGuide": "مشاهدهٔ راهنمای رفع مشکل",
         "sidecarFallback": "سرویس نتوانست هسته را اجرا کند. اجرا در حالت Sidecar ادامه می‌یابد؛ سرویس همچنان در دسترس نیست.",
         "uninstallSuccess": "سرویس با موفقیت حذف نصب شد"
       },
@@ -847,7 +787,6 @@
   },
   "statuses": {
     "clash": {
-      "stopping": "Stopping Core...",
       "restarting": "Restarting Core..."
     },
     "clashService": {
@@ -859,7 +798,6 @@
     "placeholder": "جستجوی تنظیمات",
     "clear": "پاک کردن جستجو",
     "back": "بازگشت به نتایج",
-    "results": "نتایج جستجو",
     "empty": "تنظیماتی یافت نشد"
   }
 }

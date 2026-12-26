@@ -10,6 +10,7 @@ use gpui_component::{
     button::{Button, ButtonVariants as _},
     checkbox::Checkbox,
     menu::{DropdownMenu as _, PopupMenuItem},
+    popover::{Popover, PopoverState},
     scroll::ScrollableElement as _,
 };
 
@@ -17,30 +18,19 @@ use serde_json::Value;
 
 use super::{Home, PRESET, Sort, visible};
 use crate::{
-    cmd,
     config::IVerge,
-    core::{handle::Handle, manager::RunningMode},
-    desktop,
+    core::{handle::Handle, manager::RunningMode, runstate::PendingAction},
+    desktop, feat,
     ui::{
-        Page,
-        kit::{column, error, material, muted, row, run, toggle, tr},
+        Page, format,
+        kit::{column, error, material, muted, row, run, toggle},
+        locale::t,
         proxies::model::{DelayTier, DelayValue, MemberEntry, tr_count},
-        streams::bytes,
+        style,
     },
 };
 
-/// `(home_cards key, settings label key, fallback)` in the default order.
-pub(super) const CARD_SETTINGS: [(&str, &str, &str); 9] = [
-    ("profile", "profile", "Profile Card"),
-    ("proxy", "currentProxy", "Current Proxy Card"),
-    ("network", "network", "Network Settings Card"),
-    ("mode", "proxyMode", "Proxy Mode Card"),
-    ("traffic", "traffic", "Traffic Stats Card"),
-    ("test", "tests", "Website Tests Card"),
-    ("ip", "ip", "IP Information Card"),
-    ("clashinfo", "clashInfo", "Clash Info Cards"),
-    ("systeminfo", "systemInfo", "System Info Cards"),
-];
+pub(super) use crate::ui::home_cards::HOME_CARDS as CARD_SETTINGS;
 
 /// The key under `home_cards` that holds the user's order. Its other entries are switches.
 pub(super) const ORDER: &str = "order";
@@ -147,12 +137,8 @@ enum CardMove {
 
 fn move_button(home: &WeakEntity<Home>, key: &'static str, change: CardMove, enabled: bool) -> Button {
     let (id, icon, label) = match change {
-        CardMove::Up => ("card-up", IconName::ArrowUp, tr("home.page.settings.moveUp", "Move up")),
-        _ => (
-            "card-down",
-            IconName::ArrowDown,
-            tr("home.page.settings.moveDown", "Move down"),
-        ),
+        CardMove::Up => ("card-up", IconName::ArrowUp, t!("home.page.settings.moveUp")),
+        _ => ("card-down", IconName::ArrowDown, t!("home.page.settings.moveDown")),
     };
     let home = home.clone();
     Button::new(gpui::SharedString::from(format!("{id}-{key}")))
@@ -175,15 +161,15 @@ fn card_rows(home: &WeakEntity<Home>, draft: &serde_json::Map<String, Value>, cx
         .into_iter()
         .enumerate()
         .filter_map(|(index, key)| {
-            let (_, label, fallback) = CARD_SETTINGS.into_iter().find(|(card, ..)| *card == key)?;
-            let label = tr(&format!("home.page.settings.cards.{label}"), fallback);
+            let (_, label_key, default_visible) = CARD_SETTINGS.into_iter().find(|(card, ..)| *card == key)?;
+            let label = crate::ui::locale::tr_dynamic(label_key);
             let dragged = DraggedCard {
                 key,
-                label: label.clone().into(),
+                label: label.clone(),
             };
             let (toggle_home, drop_home) = (home.clone(), home.clone());
             let checkbox = Checkbox::new(key)
-                .checked(draft.get(key).and_then(Value::as_bool).unwrap_or(false))
+                .checked(draft.get(key).and_then(Value::as_bool).unwrap_or(default_visible))
                 .label(label)
                 .on_click(move |checked, _, cx| {
                     let _ = toggle_home.update(cx, |view, cx| {
@@ -280,31 +266,30 @@ fn shell(icon: Div, title: impl IntoElement, action: Option<AnyElement>, body: i
         .child(column().gap_0().flex_1().p(px(12.)).child(body))
 }
 
-fn outlined(id: &'static str, label: String, symbol: &str, cx: &App) -> Button {
+fn outlined(id: &'static str, label: gpui::SharedString, symbol: &str, cx: &App) -> Button {
     let primary = cx.theme().primary;
     Button::new(id)
         .ghost()
         .small()
         .h(px(30.))
         .px(px(10.))
-        .rounded(px(8.))
+        .rounded(px(style::RADIUS_MD))
         .bg(primary.opacity(0.06))
         .child(
             row()
-                .gap(px(6.))
-                .text_size(px(13.))
+                .gap(px(style::RADIUS_SM))
+                .text_size(px(style::TEXT_MD))
                 .text_color(primary)
                 .child(label)
                 .child(material(symbol, 18., primary)),
         )
 }
 
-fn small_icon(id: impl Into<gpui::ElementId>, symbol: &str, label: String, cx: &App) -> Button {
+fn small_icon(id: impl Into<gpui::ElementId>, symbol: &str, label: gpui::SharedString, cx: &App) -> Button {
     tinted_icon(id, symbol, label, cx.theme().foreground)
 }
 
-fn tinted_icon(id: impl Into<gpui::ElementId>, symbol: &str, label: String, color: Hsla) -> Button {
-    let label: gpui::SharedString = label.into();
+fn tinted_icon(id: impl Into<gpui::ElementId>, symbol: &str, label: gpui::SharedString, color: Hsla) -> Button {
     Button::new(id)
         .ghost()
         .small()
@@ -349,23 +334,40 @@ fn delay_color(value: DelayValue, timeout: u32, cx: &App) -> Option<Hsla> {
     }
 }
 
-fn signal(value: DelayValue, cx: &App) -> (&'static str, Hsla, String) {
+fn signal(value: DelayValue, cx: &App) -> (&'static str, Hsla, gpui::SharedString) {
     let t = cx.theme();
-    let key = |k: &str, f: &str| tr(&format!("home.components.currentProxy.status.{k}"), f);
     match value {
-        DelayValue::Testing => ("SignalWifi0Bar", t.muted_foreground, key("testing", "Testing")),
-        DelayValue::Untested => ("SignalWifi0Bar", t.muted_foreground, key("untested", "Not tested")),
-        DelayValue::Error => ("WifiOff", t.danger, key("error", "Error")),
-        DelayValue::Timeout => ("WifiOff", t.danger, key("timeout", "Timeout")),
-        DelayValue::Measured(ms) if ms >= 500 => ("SignalWifi1Bar", t.danger, key("latencyHigh", "High latency")),
-        DelayValue::Measured(ms) if ms >= 300 => {
-            ("SignalWifi2Bar", t.warning, key("latencyMedium", "Moderate latency"))
-        }
-        DelayValue::Measured(ms) if ms >= 200 => ("SignalWifi3Bar", t.info, key("latencyGood", "Good latency")),
+        DelayValue::Testing => (
+            "SignalWifi0Bar",
+            t.muted_foreground,
+            t!("home.components.currentProxy.status.testing"),
+        ),
+        DelayValue::Untested => (
+            "SignalWifi0Bar",
+            t.muted_foreground,
+            t!("home.components.currentProxy.status.untested"),
+        ),
+        DelayValue::Error => ("WifiOff", t.danger, t!("home.components.currentProxy.status.error")),
+        DelayValue::Timeout => ("WifiOff", t.danger, t!("home.components.currentProxy.status.timeout")),
+        DelayValue::Measured(ms) if ms >= 500 => (
+            "SignalWifi1Bar",
+            t.danger,
+            t!("home.components.currentProxy.status.latencyHigh"),
+        ),
+        DelayValue::Measured(ms) if ms >= 300 => (
+            "SignalWifi2Bar",
+            t.warning,
+            t!("home.components.currentProxy.status.latencyMedium"),
+        ),
+        DelayValue::Measured(ms) if ms >= 200 => (
+            "SignalWifi3Bar",
+            t.info,
+            t!("home.components.currentProxy.status.latencyGood"),
+        ),
         DelayValue::Measured(_) => (
             "SignalWifi4Bar",
             t.success,
-            key("latencyExcellent", "Excellent latency"),
+            t!("home.components.currentProxy.status.latencyExcellent"),
         ),
     }
 }
@@ -373,11 +375,11 @@ fn signal(value: DelayValue, cx: &App) -> (&'static str, Hsla, String) {
 /// An outlined select with a floating label, opening a dropdown menu.
 fn select(
     id: impl Into<gpui::ElementId>,
-    label: String,
+    label: gpui::SharedString,
     display: AnyElement,
     disabled: bool,
     cx: &App,
-    menu: impl Fn(gpui_component::menu::PopupMenu, &App) -> gpui_component::menu::PopupMenu + 'static,
+    menu: impl FnOnce(Button) -> AnyElement,
 ) -> Div {
     let t = cx.theme();
     let (fg, muted_fg, bg) = (t.foreground, t.muted_foreground, paper(cx));
@@ -396,16 +398,12 @@ fn select(
                 .gap(px(4.))
                 .child(div().flex_1().min_w_0().text_left().child(display))
                 .child(material("ArrowDropDown", 24., muted_fg)),
-        )
-        .dropdown_menu(move |popup, window, cx| {
-            menu(
-                popup
-                    .max_h(px(500.).min(window.viewport_size().height * 0.65))
-                    .scrollable(true)
-                    .min_w(px(220.)),
-                cx,
-            )
-        });
+        );
+    let button = if disabled {
+        button.into_any_element()
+    } else {
+        menu(button)
+    };
     div().relative().w_full().child(button).child(
         div()
             .absolute()
@@ -420,6 +418,215 @@ fn select(
     )
 }
 
+struct PickerTarget {
+    group: String,
+    level: usize,
+    revision: u64,
+}
+
+impl PickerTarget {
+    fn matches(&self, revision: u64, levels: &[super::node::Level]) -> bool {
+        self.revision == revision && levels.get(self.level).is_some_and(|level| level.group == self.group)
+    }
+}
+
+struct NodePicker {
+    home: WeakEntity<Home>,
+    popup: WeakEntity<PopoverState>,
+    target: PickerTarget,
+    members: Vec<(MemberEntry, DelayValue)>,
+    timeout: u32,
+    current: Option<usize>,
+    cursor: Option<usize>,
+    scroll: gpui::UniformListScrollHandle,
+    wheel: crate::ui::wheel::Wheel,
+    focus: gpui::FocusHandle,
+}
+
+impl NodePicker {
+    fn new(
+        home: WeakEntity<Home>,
+        target: PickerTarget,
+        now: &str,
+        popup: WeakEntity<PopoverState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let (members, timeout) = home.upgrade().map_or_default(|owner| {
+            let view = owner.read(cx);
+            let timeout = view.timeout();
+            let mut members: Vec<_> = view
+                .members(&target.group)
+                .into_iter()
+                .map(|member| {
+                    let delay = view.delay_of(&target.group, &member);
+                    (member, delay)
+                })
+                .collect();
+            match view.sort {
+                Sort::Default => {}
+                Sort::Delay => members.sort_by(|a, b| a.1.compare(b.1, timeout).then_with(|| a.0.name.cmp(&b.0.name))),
+                Sort::Name => members.sort_by(|a, b| a.0.name.cmp(&b.0.name)),
+            }
+            (members, timeout)
+        });
+        let current = members.iter().position(|(m, _)| m.name == now);
+        let scroll = gpui::UniformListScrollHandle::new();
+        if let Some(i) = current {
+            scroll.scroll_to_item(i, gpui::ScrollStrategy::Center);
+        }
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        Self {
+            home,
+            popup,
+            target,
+            members,
+            timeout,
+            current,
+            cursor: current,
+            scroll,
+            wheel: Default::default(),
+            focus,
+        }
+    }
+
+    fn choose(&self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((member, _)) = self.members.get(index) else {
+            return;
+        };
+        if member.is_unresolved() {
+            return;
+        }
+        let _ = self.home.update(cx, |home, cx| {
+            if home.active && !home.is_direct() && self.target.matches(home.info.revision, &home.selection().2) {
+                home.select_member(self.target.group.clone(), member.name.clone(), cx);
+            }
+        });
+        let _ = self.popup.update(cx, |popup, cx| popup.dismiss(window, cx));
+    }
+
+    fn key(&mut self, event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key = event.keystroke.key.as_str();
+        match key {
+            "enter" | "space" => {
+                if let Some(index) = self.cursor {
+                    self.choose(index, window, cx);
+                }
+            }
+            "up" | "down" | "home" | "end" => {
+                let count = self.members.len();
+                let forward = matches!(key, "down" | "home");
+                let start = match (key, self.cursor) {
+                    ("down", Some(i)) => i + 1,
+                    ("up", Some(i)) => i,
+                    _ => 0,
+                };
+                self.cursor = (0..count)
+                    .map(|step| {
+                        if forward {
+                            (start + step) % count
+                        } else {
+                            (start + count - 1 - step) % count
+                        }
+                    })
+                    .find(|&i| !self.members[i].0.is_unresolved());
+                if let Some(i) = self.cursor {
+                    self.scroll.scroll_to_item(i, gpui::ScrollStrategy::Nearest);
+                }
+                cx.notify();
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
+    fn item(&self, index: usize, cx: &Context<Self>) -> gpui::Stateful<Div> {
+        let (member, delay) = &self.members[index];
+        let theme = cx.theme();
+        let enabled = !member.is_unresolved();
+        let label = if PRESET.contains(&member.name.as_str()) {
+            String::new()
+        } else {
+            delay.format_label(self.timeout)
+        };
+        row()
+            .id(("node-option", index))
+            .w_full()
+            .h(px(46.))
+            .px(px(6.))
+            .gap(px(8.))
+            .rounded(px(6.))
+            .when(self.cursor == Some(index), |d| d.bg(theme.primary.opacity(0.12)))
+            .when_else(
+                enabled,
+                |d| {
+                    d.cursor_pointer()
+                        .hover(|s| s.bg(theme.muted))
+                        .on_click(cx.listener(move |picker, _, window, cx| picker.choose(index, window, cx)))
+                },
+                |d| d.opacity(0.45),
+            )
+            .child(div().w(px(16.)).when(self.current == Some(index), |d| {
+                d.child(material("CheckRounded", 16., theme.primary))
+            }))
+            .child(
+                column()
+                    .gap_0()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .truncate()
+                            .line_height(px(21.))
+                            .child(crate::ui::kit::name(member.name.clone())),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(12.))
+                            .line_height(px(17.))
+                            .text_color(theme.muted_foreground)
+                            .child(member.proxy_type.clone()),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(px(12.))
+                    .text_color(delay_color(*delay, self.timeout, cx).unwrap_or(theme.muted_foreground))
+                    .child(label),
+            )
+    }
+}
+
+impl Render for NodePicker {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let height = px(46. * self.members.len() as f32)
+            .min(px(500.))
+            .min(window.viewport_size().height * 0.65);
+        div()
+            .relative()
+            .w(px(300.))
+            .h(height)
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key))
+            .child(
+                gpui::uniform_list(
+                    "home-node-options",
+                    self.members.len(),
+                    cx.processor(|picker, range: std::ops::Range<usize>, _, cx| {
+                        range.map(|i| picker.item(i, cx)).collect::<Vec<_>>()
+                    }),
+                )
+                .track_scroll(&self.scroll)
+                .on_scroll(self.wheel.listener(&self.scroll.0.borrow().base_handle, cx))
+                .size_full(),
+            )
+            .vertical_scrollbar(&self.scroll)
+    }
+}
+
 pub(super) fn header(cx: &Context<Home>) -> Div {
     row()
         .gap(px(4.))
@@ -427,13 +634,13 @@ pub(super) fn header(cx: &Context<Home>) -> Div {
             small_icon(
                 "lightweight",
                 "HistoryEduOutlined",
-                tr("home.page.tooltips.lightweightMode", "LightWeight Mode"),
+                t!("home.page.tooltips.lightweightMode"),
                 cx,
             )
             .on_click(cx.listener(|_, _, _, cx| {
                 run(
                     cx,
-                    async { Ok(cmd::entry_lightweight_mode().await?) },
+                    crate::core::lightweight::request_lightweight_mode(),
                     |_, result, _| {
                         if let Err(err) = result {
                             error(err);
@@ -443,19 +650,14 @@ pub(super) fn header(cx: &Context<Home>) -> Div {
             })),
         )
         .child(
-            small_icon(
-                "manual",
-                "HelpOutlineRounded",
-                tr("home.page.tooltips.manual", "Manual"),
-                cx,
-            )
-            .on_click(|_, _, cx| cx.open_url("https://github.com/Georg1eWifey/clash-phoenix#readme")),
+            small_icon("manual", "HelpOutlineRounded", t!("home.page.tooltips.manual"), cx)
+                .on_click(|_, _, cx| cx.open_url("https://github.com/Georg1eWifey/clash-phoenix#readme")),
         )
         .child(
             small_icon(
                 "home-settings",
                 "SettingsOutlined",
-                tr("home.page.tooltips.settings", "Home Settings"),
+                t!("home.page.tooltips.settings"),
                 cx,
             )
             .on_click(cx.listener(|view, _, window, cx| view.open_cards_dialog(window, cx))),
@@ -479,7 +681,7 @@ pub(super) fn open_cards_dialog(home: WeakEntity<Home>, window: &mut Window, cx:
         let reset = Button::new("cards-reset")
             .ghost()
             .small()
-            .label(tr("shared.actions.resetToDefault", "Reset to Default"))
+            .label(t!("shared.actions.resetToDefault"))
             .disabled(default_order)
             .on_click(move |_, _, cx| {
                 let _ = reset_home.update(cx, |view, cx| view.reorder_cards(None, cx));
@@ -488,11 +690,11 @@ pub(super) fn open_cards_dialog(home: WeakEntity<Home>, window: &mut Window, cx:
         let footer = row()
             .w_full()
             .justify_end()
-            .gap(px(8.))
+            .gap(px(style::RADIUS_MD))
             .child(
                 Button::new("cards-cancel")
                     .ghost()
-                    .label(tr("shared.actions.cancel", "Cancel").to_uppercase())
+                    .label(t!("shared.actions.cancel").to_uppercase())
                     .on_click(move |_, window, cx| {
                         let _ = cancel_home.update(cx, |view, _| view.cards_draft = None);
                         window.close_dialog(cx);
@@ -501,7 +703,7 @@ pub(super) fn open_cards_dialog(home: WeakEntity<Home>, window: &mut Window, cx:
             .child(
                 Button::new("cards-save")
                     .ghost()
-                    .label(tr("shared.actions.save", "Save").to_uppercase())
+                    .label(t!("shared.actions.save").to_uppercase())
                     .on_click(move |_, window, cx| {
                         let _ = save_home.update(cx, |view, cx| view.save_cards(cx));
                         window.close_dialog(cx);
@@ -513,9 +715,9 @@ pub(super) fn open_cards_dialog(home: WeakEntity<Home>, window: &mut Window, cx:
             .w(px(444.).min(window.viewport_size().width - px(40.)))
             .title(
                 div()
-                    .text_size(px(20.))
+                    .text_size(px(style::TEXT_TITLE))
                     .font_weight(FontWeight::MEDIUM)
-                    .child(tr("home.page.settings.title", "Home Settings")),
+                    .child(t!("home.page.settings.title")),
             )
             .bg(paper(cx))
             .child(list)
@@ -525,12 +727,27 @@ pub(super) fn open_cards_dialog(home: WeakEntity<Home>, window: &mut Window, cx:
 }
 
 impl Home {
-    pub(super) fn grid(&self, width: f32, cx: &Context<Self>) -> Div {
-        let wide = width >= 900.;
-        let small_header = wide && width < 1090.;
-        let verge = std::sync::Arc::clone(&self.snapshot.verge);
+    pub(super) fn grid(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let wide = window.viewport_size().width >= px(900.);
+        let verge = &self.snapshot.verge;
         let mut shown = card_order(verge.home_cards.as_ref());
-        shown.retain(|key| visible(&verge, key));
+        shown.retain(|key| visible(verge, key));
+        let layout = pack(&shown, wide);
+        self.rows.retain(|pair, _| layout.contains(pair));
+        let mut grid = column().w_full().gap(px(12.)).p(px(12.));
+        for pair in layout {
+            let pane = self
+                .rows
+                .entry(pair)
+                .or_insert_with(|| super::Pane::new(cx, move |home, window, cx| home.card_row(pair, window, cx)));
+            grid = grid.child(pane.measured(window));
+        }
+        grid
+    }
+
+    fn card_row(&self, (left, right): super::CardPair, window: &Window, cx: &Context<Self>) -> Div {
+        let width = window.viewport_size().width;
+        let small_header = width >= px(900.) && width < px(1090.);
         let card = |key: &str| match key {
             "profile" => Some(self.profile_card(cx)),
             "proxy" => Some(self.node_card(small_header, cx)),
@@ -538,7 +755,7 @@ impl Home {
             "mode" => Some(self.mode_card(cx)),
             "traffic" => Some(shell(
                 icon_box("SpeedOutlined", cx.theme().secondary),
-                title_text(tr("home.page.cards.trafficStats", "Traffic Stats")),
+                title_text(t!("home.page.cards.trafficStats")),
                 None,
                 self.traffic.clone(),
                 cx,
@@ -549,17 +766,12 @@ impl Home {
             "systeminfo" => Some(self.system_card(cx)),
             _ => None,
         };
-        let mut grid = column().w_full().gap(px(12.)).p(px(12.));
-        for (left, right) in pack(&shown, wide) {
-            grid = grid.child(
-                row()
-                    .items_stretch()
-                    .gap(px(12.))
-                    .children(card(left))
-                    .children(right.and_then(card)),
-            );
-        }
-        grid
+        row()
+            .w_full()
+            .items_stretch()
+            .gap(px(12.))
+            .children(card(left))
+            .children(right.and_then(card))
     }
 
     fn profile_card(&self, cx: &Context<Self>) -> Div {
@@ -569,36 +781,32 @@ impl Home {
         let (muted_fg, primary) = (t.muted_foreground, t.primary);
         let Some(item) = current else {
             let hover = t.foreground.opacity(0.04);
-            let mut import = tr("profiles.page.actions.import", "Import");
+            let mut import = t!("profiles.page.actions.import").to_string();
             // Chinese and Japanese put no space between words.
             if !import.ends_with(|c| matches!(c, '\u{3040}'..='\u{9fff}')) {
                 import.push(' ');
             }
-            import.push_str(&tr("profiles.page.title", "Profiles"));
+            import.push_str(&t!("profiles.page.title"));
             let empty = column()
                 .gap(px(4.))
                 .items_center()
                 .py(px(19.))
-                .rounded(px(8.))
+                .rounded(px(style::RADIUS_MD))
                 .cursor_pointer()
                 .id("profile-empty")
                 .hover(move |d| d.bg(hover))
                 .child(material("CloudUploadOutlined", 60., primary).mb(px(16.)))
-                .child(div().text_size(px(20.)).font_weight(FontWeight::MEDIUM).child(import))
                 .child(
-                    muted(
-                        tr(
-                            "profiles.components.card.labels.clickToImport",
-                            "Click to import subscription",
-                        ),
-                        cx,
-                    )
-                    .text_size(px(14.)),
+                    div()
+                        .text_size(px(style::TEXT_TITLE))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(import),
                 )
+                .child(muted(t!("profiles.components.card.labels.clickToImport"), cx).text_size(px(14.)))
                 .on_click(|_, _, _| desktop::navigate(Page::Profiles));
             return shell(
                 icon_box("CloudUploadOutlined", t.info),
-                title_text(tr("profiles.page.title", "Profiles")),
+                title_text(t!("profiles.page.title")),
                 None,
                 empty,
                 cx,
@@ -618,7 +826,7 @@ impl Home {
                 .into_any_element(),
             None => title_text(name).into_any_element(),
         };
-        let line = |symbol: &str, label: String, value: String| {
+        let line = |symbol: &str, label: gpui::SharedString, value: String| {
             row()
                 .gap(px(8.))
                 .min_w_0()
@@ -639,27 +847,19 @@ impl Home {
                 .ok()
                 .and_then(|u| u.host_str().map(str::to_owned))
                 .unwrap_or_else(|| "local".into());
-            body = body.child(line("DnsOutlined", tr("shared.labels.from", "From"), host));
+            body = body.child(line("DnsOutlined", t!("shared.labels.from"), host));
         } else if let Some(file) = item.file.as_deref() {
-            body = body.child(line("DnsOutlined", tr("shared.labels.from", "From"), file.to_string()));
+            body = body.child(line("DnsOutlined", t!("shared.labels.from"), file.to_string()));
         }
-        if let Some(updated) = item
-            .updated
-            .and_then(|t| i64::try_from(t).ok())
-            .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
-        {
-            let stamp = updated
-                .with_timezone(&chrono::Local)
-                .format("%Y-%m-%d %H:%M")
-                .to_string();
+        if let Some(updated) = item.updated.and_then(|t| i64::try_from(t).ok()).filter(|&t| t > 0) {
             let updated = line(
                 if self.updating_profile {
                     "HourglassEmptyRounded"
                 } else {
                     "UpdateOutlined"
                 },
-                tr("shared.labels.updateTime", "Update Time"),
-                stamp,
+                t!("shared.labels.updateTime"),
+                format::datetime(updated),
             )
             .id("profile-update");
             body = body.child(updated.when(item.url.is_some(), |d| {
@@ -673,11 +873,7 @@ impl Home {
                     .flex_wrap()
                     .gap(px(8.))
                     .child(chip(
-                        format!(
-                            "{} · {}",
-                            tr("proxies.page.title.default", "Proxy Groups"),
-                            self.info.entries.len()
-                        ),
+                        format!("{} · {}", t!("proxies.page.title.default"), self.info.entries.len()),
                         None,
                         cx,
                     ))
@@ -697,18 +893,14 @@ impl Home {
             let percent = used.saturating_mul(100).checked_div(extra.total).unwrap_or(0).min(100);
             body = body.child(line(
                 "SpeedOutlined",
-                tr("shared.labels.usedTotal", "Used / Total"),
-                format!("{} / {}", bytes(used), bytes(extra.total)),
+                t!("shared.labels.usedTotal"),
+                format!("{} / {}", format::bytes(used), format::bytes(extra.total)),
             ));
-            if extra.expire > 0
-                && let Some(date) = i64::try_from(extra.expire)
-                    .ok()
-                    .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
-            {
+            if extra.expire > 0 && i64::try_from(extra.expire).ok().is_some() {
                 body = body.child(line(
                     "EventOutlined",
-                    tr("shared.labels.expireTime", "Expire Time"),
-                    date.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string(),
+                    t!("shared.labels.expireTime"),
+                    format::expiry_date(extra.expire),
                 ));
             }
             body = body.child(
@@ -734,7 +926,7 @@ impl Home {
         }
         let action = outlined(
             "profiles",
-            tr("layout.components.navigation.tabs.profiles", "Profiles"),
+            t!("layout.components.navigation.tabs.profiles"),
             "StorageOutlined",
             cx,
         )
@@ -760,7 +952,7 @@ impl Home {
             (
                 "SignalWifi0Bar",
                 muted_fg,
-                tr("home.components.currentProxy.status.noProxyNode", "No proxy node"),
+                t!("home.components.currentProxy.status.noProxyNode"),
             )
         };
         let icon = icon_box(symbol, if current.is_some() { tint } else { muted_fg })
@@ -774,11 +966,11 @@ impl Home {
             Sort::Name => "SortByAlphaRounded",
         };
         let sort_tip = match self.sort {
-            Sort::Default => tr("proxies.page.tooltips.sortDefault", "Sort by default"),
-            Sort::Delay => tr("proxies.page.tooltips.sortDelay", "Sort by delay"),
-            Sort::Name => tr("proxies.page.tooltips.sortName", "Sort by name"),
+            Sort::Default => t!("proxies.page.tooltips.sortDefault"),
+            Sort::Delay => t!("proxies.page.tooltips.sortDelay"),
+            Sort::Name => t!("proxies.page.tooltips.sortName"),
         };
-        let proxies = tr("layout.components.navigation.tabs.proxies", "Proxies");
+        let proxies = t!("layout.components.navigation.tabs.proxies");
         let open_proxies = if small_header {
             tinted_icon("proxies", "ChevronRight", proxies, primary)
         } else {
@@ -790,7 +982,7 @@ impl Home {
                 small_icon(
                     "node-test",
                     "NetworkCheckRounded",
-                    tr("home.components.currentProxy.actions.refreshDelay", "Delay check"),
+                    t!("home.components.currentProxy.actions.refreshDelay"),
                     cx,
                 )
                 .disabled(!can_test)
@@ -805,7 +997,7 @@ impl Home {
             )
             .child(open_proxies.on_click(|_, _, _| desktop::navigate(Page::Proxies)))
             .into_any_element();
-        let title = title_text(tr("home.components.currentProxy.title", "Current Node"));
+        let title = title_text(t!("home.components.currentProxy.title"));
         let icon = div().child(icon);
         if !self.info.loaded && self.snapshot.running() {
             return shell(icon, title, Some(action), div().h(px(56.)), cx);
@@ -815,30 +1007,31 @@ impl Home {
                 icon,
                 title,
                 Some(action),
-                div().py(px(24.)).text_center().text_color(muted_fg).child(tr(
-                    "home.components.currentProxy.labels.noActiveNode",
-                    "No active proxy node",
-                )),
+                div()
+                    .py(px(24.))
+                    .text_center()
+                    .text_color(muted_fg)
+                    .child(t!("home.components.currentProxy.labels.noActiveNode")),
                 cx,
             );
         }
         let mut chips = row().gap(px(4.)).flex_wrap().child(
             div()
                 .mr(px(4.))
-                .text_size(px(12.))
+                .text_size(px(style::TEXT_SM))
                 .text_color(muted_fg)
                 .child(current.as_ref().map_or_else(String::new, |m| m.proxy_type.clone())),
         );
         if global {
             chips = chips.child(chip(
-                tr("home.components.currentProxy.labels.globalMode", "Global Mode"),
+                t!("home.components.currentProxy.labels.globalMode"),
                 Some(primary),
                 cx,
             ));
         }
         if direct {
             chips = chips.child(chip(
-                tr("home.components.currentProxy.labels.directMode", "Direct Mode"),
+                t!("home.components.currentProxy.labels.directMode"),
                 Some(success),
                 cx,
             ));
@@ -873,13 +1066,8 @@ impl Home {
                             .truncate()
                             .font_weight(FontWeight::MEDIUM)
                             .child(crate::ui::kit::name(current.as_ref().map_or_else(
-                                || {
-                                    tr(
-                                        "home.components.currentProxy.labels.noActiveNode",
-                                        "No active proxy node",
-                                    )
-                                },
-                                |m| m.name.clone(),
+                                || t!("home.components.currentProxy.labels.noActiveNode"),
+                                |m| m.name.clone().into(),
                             ))),
                     )
                     .child(chips),
@@ -894,14 +1082,11 @@ impl Home {
             column().gap(px(12.))
         };
         // The entry select: which rule target to follow.
-        let entry_label = tr(
-            if entry.as_ref().is_some_and(|e| e.rule_count > 0) {
-                "home.components.currentProxy.labels.ruleTarget"
-            } else {
-                "home.components.currentProxy.labels.group"
-            },
-            "Group",
-        );
+        let entry_label = if entry.as_ref().is_some_and(|e| e.rule_count > 0) {
+            t!("home.components.currentProxy.labels.ruleTarget")
+        } else {
+            t!("home.components.currentProxy.labels.group")
+        };
         let summary_of = |rule_count: usize, is_default: bool| {
             let count = tr_count(
                 "home.components.currentProxy.labels.ruleCount",
@@ -909,10 +1094,7 @@ impl Home {
                 rule_count,
             );
             if is_default {
-                format!(
-                    "{} · {count}",
-                    tr("home.components.currentProxy.labels.defaultRoute", "Default")
-                )
+                format!("{} · {count}", t!("home.components.currentProxy.labels.defaultRoute"))
             } else {
                 count
             }
@@ -940,55 +1122,64 @@ impl Home {
             display.into_any_element(),
             global || direct,
             cx,
-            move |mut menu, cx| {
-                let Some(owner) = home.upgrade() else { return menu };
-                let info = &owner.read(cx).info;
-                for entry in &info.entries {
-                    let group = entry.group.clone();
-                    let active = info
-                        .view
-                        .as_ref()
-                        .and_then(|v| super::node::chain(v, &group).pop())
-                        .and_then(|level| level.current)
-                        .map(|member| member.name);
-                    let summary = (entry.rule_count > 0).then(|| summary_of(entry.rule_count, entry.is_default));
-                    let home = home.clone();
-                    let checked = group == picked;
-                    let (name, summary_text) = (group.clone(), summary);
-                    menu = menu.item(
-                        PopupMenuItem::element(move |_, cx| {
-                            row()
-                                .gap(px(8.))
-                                .w_full()
-                                .child(
-                                    column()
-                                        .gap_0()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .child(div().truncate().child(crate::ui::kit::name(name.clone())))
-                                        .children(active.clone().map(|a| {
+            move |button| {
+                button
+                    .dropdown_menu(move |menu, window, cx| {
+                        let mut menu = menu
+                            .max_h(px(500.).min(window.viewport_size().height * 0.65))
+                            .scrollable(true)
+                            .min_w(px(220.));
+                        let Some(owner) = home.upgrade() else { return menu };
+                        let info = &owner.read(cx).info;
+                        for entry in &info.entries {
+                            let group = entry.group.clone();
+                            let active = info
+                                .view
+                                .as_ref()
+                                .and_then(|v| super::node::chain(v, &group).pop())
+                                .and_then(|level| level.current)
+                                .map(|member| member.name);
+                            let summary =
+                                (entry.rule_count > 0).then(|| summary_of(entry.rule_count, entry.is_default));
+                            let home = home.clone();
+                            let checked = group == picked;
+                            let (name, summary_text) = (group.clone(), summary);
+                            menu = menu.item(
+                                PopupMenuItem::element(move |_, cx| {
+                                    row()
+                                        .gap(px(8.))
+                                        .w_full()
+                                        .child(
+                                            column()
+                                                .gap_0()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .child(div().truncate().child(crate::ui::kit::name(name.clone())))
+                                                .children(active.clone().map(|a| {
+                                                    div()
+                                                        .truncate()
+                                                        .text_size(px(12.))
+                                                        .text_color(cx.theme().muted_foreground)
+                                                        .child(crate::ui::kit::name(format!("→ {a}")))
+                                                })),
+                                        )
+                                        .children(summary_text.clone().map(|s| {
                                             div()
-                                                .truncate()
+                                                .flex_shrink_0()
                                                 .text_size(px(12.))
                                                 .text_color(cx.theme().muted_foreground)
-                                                .child(crate::ui::kit::name(format!("→ {a}")))
-                                        })),
-                                )
-                                .children(summary_text.clone().map(|s| {
-                                    div()
-                                        .flex_shrink_0()
-                                        .text_size(px(12.))
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(s)
-                                }))
-                        })
-                        .checked(checked)
-                        .on_click(move |_, _, cx| {
-                            let _ = home.update(cx, |view, cx| view.pick_entry(group.clone(), cx));
-                        }),
-                    );
-                }
-                menu
+                                                .child(s)
+                                        }))
+                                })
+                                .checked(checked)
+                                .on_click(move |_, _, cx| {
+                                    let _ = home.update(cx, |view, cx| view.pick_entry(group.clone(), cx));
+                                }),
+                            );
+                        }
+                        menu
+                    })
+                    .into_any_element()
             },
         );
         if !direct && !global {
@@ -1008,9 +1199,9 @@ impl Home {
                 let level = &levels[index];
                 let is_leaf = index + 1 == levels.len();
                 let label = if is_leaf {
-                    tr("home.components.currentProxy.labels.proxy", "Proxy")
+                    t!("home.components.currentProxy.labels.proxy")
                 } else {
-                    tr("home.components.currentProxy.labels.group", "Group")
+                    t!("home.components.currentProxy.labels.group")
                 };
                 let now = level.current.as_ref().map_or_else(String::new, |m| m.name.clone());
                 let display = div()
@@ -1018,77 +1209,35 @@ impl Home {
                     .child(crate::ui::kit::name(now.clone()))
                     .into_any_element();
                 let (home, group) = (cx.weak_entity(), level.group.clone());
+                let revision = self.info.revision;
+                let key = format!("{revision}-{index}-{group}");
                 line = line.child(div().flex_1().min_w_0().child(select(
                     ("level-select", index),
                     label,
                     display,
                     direct,
                     cx,
-                    move |mut menu, cx| {
-                        let Some(owner) = home.upgrade() else { return menu };
-                        let view = owner.read(cx);
-                        let mut members: Vec<(MemberEntry, DelayValue)> = view
-                            .members(&group)
-                            .into_iter()
-                            .map(|member| {
-                                let delay = view.delay_of(&group, &member);
-                                (member, delay)
+                    move |button| {
+                        Popover::new(gpui::SharedString::from(format!("home-nodes-{key}")))
+                            .trigger_style(gpui::StyleRefinement::default().w_full())
+                            .trigger(button)
+                            .p(px(4.))
+                            .content(move |_, window, cx| {
+                                let popup = cx.weak_entity();
+                                window.use_keyed_state(
+                                    gpui::SharedString::from(format!("node-picker-{key}")),
+                                    cx,
+                                    |window, cx| {
+                                        let target = PickerTarget {
+                                            group: group.clone(),
+                                            level: index,
+                                            revision,
+                                        };
+                                        NodePicker::new(home.clone(), target, &now, popup, window, cx)
+                                    },
+                                )
                             })
-                            .collect();
-                        match view.sort {
-                            Sort::Default => {}
-                            Sort::Delay => {
-                                members.sort_by(|a, b| a.1.compare(b.1, timeout).then_with(|| a.0.name.cmp(&b.0.name)))
-                            }
-                            Sort::Name => members.sort_by(|a, b| a.0.name.cmp(&b.0.name)),
-                        }
-                        for (member, delay) in members {
-                            let color = delay_color(delay, timeout, cx);
-                            let (home, group) = (home.clone(), group.clone());
-                            let checked = member.name == now;
-                            let selectable = !member.is_unresolved();
-                            let (name, kind) = (member.name.clone(), member.proxy_type.clone());
-                            let label = if PRESET.contains(&name.as_str()) {
-                                String::new()
-                            } else {
-                                delay.format_label(timeout)
-                            };
-                            menu = menu.item(
-                                PopupMenuItem::element(move |_, cx| {
-                                    row()
-                                        .gap(px(8.))
-                                        .w_full()
-                                        .child(
-                                            column()
-                                                .gap_0()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .child(div().truncate().child(crate::ui::kit::name(name.clone())))
-                                                .child(
-                                                    div()
-                                                        .text_size(px(12.))
-                                                        .text_color(cx.theme().muted_foreground)
-                                                        .child(kind.clone()),
-                                                ),
-                                        )
-                                        .child(
-                                            div()
-                                                .flex_shrink_0()
-                                                .text_size(px(12.))
-                                                .text_color(color.unwrap_or(cx.theme().muted_foreground))
-                                                .child(label.clone()),
-                                        )
-                                })
-                                .checked(checked)
-                                .disabled(!selectable)
-                                .on_click(move |_, _, cx| {
-                                    let _ = home.update(cx, |view, cx| {
-                                        view.select_member(group.clone(), member.name.clone(), cx)
-                                    });
-                                }),
-                            );
-                        }
-                        menu
+                            .into_any_element()
                     },
                 )));
             }
@@ -1107,7 +1256,7 @@ impl Home {
         &self,
         id: &'static str,
         symbol: &str,
-        label: String,
+        label: gpui::SharedString,
         active: bool,
         dot: Option<Hsla>,
         cx: &App,
@@ -1167,7 +1316,7 @@ impl Home {
             .bg(cx.theme().primary)
     }
 
-    fn description(text: String, help: Option<String>, cx: &App) -> Div {
+    fn description(text: gpui::SharedString, help: Option<gpui::SharedString>, cx: &App) -> Div {
         let t = cx.theme();
         row()
             .w(relative(0.95))
@@ -1206,7 +1355,7 @@ impl Home {
                     self.segment_button(
                         "tab-sysproxy",
                         "ComputerRounded",
-                        tr("settings.sections.system.toggles.systemProxy", "System Proxy"),
+                        t!("settings.sections.system.toggles.systemProxy"),
                         !self.tun_tab,
                         sys_on.then_some(if self.tun_tab { success } else { white }),
                         cx,
@@ -1224,7 +1373,7 @@ impl Home {
                     self.segment_button(
                         "tab-tun",
                         "TroubleshootRounded",
-                        tr("settings.sections.system.toggles.tunMode", "Tun Mode"),
+                        t!("settings.sections.system.toggles.tunMode"),
                         self.tun_tab,
                         (tun_on && capable).then_some(if self.tun_tab { white } else { success }),
                         cx,
@@ -1237,26 +1386,25 @@ impl Home {
                     })),
                 ),
             );
-        let key = |k: &str, f: &str| tr(&format!("home.components.proxyTun.status.{k}"), f);
         let (text, tip) = if self.tun_tab {
             (
                 if !capable {
-                    key("tunModeServiceRequired", "TUN Mode Service Required")
+                    t!("home.components.proxyTun.status.tunModeServiceRequired")
                 } else if tun_on {
-                    key("tunModeEnabled", "TUN Mode Enabled")
+                    t!("home.components.proxyTun.status.tunModeEnabled")
                 } else {
-                    key("tunModeDisabled", "TUN Mode Disabled")
+                    t!("home.components.proxyTun.status.tunModeDisabled")
                 },
-                tr("home.components.proxyTun.tooltips.tunMode", "TUN Mode Intercept Info"),
+                t!("home.components.proxyTun.tooltips.tunMode"),
             )
         } else {
             (
                 if sys_on {
-                    key("systemProxyEnabled", "System Proxy Enabled")
+                    t!("home.components.proxyTun.status.systemProxyEnabled")
                 } else {
-                    key("systemProxyDisabled", "System Proxy Disabled")
+                    t!("home.components.proxyTun.status.systemProxyDisabled")
                 },
-                tr("home.components.proxyTun.tooltips.systemProxy", "System Proxy Info"),
+                t!("home.components.proxyTun.tooltips.systemProxy"),
             )
         };
         let tun = self.tun_tab;
@@ -1271,9 +1419,9 @@ impl Home {
             ("PauseCircleOutlineRounded", fg.opacity(0.38))
         };
         let label = if tun {
-            tr("settings.sections.proxyControl.fields.tunMode", "Tun Mode")
+            t!("settings.sections.proxyControl.fields.tunMode")
         } else {
-            tr("settings.sections.proxyControl.fields.systemProxy", "System Proxy")
+            t!("settings.sections.proxyControl.fields.systemProxy")
         };
         let enabled = !self.mutation && self.snapshot.ready && (tun || !self.snapshot.state.op_in_flight);
         let warning = t.warning;
@@ -1281,14 +1429,14 @@ impl Home {
             .gap_0()
             .h(px(44.))
             .pl(px(8.))
-            .rounded(px(6.))
+            .rounded(px(style::RADIUS_SM))
             .when(active, |r| r.bg(success.opacity(0.07)))
             .child(material(glyph, 24., glyph_color))
             .child(
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(15.))
+                    .text_size(px(style::TEXT_LG))
                     .font_weight(FontWeight::MEDIUM)
                     .mx(px(8.))
                     .child(label.clone()),
@@ -1302,10 +1450,7 @@ impl Home {
                     tinted_icon(
                         "tun-warning",
                         "WarningRounded",
-                        tr(
-                            "settings.sections.proxyControl.tooltips.tunUnavailable",
-                            "TUN requires Service Mode or Admin Mode",
-                        ),
+                        t!("settings.sections.proxyControl.tooltips.tunUnavailable"),
                         warning,
                     )
                     .ml(px(8.))
@@ -1325,7 +1470,7 @@ impl Home {
                     } else if tun {
                         view.write(
                             cx,
-                            cmd::patch_verge_config(IVerge {
+                            feat::patch_verge_config(IVerge {
                                 enable_tun_mode: Some(requested),
                                 ..Default::default()
                             }),
@@ -1336,7 +1481,7 @@ impl Home {
                             if close {
                                 let _ = Handle::mihomo().close_all_connections().await;
                             }
-                            cmd::patch_verge_config(IVerge {
+                            feat::patch_verge_config(IVerge {
                                 enable_system_proxy: Some(requested),
                                 ..Default::default()
                             })
@@ -1359,7 +1504,7 @@ impl Home {
             .child(div().p(px(8.)).rounded(px(8.)).bg(primary.opacity(0.04)).child(control));
         shell(
             icon_box("DnsOutlined", primary),
-            title_text(tr("home.page.cards.networkSettings", "Network Settings")),
+            title_text(t!("home.page.cards.networkSettings")),
             None,
             body,
             cx,
@@ -1371,37 +1516,44 @@ impl Home {
         let running = self.snapshot.running();
         let buttons = row().gap(px(8.)).justify_center().py(px(8.)).children(
             [
-                ("rule", "MultipleStopRounded", "Rule"),
-                ("global", "LanguageRounded", "Global"),
-                ("direct", "DirectionsRounded", "Direct"),
+                (
+                    "rule",
+                    "MultipleStopRounded",
+                    t!("home.components.clashMode.labels.rule"),
+                ),
+                (
+                    "global",
+                    "LanguageRounded",
+                    t!("home.components.clashMode.labels.global"),
+                ),
+                (
+                    "direct",
+                    "DirectionsRounded",
+                    t!("home.components.clashMode.labels.direct"),
+                ),
             ]
             .into_iter()
-            .map(|(mode, symbol, fallback)| {
+            .map(|(mode, symbol, label)| {
                 let active = mode == current;
-                self.segment_button(
-                    mode,
-                    symbol,
-                    tr(&format!("home.components.clashMode.labels.{mode}"), fallback),
-                    active,
-                    None,
-                    cx,
-                )
-                .py(px(10.))
-                .when(active, |d| d.child(Self::connector(16., cx)))
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    if running && !view.snapshot.mode.eq_ignore_ascii_case(mode) {
-                        view.write(cx, cmd::patch_clash_mode(mode.to_string()));
-                    }
-                }))
+                self.segment_button(mode, symbol, label, active, None, cx)
+                    .py(px(10.))
+                    .when(active, |d| d.child(Self::connector(16., cx)))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        if running && !view.snapshot.mode.eq_ignore_ascii_case(mode) {
+                            view.write(cx, feat::change_clash_mode(mode.into()));
+                        }
+                    }))
             }),
         );
         let description = if running || !current.is_empty() {
-            tr(&format!("home.components.clashMode.descriptions.{current}"), &current)
+            match current.as_str() {
+                "rule" => t!("home.components.clashMode.descriptions.rule"),
+                "global" => t!("home.components.clashMode.descriptions.global"),
+                "direct" => t!("home.components.clashMode.descriptions.direct"),
+                _ => current.into(),
+            }
         } else {
-            tr(
-                "home.components.clashMode.errors.communication",
-                "Core communication error",
-            )
+            t!("home.components.clashMode.errors.communication")
         };
         let body = column().gap_0().w_full().child(buttons).child(
             row()
@@ -1412,7 +1564,7 @@ impl Home {
         );
         shell(
             icon_box("RouterOutlined", cx.theme().info),
-            title_text(tr("home.page.cards.proxyMode", "Proxy Mode")),
+            title_text(t!("home.page.cards.proxyMode")),
             None,
             body,
             cx,
@@ -1425,27 +1577,18 @@ impl Home {
         let action = row()
             .gap(px(8.))
             .child(
-                small_icon(
-                    "tests-all",
-                    "NetworkCheck",
-                    tr("tests.page.actions.testAll", "Test All"),
-                    cx,
-                )
-                .on_click(cx.listener(|view, _, _, cx| {
-                    for index in 0..view.sites.len() {
-                        let url = view.sites[index].url.clone();
-                        view.test_site(url, cx);
-                    }
-                })),
+                small_icon("tests-all", "NetworkCheck", t!("tests.page.actions.testAll"), cx).on_click(cx.listener(
+                    |view, _, _, cx| {
+                        for index in 0..view.sites.len() {
+                            let url = view.sites[index].url.clone();
+                            view.test_site(url, cx);
+                        }
+                    },
+                )),
             )
             .child(
-                small_icon(
-                    "tests-add",
-                    "Add",
-                    tr("tests.modals.test.title.create", "Create Test"),
-                    cx,
-                )
-                .on_click(|_, _, _| desktop::open_test_list()),
+                small_icon("tests-add", "Add", t!("tests.modals.test.title.create"), cx)
+                    .on_click(|_, _, _| desktop::open_test_list()),
             )
             .into_any_element();
         let tiles = row()
@@ -1467,7 +1610,7 @@ impl Home {
                             delay_color(value, 10_000, cx).unwrap_or(primary),
                         )
                     }
-                    None => (tr("tests.components.item.actions.test", "Test"), primary),
+                    None => (t!("tests.components.item.actions.test").to_string(), primary),
                 };
                 column()
                     .id(("site", i))
@@ -1525,7 +1668,7 @@ impl Home {
             .child(tiles);
         shell(
             icon_box("NetworkCheck", primary),
-            title_text(tr("home.components.tests.title", "Website Tests")),
+            title_text(t!("home.components.tests.title")),
             Some(action),
             body,
             cx,
@@ -1535,17 +1678,12 @@ impl Home {
     fn ip_card(&self, cx: &Context<Self>) -> Div {
         let t = cx.theme();
         let (muted_fg, danger) = (t.muted_foreground, t.danger);
-        let action = small_icon(
-            "ip-refresh",
-            "RefreshOutlined",
-            tr("shared.actions.refresh", "Refresh"),
-            cx,
-        )
-        .on_click(cx.listener(|view, _, _, cx| view.lookup_ip(cx)))
-        .into_any_element();
-        let title = title_text(tr("home.components.ipInfo.title", "IP Information"));
+        let action = small_icon("ip-refresh", "RefreshOutlined", t!("shared.actions.refresh"), cx)
+            .on_click(cx.listener(|view, _, _, cx| view.lookup_ip(cx)))
+            .into_any_element();
+        let title = title_text(t!("home.components.ipInfo.title"));
         let icon = icon_box("LocationOnOutlined", t.info);
-        let item = |label: String, value: String| {
+        let item = |label: gpui::SharedString, value: String| {
             row()
                 .gap(px(4.))
                 .min_w_0()
@@ -1570,7 +1708,7 @@ impl Home {
             let message = self
                 .ip_error
                 .clone()
-                .unwrap_or_else(|| tr("home.components.ipInfo.errors.load", "Failed to get IP info"));
+                .map_or_else(|| t!("home.components.ipInfo.errors.load"), gpui::SharedString::from);
             column()
                 .gap(px(16.))
                 .items_center()
@@ -1581,7 +1719,7 @@ impl Home {
                     Button::new("ip-retry")
                         .ghost()
                         .text_color(t.primary)
-                        .label(tr("shared.actions.retry", "Retry").to_uppercase())
+                        .label(t!("shared.actions.retry").to_uppercase())
                         .on_click(cx.listener(|view, _, _, cx| view.lookup_ip(cx))),
                 )
         } else {
@@ -1609,7 +1747,7 @@ impl Home {
                                     .rounded(px(3.))
                                     .border_1()
                                     .border_color(t.foreground.opacity(0.23))
-                                    .text_size(px(12.))
+                                    .text_size(px(style::TEXT_SM))
                                     .font_weight(FontWeight::BOLD)
                                     .child(code),
                             )
@@ -1620,11 +1758,10 @@ impl Home {
                                 .truncate()
                                 .text_size(px(16.))
                                 .font_weight(FontWeight::MEDIUM)
-                                .child(
-                                    Some(get(|i| i.country.clone()))
-                                        .filter(|c| !c.is_empty())
-                                        .unwrap_or_else(|| tr("home.components.ipInfo.labels.unknown", "Unknown")),
-                                ),
+                                .child(Some(get(|i| i.country.clone())).filter(|c| !c.is_empty()).map_or_else(
+                                    || t!("home.components.ipInfo.labels.unknown"),
+                                    gpui::SharedString::from,
+                                )),
                         ),
                 )
                 .child(
@@ -1636,9 +1773,9 @@ impl Home {
                             div()
                                 .flex_shrink_0()
                                 .text_color(muted_fg)
-                                .child(format!("{}:", tr("home.components.ipInfo.labels.ip", "IP"))),
+                                .child(format!("{}:", t!("home.components.ipInfo.labels.ip"))),
                         )
-                        .child(div().min_w_0().truncate().text_size(px(12.)).child(address))
+                        .child(div().min_w_0().truncate().text_size(px(style::TEXT_SM)).child(address))
                         .child(
                             small_icon(
                                 "ip-visibility",
@@ -1647,7 +1784,7 @@ impl Home {
                                 } else {
                                     "VisibilityOutlined"
                                 },
-                                tr("home.components.ipInfo.labels.ip", "IP"),
+                                t!("home.components.ipInfo.labels.ip"),
                                 cx,
                             )
                             .size(px(24.))
@@ -1657,28 +1794,22 @@ impl Home {
                             })),
                         ),
                 )
-                .child(item(
-                    tr("home.components.ipInfo.labels.asn", "ASN"),
-                    get(|i| i.asn.clone()),
-                ));
+                .child(item(t!("home.components.ipInfo.labels.asn"), get(|i| i.asn.clone())));
             let right = column()
                 .gap(px(8.))
                 .flex_1()
                 .min_w_0()
+                .child(item(t!("home.components.ipInfo.labels.isp"), get(|i| i.isp.clone())))
                 .child(item(
-                    tr("home.components.ipInfo.labels.isp", "ISP"),
-                    get(|i| i.isp.clone()),
-                ))
-                .child(item(
-                    tr("home.components.ipInfo.labels.org", "ORG"),
+                    t!("home.components.ipInfo.labels.org"),
                     get(|i| i.organization.clone()),
                 ))
                 .child(item(
-                    tr("home.components.ipInfo.labels.location", "Location"),
+                    t!("home.components.ipInfo.labels.location"),
                     get(|i| i.location.clone()),
                 ))
                 .child(item(
-                    tr("home.components.ipInfo.labels.timezone", "Timezone"),
+                    t!("home.components.ipInfo.labels.timezone"),
                     get(|i| i.timezone.clone()),
                 ));
             let remaining = ip
@@ -1688,7 +1819,7 @@ impl Home {
                 .as_secs();
             let refresh = format!(
                 "{}{}",
-                tr("home.components.ipInfo.labels.autoRefresh", "Auto refresh"),
+                t!("home.components.ipInfo.labels.autoRefresh"),
                 if self.auto_ip {
                     format!(": {remaining}s")
                 } else {
@@ -1724,46 +1855,44 @@ impl Home {
 
     fn clash_card(&self, cx: &Context<Self>) -> Div {
         let t = cx.theme();
-        let uptime = phoenix_sysinfo::get_app_uptime().as_secs();
+        let uptime = crate::core::sysinfo::get_app_uptime().as_secs();
         let value = |v: String| if v.is_empty() { "-".to_owned() } else { v };
         let port = self.info.proxy.mixed_port;
         let rows = [
             (
-                tr("home.components.clashInfo.fields.coreVersion", "Core Version"),
+                t!("home.components.clashInfo.fields.coreVersion"),
                 value(self.info.version.clone()),
             ),
             (
-                tr(
-                    "home.components.clashInfo.fields.systemProxyAddress",
-                    "System Proxy Address",
-                ),
+                t!("home.components.clashInfo.fields.systemProxyAddress"),
                 value(self.info.proxy.address.clone()),
             ),
             (
-                tr("home.components.clashInfo.fields.mixedPort", "Mixed Port"),
+                t!("home.components.clashInfo.fields.mixedPort"),
                 if port == 0 { "-".into() } else { port.to_string() },
             ),
             (
-                tr("home.components.clashInfo.fields.uptime", "Uptime"),
+                t!("home.components.clashInfo.fields.uptime"),
                 format!("{}:{:02}:{:02}", uptime / 3600, (uptime / 60) % 60, uptime % 60),
             ),
             (
-                tr("home.components.clashInfo.fields.rulesCount", "Rules Count"),
+                t!("home.components.clashInfo.fields.rulesCount"),
                 self.info.rules.len().to_string(),
             ),
         ];
-        let action = small_icon(
-            "restart-core",
-            "RestartAltRounded",
-            tr("shared.actions.restart", "Restart"),
-            cx,
-        )
-        .loading(self.restarting)
+        let restart = t!("shared.actions.restart");
+        let action = if self.restarting {
+            crate::ui::kit::loading_icon_button("restart-core", restart, 30.)
+                .text_color(cx.theme().secondary_foreground)
+                .opacity(0.8)
+        } else {
+            small_icon("restart-core", "RestartAltRounded", restart, cx)
+        }
         .on_click(cx.listener(|view, _, _, cx| view.restart_core(cx)))
         .into_any_element();
         shell(
             icon_box("DeveloperBoardOutlined", t.warning),
-            title_text(tr("home.components.clashInfo.title", "Clash Info")),
+            title_text(t!("home.components.clashInfo.title")),
             Some(action),
             info_rows(
                 rows.into_iter()
@@ -1779,19 +1908,24 @@ impl Home {
         let t = cx.theme();
         let (muted_fg, success, primary) = (t.muted_foreground, t.success, t.primary);
         let state = &self.snapshot.state;
-        let badge = |k: &str, f: &str| tr(&format!("home.components.systemInfo.badges.{k}"), f);
-        let (icons, mode_text): (Vec<&str>, String) = match state.mode {
-            RunningMode::NotRunning => (vec!["PauseCircleOutlined"], badge("notRunning", "Core Not Running")),
+        let (icons, mode_text): (Vec<&str>, gpui::SharedString) = match state.mode {
+            RunningMode::NotRunning => (
+                vec!["PauseCircleOutlined"],
+                t!("home.components.systemInfo.badges.notRunning"),
+            ),
             RunningMode::Service if state.is_admin => (
                 vec!["AdminPanelSettingsOutlined", "DnsOutlined"],
-                badge("adminServiceMode", "Admin + Service Mode"),
+                t!("home.components.systemInfo.badges.adminServiceMode"),
             ),
-            RunningMode::Service => (vec!["DnsOutlined"], badge("serviceMode", "Service Mode")),
+            RunningMode::Service => (vec!["DnsOutlined"], t!("home.components.systemInfo.badges.serviceMode")),
             RunningMode::Sidecar if state.is_admin => (
                 vec!["AdminPanelSettingsOutlined"],
-                badge("adminMode", "Administrator Mode"),
+                t!("home.components.systemInfo.badges.adminMode"),
             ),
-            RunningMode::Sidecar => (vec!["ExtensionOutlined"], badge("sidecarMode", "User Mode")),
+            RunningMode::Sidecar => (
+                vec!["ExtensionOutlined"],
+                t!("home.components.systemInfo.badges.sidecarMode"),
+            ),
         };
         let sidecar = state.mode == RunningMode::Sidecar;
         let fg = t.foreground;
@@ -1805,13 +1939,13 @@ impl Home {
                     run(
                         cx,
                         async {
-                            cmd::install_service().await?;
-                            cmd::restart_core().await?;
+                            feat::install_service(PendingAction::Install).await?;
+                            feat::restart_core().await?;
                             Ok(Snapshot::read().await)
                         },
                         |view, result, cx| match result {
                             Ok(snapshot) => view.refresh(snapshot, cx),
-                            Err(err) => error(err),
+                            Err(err) => error(format!("{err:#}")),
                         },
                     );
                     let _ = view;
@@ -1820,9 +1954,9 @@ impl Home {
         let launch = self.snapshot.verge.enable_auto_launch.unwrap_or(false);
         let launch_chip = chip(
             if launch {
-                tr("shared.statuses.enabled", "Enabled")
+                t!("shared.statuses.enabled")
             } else {
-                tr("shared.statuses.disabled", "Disabled")
+                t!("shared.statuses.disabled")
             },
             launch.then_some(success),
             cx,
@@ -1832,7 +1966,7 @@ impl Home {
         .on_click(cx.listener(move |view, _, _, cx| {
             view.write(
                 cx,
-                cmd::patch_verge_config(IVerge {
+                feat::patch_verge_config(IVerge {
                     enable_auto_launch: Some(!launch),
                     ..Default::default()
                 }),
@@ -1851,23 +1985,23 @@ impl Home {
             .on_click(cx.listener(|view, _, _, cx| view.check_update(cx)));
         let rows = vec![
             (
-                tr("home.components.systemInfo.fields.osInfo", "OS Info"),
+                t!("home.components.systemInfo.fields.osInfo"),
                 div().child(self.os.clone()).into_any_element(),
             ),
             (
-                tr("home.components.systemInfo.fields.autoLaunch", "Auto Launch"),
+                t!("home.components.systemInfo.fields.autoLaunch"),
                 launch_chip.into_any_element(),
             ),
             (
-                tr("home.components.systemInfo.fields.runningMode", "Running Mode"),
+                t!("home.components.systemInfo.fields.runningMode"),
                 mode.into_any_element(),
             ),
             (
-                tr("home.components.systemInfo.fields.lastCheckUpdate", "Last Check Update"),
+                t!("home.components.systemInfo.fields.lastCheckUpdate"),
                 update.into_any_element(),
             ),
             (
-                tr("home.components.systemInfo.fields.vergeVersion", "Phoenix Version"),
+                t!("home.components.systemInfo.fields.vergeVersion"),
                 div()
                     .child(format!("v{}", env!("CARGO_PKG_VERSION")))
                     .into_any_element(),
@@ -1876,7 +2010,7 @@ impl Home {
         let action = small_icon(
             "system-settings",
             "SettingsOutlined",
-            tr("home.components.systemInfo.actions.settings", "Settings"),
+            t!("home.components.systemInfo.actions.settings"),
             cx,
         )
         .on_click(|_, _, _| desktop::navigate(Page::Settings))
@@ -1884,7 +2018,7 @@ impl Home {
         let _ = muted_fg;
         shell(
             icon_box("InfoOutlined", t.danger),
-            title_text(tr("home.components.systemInfo.title", "System Info")),
+            title_text(t!("home.components.systemInfo.title")),
             Some(action),
             info_rows(rows, cx),
             cx,
@@ -1894,7 +2028,7 @@ impl Home {
 
 use super::Snapshot;
 
-fn info_rows(rows: Vec<(String, AnyElement)>, cx: &App) -> Div {
+fn info_rows(rows: Vec<(gpui::SharedString, AnyElement)>, cx: &App) -> Div {
     let muted_fg = cx.theme().muted_foreground;
     let count = rows.len();
     column()
@@ -1929,6 +2063,25 @@ mod tests {
         "clashinfo",
         "systeminfo",
     ];
+
+    #[test]
+    fn picker_rejects_a_replaced_group_or_member_snapshot() {
+        let target = PickerTarget {
+            group: "A".into(),
+            level: 0,
+            revision: 1,
+        };
+        let mut levels = [super::super::node::Level {
+            group: "A".into(),
+            current: None,
+            member_count: 1,
+        }];
+        assert!(target.matches(1, &levels));
+        assert!(!target.matches(2, &levels));
+        levels[0].group = "B".into();
+        assert!(!target.matches(1, &levels));
+        assert!(!target.matches(1, &[]));
+    }
 
     #[test]
     fn a_stored_order_wins_and_unmentioned_cards_follow() {

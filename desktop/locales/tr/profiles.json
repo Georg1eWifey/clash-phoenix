@@ -9,7 +9,6 @@
     },
     "batch": {
       "actions": {
-        "delete": "Seçili Profilleri Sil",
         "selectAll": "Tümünü Seç",
         "deselectAll": "Tüm Seçimi Kaldır",
         "done": "Tamam"
@@ -45,8 +44,6 @@
       "notifications": {
         "importRetry": "İçe aktarma başarısız oldu, Clash vekil ile yeniden deneniyor...",
         "importFail": "Clash vekil ile bile içe aktarma başarısız oldu",
-        "importNeedsRefresh": "Profil içe aktarıldı ancak elle yenilemek gerekebilir",
-        "importSuccess": "Profil başarıyla içe aktarıldı, görünmüyorsa lütfen yeniden başlatın",
         "profileSwitched": "Profil Değiştirildi",
         "profileReactivated": "Profil Yeniden Etkinleştirildi",
         "switchBusy": "Profil değiştirme işlemi zaten devam ediyor",
@@ -56,9 +53,7 @@
         "updateAllSuccess": "Güncellenen profiller: {{count}}"
       },
       "notices": {
-        "forceRefreshCompleted": "Zorunlu yenileme tamamlandı",
         "discardedKeys": "Uzantılar, Ayarlar tarafından yönetilen {{keys}} alanlarını yazdığı için bu değerler yok sayıldı",
-        "emergencyRefreshFailed": "Acil yenileme başarısız oldu: {{message}}",
         "savedWhileOff": "Kaydedildi. Açtığınızda geçerli olur.",
         "retiredKeys": "Uzantılarınızdaki {{keys}} artık işe yaramıyor. Bunun yerine profilde Kuralları Düzenle, Vekil'leri Düzenle veya Vekil Gruplarını Düzenle'yi kullanın."
       },
@@ -143,7 +138,6 @@
         "local": "Yerel"
       },
       "errors": {
-        "typeRequired": "Bir profil türü seçin",
         "urlRequired": "Bir abonelik URL’si girin",
         "uidMissing": "Profil tanımlayıcısı eksik",
         "saveFailed": "Profil kaydedilemedi",
@@ -216,9 +210,6 @@
     "editor": {
       "actions": {
         "format": "Belgeyi biçimlendir"
-      },
-      "messages": {
-        "readOnly": "Salt okunur düzenleyicide düzenlenemez"
       },
       "enhance": {
         "globalMerge": "Uygulama ayarlarından sonra tüm profillere uygulanır. Genel betik, profil yapılandırması ve profil betiği sonucu hâlâ değiştirebilir.",

@@ -4,7 +4,6 @@
       "manual": "دليل",
       "github": "مستودع GitHub"
     },
-    "actionsGroupLabel": "روابط الإعدادات",
     "title": "الإعدادات",
     "sections": {
       "navigation": "التنقل",
@@ -54,9 +53,7 @@
         "tunMode": "وضع TUN"
       },
       "messages": {
-        "installedCheckProxy": "تم تثبيت الخدمة والنواة تعمل من خلالها. تحقّق من مفتاح وكيل النظام وأعد التغيير إن لم يُطبَّق.",
-        "installedCoreNotOnService": "تم تثبيت الخدمة، لكن النواة لا تعمل من خلالها. تحقّق من النواة ثم أعد المحاولة.",
-        "installedProxyRestored": "تم تثبيت الخدمة، وتعمل النواة من خلالها، وتم تطبيق تغيير وكيل النظام الخاص بك."
+        "installedCoreNotOnService": "تم تثبيت الخدمة، لكن النواة لا تعمل من خلالها. تحقّق من النواة ثم أعد المحاولة."
       }
     },
     "externalController": {
@@ -66,17 +63,9 @@
         "address": "وحدة التحكم الخارجية",
         "secret": "المفتاح السري للنواة"
       },
-      "placeholders": {
-        "address": "Required",
-        "secret": "موصى به"
-      },
-      "tooltips": {
-        "copy": "Copy to clipboard"
-      },
       "messages": {
         "addressRequired": "Controller address cannot be empty",
         "secretRequired": "Secret cannot be empty",
-        "copyFailed": "Failed to copy",
         "controllerCopied": "Controller address copied to clipboard",
         "secretCopied": "Secret copied to clipboard"
       }
@@ -92,9 +81,6 @@
       },
       "actions": {
         "add": "Add"
-      },
-      "messages": {
-        "alwaysIncluded": "Always included origins: {{urls}}"
       },
       "tooltips": {
         "open": "External Cors Settings"
@@ -265,7 +251,6 @@
       "layout": {
         "title": "إعدادات التخطيط",
         "fields": {
-          "preferSystemTitlebar": "Prefer System Titlebar",
           "trafficGraph": "مخطط حركة المرور",
           "memoryUsage": "استهلاك الذاكرة",
           "proxyGroupIcon": "أيقونة مجموعة الوكلاء",
@@ -280,13 +265,11 @@
           "commonTrayIcon": "أيقونة شريط مهام عامة",
           "systemProxyTrayIcon": "أيقونة شريط المهام لوكيل النظام",
           "tunTrayIcon": "أيقونة شريط المهام لـ TUN",
-          "enableTrayIcon": "Enable Tray Icon",
           "enableTraySpeed": "تفعيل سرعة التراي",
           "pauseRenderTrafficStatsOnBlur": "إيقاف عرض إحصاءات حركة المرور مؤقتًا عند فقدان التركيز"
         },
         "tooltips": {
-          "hoverNavigator": "التبديل تلقائيًا إلى مجموعة الوكيل عند تمرير المؤشر فوقها",
-          "hoverNavigatorDelay": "التأخير قبل التبديل التلقائي عند التمرير، بالمللي ثانية"
+          "hoverNavigator": "التبديل تلقائيًا إلى مجموعة الوكيل عند تمرير المؤشر فوقها"
         },
         "options": {
           "icon": {
@@ -330,9 +313,7 @@
         "saved": "Port settings saved",
         "saveFailed": "Failed to save port settings",
         "automaticFallback": "المنفذ {{oldPort}} مستخدم، لذا تعمل هذه الجلسة على {{newPort}}. لم يتغيّر إعدادك وسيُعاد تجربة {{oldPort}} عند التشغيل التالي.",
-        "automaticFallbackFailed": "فشل التبديل التلقائي لمنفذ الوكيل المختلط: {{error}}",
-        "portTooLow": "يجب ألا يقل المنفذ عن 1000",
-        "portTooHigh": "يجب ألا يزيد المنفذ عن 65535"
+        "automaticFallbackFailed": "فشل التبديل التلقائي لمنفذ الوكيل المختلط: {{error}}"
       }
     },
     "clashCore": {
@@ -360,9 +341,6 @@
       },
       "fields": {
         "delay": "تأخير الدخول التلقائي إلى الوضع الخفيف"
-      },
-      "messages": {
-        "autoEnterHint": "عند إغلاق النافذة، سيتم تنشيط الوضع الخفيف تلقائيًا بعد {{n}} دقيقة"
       }
     },
     "vergeImport": {
@@ -393,7 +371,6 @@
         "webdav": "WebDAV backup"
       },
       "actions": {
-        "selectTarget": "Select backup target",
         "backup": "نسخ احتياطي",
         "export": "Export",
         "exportBackup": "Export Backup",
@@ -405,8 +382,7 @@
       },
       "fields": {
         "webdavUrl": "عنوان خادم WebDAV",
-        "username": "اسم المستخدم",
-        "info": "Backups are stored locally in the application data directory. Use the list below to restore or delete backups."
+        "username": "اسم المستخدم"
       },
       "messages": {
         "webdavUrlRequired": "لا يمكن ترك رابط WebDAV فارغًا",
@@ -436,11 +412,7 @@
         "scheduleHelper": "Create local backups in the background at the configured interval.",
         "intervalLabel": "Backup frequency",
         "changeLabel": "Backup on critical changes",
-        "changeHelper": "Automatically backup when Global Extend Config/Script changes.",
-        "options": {
-          "hours": "Every {{n}} hours",
-          "days": "Every {{n}} days"
-        }
+        "changeHelper": "Automatically backup when Global Extend Config/Script changes."
       },
       "manual": {
         "title": "Manual backup",
@@ -466,13 +438,6 @@
         "acceptInvalidCerts": "السماح بالشهادات غير الصالحة",
         "acceptInvalidCertsHelper": "فقط لخادم تثق به، مثل خادم منزلي بشهادة موقّعة ذاتيًا.",
         "certificateRejected": "تعذّر التحقق من شهادة الخادم. إذا كان هذا خادمك الخاص بشهادة موقّعة ذاتيًا، ففعّل «السماح بالشهادات غير الصالحة» ثم احفظ."
-      },
-      "table": {
-        "filename": "اسم الملف",
-        "backupTime": "وقت النسخ الاحتياطي",
-        "actions": "الإجراءات",
-        "noBackups": "لا توجد نسخ احتياطية متاحة",
-        "rowsPerPage": "Rows per page"
       },
       "folder": {
         "title": "مجلد النسخ الاحتياطي",
@@ -530,16 +495,6 @@
       "actions": {
         "goToRelease": "الانتقال إلى صفحة الإصدارات",
         "update": "تحديث"
-      },
-      "messages": {
-        "available": "يتوفّر إصدار جديد"
-      },
-      "alerts": {
-        "note": "ملاحظة",
-        "tip": "نصيحة",
-        "important": "مهم",
-        "warning": "تحذير",
-        "caution": "تنبيه"
       }
     },
     "sysproxy": {
@@ -548,7 +503,6 @@
         "currentStatus": "الوكيل الحالي للنظام"
       },
       "fields": {
-        "enableStatus": "حالة التمكين:",
         "serverAddr": "عنوان الخادم:",
         "pacUrl": "رابط PAC:",
         "proxyHost": "مضيف الوكيل",
@@ -698,7 +652,6 @@
         "configError": "DNS configuration error:"
       },
       "errors": {
-        "invalid": "Invalid configuration",
         "invalidYaml": "Invalid YAML format"
       }
     },
@@ -747,7 +700,6 @@
     "networkInterface": {
       "title": "واجهة الشبكة",
       "fields": {
-        "ipAddress": "عنوان IP",
         "macAddress": "عنوان MAC"
       }
     },
@@ -795,28 +747,19 @@
   "feedback": {
     "errors": {
       "clash": {
-        "configUpdateFailed": "تعذّر تحديث إعدادات النواة",
-        "modeUpdateFailed": "تعذّر تغيير وضع الوكيل",
         "restartFailed": "تعذّر إعادة تشغيل النواة",
         "startFailed": "تعذّر تشغيل النواة",
-        "serviceCoreStopped": "توقفت النواة التي تشغّلها الخدمة بشكل غير متوقع",
-        "stopFailed": "تعذّر إيقاف النواة"
+        "serviceCoreStopped": "توقفت النواة التي تشغّلها الخدمة بشكل غير متوقع"
       },
       "clashService": {
         "installFailed": "تعذّر تثبيت الخدمة",
         "uninstallFailed": "تعذّر إلغاء تثبيت الخدمة",
         "reinstallFailed": "تعذّر إعادة تثبيت الخدمة",
         "repairFailed": "تعذّر إصلاح الخدمة",
-        "sidecarFailed": "تعذّر المتابعة باستخدام Sidecar",
-        "coreAlreadyRunning": "تعذّر بدء النواة: توجد عملية نواة قيد التشغيل بالفعل. أغلق التطبيق المعني أو أنهِ العملية المتبقية، ثم أعد المحاولة. إذا استمرت المشكلة، فأعد تشغيل الكمبيوتر."
+        "sidecarFailed": "تعذّر المتابعة باستخدام Sidecar"
       },
       "sysproxy": {
-        "privilegeRequired": "تعذّر ضبط وكيل النظام: رفض macOS التغيير لعدم كفاية الصلاحيات. ثبّت خدمة Clash Phoenix؛ وإن كنت مسؤولًا فيمكنك أيضًا إيقاف اشتراط كلمة سر المسؤول للإعدادات على مستوى النظام من الخيارات المتقدمة في إعدادات النظام ← الخصوصية والأمان.",
-        "directFallback": "تعذّر ضبط وكيل النظام؛ تمت إعادة حركة البيانات إلى اتصال مباشر.",
-        "guardStopped": "توقف حارس وكيل النظام بعد عدة إخفاقات متتالية. لم يعد وكيل النظام يُحفَظ تلقائيًا.",
-        "sidecarWhileServiceReady": "تعذّر ضبط وكيل النظام: خدمة Clash Phoenix جاهزة لكن النواة ما زالت تعمل بوضع Sidecar. أعد تشغيل النواة للتبديل إلى وضع الخدمة.",
-        "coreNotReady": "تعذّر تفعيل وكيل النظام لأن النواة لا تعمل. شغّل النواة (أو ثبّت/أصلح خدمة Clash Phoenix) ثم أعد المحاولة.",
-        "systemCallFailed": "تعذّرت كتابة وكيل النظام لأن استدعاء نظام Windows أخفق. عادةً ما يكون هذا عارضًا، فأعد المحاولة."
+        "coreNotReady": "تعذّر تفعيل وكيل النظام لأن النواة لا تعمل. شغّل النواة (أو ثبّت/أصلح خدمة Clash Phoenix) ثم أعد المحاولة."
       }
     },
     "notifications": {
@@ -833,9 +776,6 @@
         "appDataNotOwned": "رفضت الخدمة تشغيل النواة لأن مالك مجلد بيانات التطبيق على القرص ليس حسابك (يحدث غالبًا عندما يكون مجلد المنزل على محرك أقراص خارجي). لن يؤدي إصلاح الخدمة إلى حل المشكلة. شغّل هذا الأمر في الطرفية، ثم أعد تشغيل التطبيق:",
         "installSuccess": "تم تثبيت الخدمة بنجاح",
         "permissionFallback": "{{reason}} تم التبديل إلى وضع Sidecar؛ يتطلب TUN صلاحيات المسؤول. اتبع الدليل للإصلاح وإعادة تثبيت الخدمة، أو شغّل التطبيق كمسؤول دون تثبيت الخدمة.",
-        "permissionWritableReason": "يمكن للحسابات العادية تعديل ملفات النواة أو أحد المجلدات الأصلية، لذا رفضت الخدمة تشغيل النواة بصلاحيات مرتفعة.",
-        "permissionRejectedReason": "تعذّر على الخدمة التأكد من أن ملفات النواة ومجلداتها آمنة للتشغيل بصلاحيات مرتفعة.",
-        "permissionRepairGuide": "عرض خطوات الإصلاح",
         "sidecarFallback": "تعذّر على الخدمة تشغيل النواة. تم التبديل إلى وضع Sidecar؛ ولا تزال الخدمة غير متاحة.",
         "uninstallSuccess": "تم إلغاء تثبيت الخدمة بنجاح"
       },
@@ -847,7 +787,6 @@
   },
   "statuses": {
     "clash": {
-      "stopping": "Stopping Core...",
       "restarting": "Restarting Core..."
     },
     "clashService": {
@@ -859,7 +798,6 @@
     "placeholder": "البحث في الإعدادات",
     "clear": "مسح البحث",
     "back": "العودة إلى النتائج",
-    "results": "نتائج البحث",
     "empty": "لم يتم العثور على إعدادات"
   }
 }

@@ -11,7 +11,7 @@ pub(super) async fn use_script<Fut: Future<Output = ScriptOutcome> + Send>(
     name: String,
     execute: impl FnOnce(String, serde_json::Value, String) -> Fut + Send,
 ) -> ScriptResult {
-    // The template is identity-plus-lowercasing; skip the Boa round-trip.
+    // The template is identity-plus-lowercasing; skip the script engine (QuickJS-ng in `phoenix-profile-script`).
     if script == super::ITEM_SCRIPT {
         return (use_lowercase(config), vec![], vec![]);
     }

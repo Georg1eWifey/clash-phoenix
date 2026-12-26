@@ -85,9 +85,7 @@
         "unknown": "Unknown"
       },
       "errors": {
-        "load": "Failed to get IP info",
-        "loadWithDetails": "Failed to get IP info: {{message}}",
-        "noServices": "No IP detection services are available"
+        "load": "Failed to get IP info"
       }
     },
     "currentProxy": {
@@ -135,12 +133,10 @@
       "patterns": {
         "minutes": "{{time}} Minutes"
       },
-      "unknownTime": "Unknown time",
       "chartStyles": {
         "smooth": "Smooth",
         "linear": "Linear"
-      },
-      "diagnostics": "Points: {{points}} | Compressed: {{compressed}} | FPS: {{fps}}"
+      }
     },
     "clashMode": {
       "errors": {

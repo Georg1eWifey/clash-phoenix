@@ -1,3 +1,5 @@
+use crate::ui::locale::t;
+use crate::ui::style;
 mod actions;
 mod cards;
 mod dialogs;
@@ -6,6 +8,7 @@ mod enhancements;
 mod form;
 mod format;
 mod logs;
+mod session;
 
 use std::collections::{HashMap, HashSet};
 
@@ -15,13 +18,11 @@ use gpui::{
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, Styled as _, Subscription, Window,
     div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::spinner::Spinner;
-use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _};
-use phoenix_draft::SharedDraft;
+use gpui_component::{ActiveTheme as _, Disableable as _};
 use phoenix_profile::PrfExtra;
+use phoenix_task::draft::SharedDraft;
 
 use self::cards::{
     render_empty_profiles, render_global_enhancements, render_profile_grid, render_virtual_profile_grid,
@@ -32,12 +33,12 @@ use self::enhancements::SequenceEditorState;
 use self::form::ProfileFormState;
 use self::logs::{DeleteConfirmation, LogViewerState};
 use crate::config::{IProfiles, IVerge};
-use crate::ui::kit::{self, tr};
+use crate::ui::kit;
 
 const VIRTUALIZE_THRESHOLD: usize = 24;
 
-fn add_nodes_label() -> String {
-    tr("profiles.page.actions.addNodes", "Add nodes")
+fn add_nodes_label() -> gpui::SharedString {
+    t!("profiles.page.actions.addNodes")
 }
 
 pub(super) struct ProfileCardMeta {
@@ -85,7 +86,8 @@ pub(crate) struct ProfilesPage {
     verge: SharedDraft<IVerge>,
     /// The global extension switch being saved, and the state asked for.
     switching_extension: Option<(&'static str, bool)>,
-    refresh_seq: u64,
+    snapshot_job: kit::AsyncJob,
+    import_baseline: Option<Option<String>>,
     load_error: Option<String>,
 
     url_input: Entity<InputState>,
@@ -98,15 +100,15 @@ pub(crate) struct ProfilesPage {
     focus_before_dialog: Option<FocusHandle>,
     pending_url_value: Option<String>,
 
-    importing: bool,
-    importing_files: bool,
-    reactivating: bool,
-    updating_all: bool,
+    import_job: kit::AsyncJob,
+    import_files_job: kit::AsyncJob,
+    reactivate_job: kit::AsyncJob,
+    update_all_job: kit::AsyncJob,
     updating_uids: HashSet<String>,
     /// Why the last manual update of a profile failed, until the next attempt.
     update_errors: HashMap<String, String>,
     deleting_uids: HashSet<String>,
-    reordering: bool,
+    reorder: kit::AsyncJob,
 
     switching_uid: Option<String>,
     queued_switch: Option<(String, bool)>,
@@ -116,9 +118,8 @@ pub(crate) struct ProfilesPage {
 
     show_next_update: HashSet<String>,
     next_update_times: HashMap<String, NextUpdateState>,
-    next_update_seq: HashMap<String, u64>,
+    next_update_jobs: HashMap<String, kit::AsyncJob>,
 
-    editor_session_seq: u64,
     active_view: ActiveView,
     modal: Option<ProfilesModal>,
 
@@ -135,7 +136,7 @@ impl ProfilesPage {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let url_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(tr("profiles.page.importForm.placeholder", "URL or node links"))
+                .placeholder(t!("profiles.page.importForm.placeholder"))
                 .clean_on_escape()
         });
         let sub_url = cx.subscribe_in(
@@ -171,7 +172,8 @@ impl ProfilesPage {
             chain_logs: HashMap::new(),
             verge: Default::default(),
             switching_extension: None,
-            refresh_seq: 0,
+            snapshot_job: Default::default(),
+            import_baseline: None,
             load_error: None,
             url_input,
             url_has_text: false,
@@ -182,29 +184,28 @@ impl ProfilesPage {
             dialog_open: false,
             focus_before_dialog: None,
             pending_url_value: None,
-            importing: false,
-            importing_files: false,
-            reactivating: false,
-            updating_all: false,
+            import_job: Default::default(),
+            import_files_job: Default::default(),
+            reactivate_job: Default::default(),
+            update_all_job: Default::default(),
             updating_uids: HashSet::new(),
             update_errors: HashMap::new(),
             deleting_uids: HashSet::new(),
-            reordering: false,
+            reorder: Default::default(),
             switching_uid: None,
             queued_switch: None,
             batch_mode: false,
             selected_uids: HashSet::new(),
             show_next_update: HashSet::new(),
             next_update_times: HashMap::new(),
-            next_update_seq: HashMap::new(),
-            editor_session_seq: 0,
+            next_update_jobs: HashMap::new(),
             active_view: ActiveView::List,
             modal: None,
             _url_subscription: sub_url,
         }
     }
 
-    pub(crate) fn refresh(&mut self, cx: &Context<Self>) {
+    pub(crate) fn refresh(&self, cx: &mut Context<Self>) {
         self.load_snapshot(cx);
     }
 
@@ -216,8 +217,8 @@ impl ProfilesPage {
         }
         match &mut self.active_view {
             ActiveView::List => {}
-            ActiveView::CodeEditor(ed) => ed.sync_pending(window, cx),
-            ActiveView::SequenceEditor(seq) => seq.sync_pending(window, cx),
+            ActiveView::CodeEditor(ed) => ed.doc.sync_pending(!ed.target.is_read_only(), window, cx),
+            ActiveView::SequenceEditor(seq) => seq.doc.sync_pending(false, window, cx),
         }
         if let Some(ProfilesModal::Form(form)) = self.modal.as_mut() {
             form.sync_pending(window, cx);
@@ -285,38 +286,33 @@ impl ProfilesPage {
         let has_url = self.url_has_text;
         let focused = self.url_focused || self.url_input.read(cx).focus_handle(cx).is_focused(window);
         let (icon, label) = if has_url {
-            ("ClearRounded", tr("shared.actions.clear", "Clear"))
+            ("ClearRounded", t!("shared.actions.clear"))
         } else {
-            (
-                "ContentPasteRounded",
-                tr("profiles.page.importForm.actions.paste", "Paste"),
-            )
+            ("ContentPasteRounded", t!("profiles.page.importForm.actions.paste"))
         };
-        let adornment = Button::new("profiles-url-action")
-            .ghost()
-            .size(px(26.))
-            .p_0()
-            .rounded(px(6.))
-            .accessibility_label(label.clone())
-            .tooltip(label)
-            .child(kit::material(icon, 18., theme.muted_foreground))
-            .disabled(self.importing)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                if has_url {
-                    this.url_has_text = false;
-                    this.url_input.update(cx, |input, cx| input.set_value("", window, cx));
-                    cx.notify();
-                } else {
-                    this.paste_url_from_clipboard(window, cx);
-                }
-            }));
+        let adornment = kit::icon_button(
+            "profiles-url-action",
+            kit::ButtonIcon::Compact(icon, theme.muted_foreground),
+            label,
+            cx,
+        )
+        .disabled(self.import_job.busy())
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if has_url {
+                this.url_has_text = false;
+                this.url_input.update(cx, |input, cx| input.set_value("", window, cx));
+                cx.notify();
+            } else {
+                this.paste_url_from_clipboard(window, cx);
+            }
+        }));
 
         let view = cx.entity().downgrade();
         let field = Input::new(&self.url_input)
-            .disabled(self.importing)
+            .disabled(self.import_job.busy())
             .on_paste(move |item, window, cx| {
                 let Some(text) = item.text() else { return false };
-                if !phoenix_subscription::share_links::is_node_paste(&text) {
+                if !phoenix_profile::subscription::share_links::is_node_paste(&text) {
                     return false;
                 }
                 view.update(cx, |page, cx| page.add_nodes_from_bar(text, window, cx))
@@ -329,26 +325,31 @@ impl ProfilesPage {
             .py_0()
             .suffix(div().mr(px(-2.)).child(adornment));
 
-        let import_enabled = has_url && !self.importing;
-        let import_btn = dialogs::small_button("profiles-import-url", tr("profiles.page.actions.import", "Import"))
+        let import_enabled = has_url && !self.import_job.busy();
+        let import_btn = dialogs::small_button("profiles-import-url", t!("profiles.page.actions.import"))
             .h(px(36.))
             .px(px(14.))
             .disabled(!import_enabled)
             .when(!import_enabled, |b| {
                 b.bg(theme.muted).text_color(theme.muted_foreground)
             })
-            .loading(self.importing)
+            .when(self.import_job.busy(), kit::loading_button)
             .on_click(cx.listener(|this, _, window, cx| this.import_url_profile(window, cx)));
 
         let nodes_btn = if window.viewport_size().width < px(740.) {
-            dialogs::icon_button("profiles-add-nodes", "LinkRounded", add_nodes_label(), theme.foreground)
+            kit::icon_button(
+                "profiles-add-nodes",
+                kit::ButtonIcon::Regular("LinkRounded", theme.foreground),
+                add_nodes_label(),
+                cx,
+            )
         } else {
             dialogs::outline_button("profiles-add-nodes", add_nodes_label(), cx).h(px(36.))
         }
-        .disabled(self.importing)
+        .disabled(self.import_job.busy())
         .on_click(cx.listener(|this, _, window, cx| {
             let text = this.url_input.read(cx).value();
-            if phoenix_subscription::share_links::is_node_paste(&text) {
+            if phoenix_profile::subscription::share_links::is_node_paste(&text) {
                 this.pending_url_value = Some(String::new());
                 this.add_nodes_from_bar(text.to_string(), window, cx);
             } else {
@@ -357,11 +358,11 @@ impl ProfilesPage {
         }));
 
         let new_btn = if has_url {
-            dialogs::outline_button("profiles-new", tr("shared.actions.new", "New"), cx)
+            dialogs::outline_button("profiles-new", t!("shared.actions.new"), cx)
                 .h(px(36.))
                 .px(px(14.))
         } else {
-            dialogs::small_button("profiles-new", tr("shared.actions.new", "New"))
+            dialogs::small_button("profiles-new", t!("shared.actions.new"))
                 .h(px(36.))
                 .px(px(14.))
         }
@@ -379,7 +380,7 @@ impl ProfilesPage {
                     .flex_1()
                     .min_w_0()
                     .h(px(36.))
-                    .rounded(px(8.))
+                    .rounded(px(style::RADIUS_MD))
                     .border_1()
                     .bg(theme.background)
                     .border_color(if focused { theme.primary } else { theme.border })
@@ -399,10 +400,7 @@ impl ProfilesPage {
         let selected = self.selected_uids.len();
         let all_selected = total > 0 && selected == total;
         let (icon, select_label) = if all_selected {
-            (
-                "CheckBoxRounded",
-                tr("profiles.page.batch.actions.deselectAll", "Deselect All"),
-            )
+            ("CheckBoxRounded", t!("profiles.page.batch.actions.deselectAll"))
         } else {
             (
                 if selected == 0 {
@@ -410,7 +408,7 @@ impl ProfilesPage {
                 } else {
                     "IndeterminateCheckBoxRounded"
                 },
-                tr("profiles.page.batch.actions.selectAll", "Select All"),
+                t!("profiles.page.batch.actions.selectAll"),
             )
         };
 
@@ -432,11 +430,11 @@ impl ProfilesPage {
                     .gap(px(6.))
                     .min_w_0()
                     .child(
-                        dialogs::icon_button(
+                        kit::icon_button(
                             "batch-select-all",
-                            icon,
+                            kit::ButtonIcon::Regular(icon, if selected > 0 { theme.primary } else { theme.foreground }),
                             select_label,
-                            if selected > 0 { theme.primary } else { theme.foreground },
+                            cx,
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_select_all(cx))),
                     )
@@ -444,12 +442,12 @@ impl ProfilesPage {
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(13.))
+                            .text_size(px(style::TEXT_MD))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.foreground)
                             .child(format!(
                                 "{} {selected} / {total}",
-                                tr("profiles.page.batch.summary.selected", "Selected"),
+                                t!("profiles.page.batch.summary.selected"),
                             )),
                     ),
             )
@@ -458,7 +456,7 @@ impl ProfilesPage {
                     .gap(px(6.))
                     .flex_shrink_0()
                     .child(
-                        dialogs::danger_button("batch-delete-selected", tr("shared.actions.delete", "Delete"))
+                        dialogs::danger_button("batch-delete-selected", t!("shared.actions.delete"))
                             .h(px(30.))
                             .px(px(12.))
                             .disabled(selected == 0)
@@ -466,7 +464,7 @@ impl ProfilesPage {
                             .on_click(cx.listener(|this, _, _, cx| this.request_delete_selected(cx))),
                     )
                     .child(
-                        dialogs::outline_button("batch-done", tr("profiles.page.batch.actions.done", "Done"), cx)
+                        dialogs::outline_button("batch-done", t!("profiles.page.batch.actions.done"), cx)
                             .h(px(30.))
                             .px(px(12.))
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_batch_mode(cx))),
@@ -479,49 +477,33 @@ impl ProfilesPage {
         let actions = kit::row().gap(px(4.));
         if self.batch_mode {
             return actions.child(
-                dialogs::outline_button("batch-header-done", tr("profiles.page.batch.actions.done", "Done"), cx)
+                dialogs::outline_button("batch-header-done", t!("profiles.page.batch.actions.done"), cx)
                     .h(px(30.))
                     .px(px(12.))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_batch_mode(cx))),
             );
         }
 
-        let update_all_btn = if self.updating_all {
-            Button::new("profiles-update-all")
-                .ghost()
-                .small()
-                .size(px(32.))
-                .p_0()
-                .rounded(px(8.))
-                .disabled(true)
-                .tooltip(tr("profiles.page.actions.updateAll", "Update All Profiles"))
-                .child(Spinner::new().with_size(px(16.)).color(theme.primary))
+        let update_all_btn = if self.update_all_job.busy() {
+            kit::loading_icon_button("profiles-update-all", t!("profiles.page.actions.updateAll"), 32.)
         } else {
-            dialogs::icon_button(
+            kit::icon_button(
                 "profiles-update-all",
-                "RefreshRounded",
-                tr("profiles.page.actions.updateAll", "Update All Profiles"),
-                theme.foreground,
+                kit::ButtonIcon::Regular("RefreshRounded", theme.foreground),
+                t!("profiles.page.actions.updateAll"),
+                cx,
             )
             .on_click(cx.listener(|this, _, _, cx| this.update_all_profiles(cx)))
         };
 
-        let reactivate_btn = if self.reactivating {
-            Button::new("profiles-reactivate")
-                .ghost()
-                .small()
-                .size(px(32.))
-                .p_0()
-                .rounded(px(8.))
-                .disabled(true)
-                .tooltip(tr("profiles.page.actions.reactivate", "Reactivate Profiles"))
-                .child(Spinner::new().with_size(px(16.)).color(theme.primary))
+        let reactivate_btn = if self.reactivate_job.busy() {
+            kit::loading_icon_button("profiles-reactivate", t!("profiles.page.actions.reactivate"), 32.)
         } else {
-            dialogs::icon_button(
+            kit::icon_button(
                 "profiles-reactivate",
-                "LocalFireDepartmentRounded",
-                tr("profiles.page.actions.reactivate", "Reactivate Profiles"),
-                theme.primary,
+                kit::ButtonIcon::Regular("LocalFireDepartmentRounded", theme.primary),
+                t!("profiles.page.actions.reactivate"),
+                cx,
             )
             .disabled(self.switching_uid.is_some())
             .on_click(cx.listener(|this, _, _, cx| this.reactivate_profiles(true, cx)))
@@ -529,22 +511,22 @@ impl ProfilesPage {
 
         actions
             .child(
-                dialogs::icon_button(
+                kit::icon_button(
                     "profiles-batch-toggle",
-                    "CheckBoxOutlineBlankRounded",
-                    tr("profiles.page.batch.title", "Batch Operations"),
-                    theme.foreground,
+                    kit::ButtonIcon::Regular("CheckBoxOutlineBlankRounded", theme.foreground),
+                    t!("profiles.page.batch.title"),
+                    cx,
                 )
                 .disabled(self.cached_profiles.is_empty())
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_batch_mode(cx))),
             )
             .child(update_all_btn)
             .child(
-                dialogs::icon_button(
+                kit::icon_button(
                     "profiles-runtime-yaml",
-                    "TextSnippetOutlined",
-                    tr("profiles.page.actions.viewRuntimeConfig", "View Runtime Config"),
-                    theme.foreground,
+                    kit::ButtonIcon::Regular("TextSnippetOutlined", theme.foreground),
+                    t!("profiles.page.actions.viewRuntimeConfig"),
+                    cx,
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.open_code_editor(EditorTarget::RuntimeYaml, window, cx);
@@ -553,14 +535,11 @@ impl ProfilesPage {
             .child(reactivate_btn)
             .when(self.load_error.is_some(), |actions| {
                 actions.child(
-                    dialogs::icon_button(
+                    kit::icon_button(
                         "profiles-emergency-refresh",
-                        "WarningAmberRounded",
-                        tr(
-                            "profiles.page.feedback.tooltips.forceRefreshStaleData",
-                            "Profile data is unavailable. Click to force a refresh",
-                        ),
-                        theme.warning,
+                        kit::ButtonIcon::Regular("WarningAmberRounded", theme.warning),
+                        t!("profiles.page.feedback.tooltips.forceRefreshStaleData"),
+                        cx,
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.emergency_refresh(cx))),
                 )
@@ -568,34 +547,18 @@ impl ProfilesPage {
     }
 
     fn render_error_banner(&self, error: &str, cx: &Context<Self>) -> Div {
-        let theme = cx.theme();
-        kit::row()
-            .mx(px(12.))
-            .mb(px(8.))
-            .px(px(12.))
-            .py(px(8.))
-            .gap(px(10.))
-            .rounded(px(8.))
-            .bg(theme.warning.opacity(0.10))
-            .border_1()
-            .border_color(theme.warning.opacity(0.32))
-            .flex_shrink_0()
-            .child(kit::material("WarningAmberRounded", 18., theme.warning))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(13.))
-                    .text_color(theme.foreground)
-                    .truncate()
-                    .child(error.to_owned()),
-            )
-            .child(
-                dialogs::outline_button("profiles-error-retry", tr("shared.actions.retry", "Retry"), cx)
-                    .h(px(28.))
-                    .px(px(10.))
-                    .on_click(cx.listener(|this, _, _, cx| this.emergency_refresh(cx))),
-            )
+        let retry = dialogs::outline_button("profiles-error-retry", t!("shared.actions.retry"), cx)
+            .on_click(cx.listener(|this, _, _, cx| this.emergency_refresh(cx)));
+        kit::banner(
+            kit::Tone::Warning,
+            None,
+            error.to_owned(),
+            Some(retry.into_any_element()),
+            cx,
+        )
+        .mx(px(12.))
+        .mb(px(8.))
+        .flex_shrink_0()
     }
 
     fn render_list_view(&self, window: &Window, cx: &Context<Self>) -> Div {
@@ -630,25 +593,25 @@ impl ProfilesPage {
                         .justify_between()
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(px(style::TEXT_SM))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme.muted_foreground)
                                 .child(format!(
                                     "{} / {}",
-                                    tr("profiles.components.more.chips.merge", "Merge"),
-                                    tr("profiles.components.more.chips.script", "Script")
+                                    t!("profiles.components.more.chips.merge"),
+                                    t!("profiles.components.more.chips.script")
                                 )),
                         )
                         .child(
-                            dialogs::compact_icon_button(
+                            kit::icon_button(
                                 "toggle-globals-dock",
-                                toggle_icon,
+                                kit::ButtonIcon::Compact(toggle_icon, theme.muted_foreground),
                                 if self.globals_collapsed {
-                                    tr("shared.actions.showDetails", "Show Details")
+                                    t!("shared.actions.showDetails")
                                 } else {
-                                    tr("shared.actions.hideDetails", "Hide Details")
+                                    t!("shared.actions.hideDetails")
                                 },
-                                theme.muted_foreground,
+                                cx,
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.globals_collapsed = !this.globals_collapsed;
@@ -687,12 +650,7 @@ impl ProfilesPage {
             );
         }
 
-        kit::page(
-            tr("profiles.page.title", "Profiles"),
-            self.render_action_bar(cx),
-            body,
-            cx,
-        )
+        kit::page(t!("profiles.page.title"), self.render_action_bar(cx), body, cx)
     }
 }
 

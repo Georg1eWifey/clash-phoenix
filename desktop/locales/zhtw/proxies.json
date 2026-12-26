@@ -20,11 +20,9 @@
       }
     },
     "rules": {
-      "title": "代理規則",
-      "select": "選擇規則"
+      "title": "代理規則"
     },
     "labels": {
-      "proxyCount": "節點數量",
       "nodeCount": "{{count}} 個節點",
       "pinned": "已固定",
       "pinnedTo": "已固定：{{name}}"
@@ -38,7 +36,6 @@
       "delayCheckUrl": "延遲測試網址",
       "showBasic": "隱藏節點細節",
       "showDetail": "展示節點細節",
-      "filter": "篩選節點",
       "unpin": "你已將此群組固定到一個節點，點擊後恢復自動選擇。",
       "checkNow": "立即測試此節點",
       "delayCheckShown": "延遲測試（僅顯示的節點）",
@@ -68,7 +65,6 @@
         "description": "目前沒有可顯示的代理群組或節點。請檢查目前訂閱是否包含有效的代理群組和節點，或嘗試重新啟動核心並查看日誌。"
       },
       "actions": {
-        "openProfiles": "前往訂閱",
         "restartCore": "重新啟動核心",
         "openLogs": "開啟日誌目錄"
       }
@@ -85,7 +81,6 @@
       "keepDisabled": "保持關閉",
       "empty": "鏈式代理會顯著降低網速。如果您沒有明確的業務需求，或不了解此項設定，請保持關閉",
       "instruction": "依序點擊節點新增到鏈式代理中",
-      "minimumNodes": "鏈式代理至少需要 2 個節點",
       "minimumNodesHint": "鏈式代理至少需要 2 個節點，請再新增一個節點。",
       "unavailable": "代理鏈無法使用，請替換缺少的節點。",
       "duplicateNode": "該節點已在鏈式代理表中",

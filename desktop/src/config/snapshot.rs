@@ -1,13 +1,25 @@
 use crate::utils::dirs;
 use anyhow::{Context as _, Result, bail};
-use std::{io::ErrorKind, path::PathBuf};
+use nanoid::nanoid;
+use std::{
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
 
 pub(crate) struct FileSnapshot {
     pub(crate) path: PathBuf,
     content: Option<Vec<u8>>,
 }
 
-async fn capture_files(paths: &[PathBuf]) -> Result<Vec<FileSnapshot>> {
+impl FileSnapshot {
+    pub(super) fn is_runtime(&self) -> bool {
+        self.path
+            .file_name()
+            .is_some_and(|name| name == crate::constants::files::RUNTIME_CONFIG)
+    }
+}
+
+pub(super) async fn capture_files(paths: &[PathBuf]) -> Result<Vec<FileSnapshot>> {
     let mut snapshots = Vec::with_capacity(paths.len());
     for path in paths {
         let content = match tokio::fs::read(path).await {
@@ -30,11 +42,33 @@ pub(crate) async fn capture_config_files() -> Result<Vec<FileSnapshot>> {
     capture_files(&[dirs::clash_path()?, dirs::verge_path()?, runtime_path]).await
 }
 
+/// The file a core reload or restart rewrites.
+pub(crate) async fn capture_runtime_file() -> Result<Vec<FileSnapshot>> {
+    capture_files(&[dirs::app_home_dir()?.join(crate::constants::files::RUNTIME_CONFIG)]).await
+}
+
+/// Replaces the file in one step, so an interrupted rollback leaves either version whole.
+async fn replace_file(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    let temporary = path.with_extension(format!("rollback-{}", nanoid!()));
+    let result = async {
+        tokio::fs::write(&temporary, content).await?;
+        if let Ok(metadata) = tokio::fs::metadata(path).await {
+            tokio::fs::set_permissions(&temporary, metadata.permissions()).await?;
+        }
+        tokio::fs::rename(&temporary, path).await
+    }
+    .await;
+    if result.is_err() {
+        let _ = tokio::fs::remove_file(&temporary).await;
+    }
+    result
+}
+
 pub(crate) async fn restore_files(snapshots: &[FileSnapshot]) -> Result<()> {
     let mut errors = Vec::new();
     for snapshot in snapshots {
         let result = match &snapshot.content {
-            Some(content) => tokio::fs::write(&snapshot.path, content).await,
+            Some(content) => replace_file(&snapshot.path, content).await,
             None => match tokio::fs::remove_file(&snapshot.path).await {
                 Ok(()) => Ok(()),
                 Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
@@ -85,6 +119,11 @@ mod tests {
         for (index, path) in paths.iter().enumerate() {
             assert_eq!(tokio::fs::read_to_string(path).await?, format!("original-{index}"));
         }
+        assert_eq!(
+            std::fs::read_dir(&root)?.count(),
+            paths.len(),
+            "no temporary file may stay behind"
+        );
         tokio::fs::remove_dir_all(root).await?;
         Ok(())
     }

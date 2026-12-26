@@ -8,19 +8,17 @@ use gpui_component::ActiveTheme as _;
 
 use super::{Snapshot, visible};
 use crate::ui::{
-    kit::{column, material, row, tr},
-    streams::{Graph, Meter, Sampled, Style, bytes, format_bytes, subscribe},
+    format,
+    kit::{column, material, row},
+    locale::t,
+    streams::{Graph, Meter, Sampled, Style, subscribe_connections},
+    style,
 };
 
 use crate::ui::state::Preference;
 
 const INTERVAL: Preference<u32> = Preference::new("home.trafficMinutes");
 const SMOOTH: Preference<bool> = Preference::new("home.smoothTraffic");
-
-#[derive(serde::Deserialize)]
-struct ConnectionCount {
-    connections: Option<Vec<serde::de::IgnoredAny>>,
-}
 
 pub(super) struct Traffic {
     meter: Entity<Meter>,
@@ -38,7 +36,7 @@ pub(super) struct Traffic {
 impl Traffic {
     pub(super) fn new(meter: Entity<Meter>, cx: &mut Context<Self>) -> Self {
         cx.subscribe(&meter, |this, _, _: &Sampled, cx| {
-            if this.observing {
+            if this.observing && this.meter.read(cx).visible {
                 cx.notify();
             }
         })
@@ -72,17 +70,13 @@ impl Traffic {
         self.observing = snapshot.running() && visible(&snapshot.verge, "traffic");
         if self.observing {
             if self.count.is_none() {
-                self.count = Some(subscribe(
-                    cx,
-                    "/connections?interval=2000",
-                    |frame: ConnectionCount| Some(frame.connections.map_or(0, |list| list.len())),
-                    |this, count, cx| {
-                        if this.connections != count {
-                            this.connections = count;
-                            cx.notify();
-                        }
-                    },
-                ));
+                self.count = Some(subscribe_connections(cx, |this, frame, cx| {
+                    let count = frame.connections.len();
+                    if this.connections != count {
+                        this.connections = count;
+                        this.meter.update(cx, |meter, cx| meter.schedule_publish(cx));
+                    }
+                }));
             }
         } else {
             self.connections = 0;
@@ -109,8 +103,8 @@ impl Traffic {
         });
         let duration = trace.span.round() as u32;
         let elapsed = format!("−{}:{:02}", duration / 60, duration % 60);
-        let peak = (trace.peak > 0).then(|| format!("{}/s", bytes(trace.peak)));
-        let legend = |symbol, color, text: String| {
+        let peak = (trace.peak > 0).then(|| format::speed(trace.peak));
+        let legend = |symbol, color, text: gpui::SharedString| {
             row()
                 .gap(px(3.))
                 .min_w_0()
@@ -144,10 +138,10 @@ impl Traffic {
                     .child(crate::ui::motion::wash(primary.opacity(0.14), 5.).enabled(!selected))
                     .child(format!("{minutes}m"))
                     .tooltip(move |window, cx| {
-                        gpui_component::tooltip::Tooltip::new(
-                            tr("home.components.traffic.patterns.minutes", "{{time}} Minutes")
-                                .replace("{{time}}", &minutes.to_string()),
-                        )
+                        gpui_component::tooltip::Tooltip::new(format::template(
+                            &t!("home.components.traffic.patterns.minutes"),
+                            &[("{{time}}", &minutes.to_string())],
+                        ))
                         .build(window, cx)
                     })
                     .on_click(cx.listener(move |view, _, _, cx| {
@@ -168,16 +162,16 @@ impl Traffic {
                 "ArrowDownwardRounded",
                 primary,
                 selected.map_or_else(
-                    || tr("home.components.traffic.legends.download", "Download"),
-                    |r| format!("{}/s", bytes(r.down)),
+                    || t!("home.components.traffic.legends.download"),
+                    |r| format::speed(r.down).into(),
                 ),
             ))
             .child(legend(
                 "ArrowUpwardRounded",
                 secondary,
                 selected.map_or_else(
-                    || tr("home.components.traffic.legends.upload", "Upload"),
-                    |r| format!("{}/s", bytes(r.up)),
+                    || t!("home.components.traffic.legends.upload"),
+                    |r| format::speed(r.up).into(),
                 ),
             ));
         let plot = div()
@@ -219,9 +213,9 @@ impl Traffic {
                     .text_color(primary)
                     .hover(move |d| d.bg(primary.opacity(0.13)))
                     .child(if self.smooth {
-                        tr("home.components.traffic.chartStyles.smooth", "Smooth")
+                        t!("home.components.traffic.chartStyles.smooth")
                     } else {
-                        tr("home.components.traffic.chartStyles.linear", "Linear")
+                        t!("home.components.traffic.chartStyles.linear")
                     })
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.smooth = !view.smooth;
@@ -249,7 +243,7 @@ impl Traffic {
 
 fn tile(
     symbol: &'static str,
-    title: String,
+    title: gpui::SharedString,
     value: String,
     unit: String,
     color: Hsla,
@@ -261,7 +255,7 @@ fn tile(
         .min_w_0()
         .gap_0()
         .p(px(8.))
-        .rounded(px(8.))
+        .rounded(px(style::RADIUS_MD))
         .bg(color.opacity(0.05))
         .border_1()
         .border_color(color.opacity(0.15))
@@ -286,7 +280,7 @@ fn tile(
                 .child(
                     div()
                         .truncate()
-                        .text_size(px(12.))
+                        .text_size(px(style::TEXT_SM))
                         .line_height(px(20.))
                         .text_color(muted)
                         .child(title),
@@ -303,7 +297,7 @@ fn tile(
                                 .font_weight(FontWeight::BOLD)
                                 .child(value),
                         )
-                        .child(div().text_size(px(12.)).text_color(muted).child(unit)),
+                        .child(div().text_size(px(style::TEXT_SM)).text_color(muted).child(unit)),
                 ),
         )
 }
@@ -314,15 +308,14 @@ impl Render for Traffic {
         let (sample, memory) = (meter.current, meter.memory);
         let t = cx.theme();
         let (primary, secondary, success, danger) = (t.chart_1, t.chart_2, t.success, t.danger);
-        let split = |n: u64| format_bytes(n);
-        let (up, up_unit) = split(sample.up);
-        let (down, down_unit) = split(sample.down);
-        let (up_total, up_total_unit) = split(sample.upload_total);
-        let (down_total, down_total_unit) = split(sample.download_total);
+        let (up, up_unit) = format::byte_parts(sample.up);
+        let (down, down_unit) = format::byte_parts(sample.down);
+        let (up_total, up_total_unit) = format::byte_parts(sample.upload_total);
+        let (down_total, down_total_unit) = format::byte_parts(sample.download_total);
         let mut tiles = vec![
             tile(
                 "ArrowUpwardRounded",
-                tr("home.components.traffic.metrics.uploadSpeed", "Upload Speed"),
+                t!("home.components.traffic.metrics.uploadSpeed"),
                 up,
                 format!("{up_unit}/s"),
                 secondary,
@@ -330,7 +323,7 @@ impl Render for Traffic {
             ),
             tile(
                 "ArrowDownwardRounded",
-                tr("home.components.traffic.metrics.downloadSpeed", "Download Speed"),
+                t!("home.components.traffic.metrics.downloadSpeed"),
                 down,
                 format!("{down_unit}/s"),
                 primary,
@@ -338,10 +331,7 @@ impl Render for Traffic {
             ),
             tile(
                 "LinkRounded",
-                tr(
-                    "home.components.traffic.metrics.activeConnections",
-                    "Active Connections",
-                ),
+                t!("home.components.traffic.metrics.activeConnections"),
                 self.connections.to_string(),
                 String::new(),
                 success,
@@ -349,7 +339,7 @@ impl Render for Traffic {
             ),
             tile(
                 "CloudUploadRounded",
-                tr("shared.labels.uploaded", "Uploaded"),
+                t!("shared.labels.uploaded"),
                 up_total,
                 up_total_unit.into(),
                 secondary,
@@ -357,7 +347,7 @@ impl Render for Traffic {
             ),
             tile(
                 "CloudDownloadRounded",
-                tr("shared.labels.downloaded", "Downloaded"),
+                t!("shared.labels.downloaded"),
                 down_total,
                 down_total_unit.into(),
                 primary,
@@ -365,10 +355,10 @@ impl Render for Traffic {
             ),
         ];
         if self.memory {
-            let (value, unit) = split(memory);
+            let (value, unit) = format::byte_parts(memory);
             tiles.push(tile(
                 "MemoryRounded",
-                tr("home.components.traffic.metrics.memoryUsage", "Core Usage"),
+                t!("home.components.traffic.metrics.memoryUsage"),
                 value,
                 unit.into(),
                 danger,

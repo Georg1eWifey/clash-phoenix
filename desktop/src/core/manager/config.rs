@@ -2,24 +2,27 @@ use super::{CoreManager, PROFILE_SELECTIONS_PENDING_COMMIT, RunningMode};
 use crate::core::notify::NoticeStatus;
 use crate::core::service::StageRequest;
 use crate::{
-    config::{Config, IProfiles, mihomo_yaml, profiles::save_profiles, runtime::IRuntime},
+    config::{
+        Config, IProfiles, mihomo_yaml,
+        profiles::save_profiles,
+        runtime::{IRuntime, RuntimeSnapshot},
+        transaction::ConfigTransaction,
+    },
     constants::timing,
     core::{
         handle,
-        validate::{CoreConfigValidator, ValidationOutcome, ValidationSkipReason},
+        validate::{ValidationOutcome, ValidationSkipReason},
     },
     utils::{dirs, help},
 };
 use anyhow::{Result, anyhow};
 use clash_verge_service_ipc::StageRuntimeOutcome;
-use phoenix_draft::DraftTransaction;
 use phoenix_logging::{Type, logging};
 use phoenix_mihomo::Error as MihomoError;
 use std::{
     collections::HashSet,
-    mem::DropGuard,
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, atomic::Ordering},
     time::{Duration, Instant},
 };
 use tristr::alias::String;
@@ -59,7 +62,9 @@ impl std::error::Error for ConfigUpdateBusy {}
 
 impl Drop for ConfigUpdateGuard<'_> {
     fn drop(&mut self) {
-        self.0.finish_config_update();
+        self.0.config_update_in_progress.store(false, Ordering::Release);
+        // The caller may still hold the config write lock that synchronization needs.
+        Config::request_dns_override_sync();
     }
 }
 
@@ -99,8 +104,8 @@ fn plan_config_application(attempt: &StageAttempt) -> ConfigApplication {
     }
 }
 
-async fn ask_to_stage(path: &std::path::Path) -> StageAttempt {
-    match crate::core::service::stage_runtime_by_service(path).await {
+async fn ask_to_stage(runtime: &RuntimeSnapshot) -> StageAttempt {
+    match crate::core::service::stage_runtime_by_service(runtime).await {
         Ok(StageRequest::Answered(outcome)) => StageAttempt::Answered(outcome),
         Ok(StageRequest::Refused { code, message }) => {
             let message = message.into();
@@ -142,28 +147,36 @@ where
 }
 
 impl CoreManager {
+    /// Claims the only configuration update that may run, for callers that write no source settings.
+    pub(super) fn claim_update(&self) -> std::result::Result<ConfigUpdateGuard<'_>, ConfigUpdateBusy> {
+        if self.config_update_in_progress.swap(true, Ordering::AcqRel) {
+            Err(ConfigUpdateBusy)
+        } else {
+            Ok(ConfigUpdateGuard(self))
+        }
+    }
+
     pub(crate) fn claim_config_update(
         &self,
         _config_write: &tokio::sync::MutexGuard<'_, ()>,
     ) -> Result<ConfigUpdateGuard<'_>> {
-        if !self.try_start_config_update() {
-            anyhow::bail!(ConfigUpdateBusy);
-        }
-        Ok(ConfigUpdateGuard(self))
+        Ok(self.claim_update()?)
     }
 
-    pub(crate) async fn update_config_in_patch(&self, _update: &ConfigUpdateGuard<'_>) -> Result<()> {
+    /// Reloads the core inside the transaction of a settings patch, which commits or undoes it.
+    pub(crate) async fn update_config_in_patch(
+        &self,
+        _update: &ConfigUpdateGuard<'_>,
+        transaction: &ConfigTransaction<'_>,
+    ) -> Result<()> {
         if handle::Handle::global().is_exiting() {
             anyhow::bail!("application is exiting");
         }
         self.set_last_update(Instant::now());
-        Config::generate().await?;
-        let outcome = self.validate_and_apply_draft().await?;
-        if outcome.is_valid() {
-            Ok(())
-        } else {
-            Err(anyhow!("{outcome}"))
-        }
+        transaction.render(None).await?;
+        let outcome = self.apply_rendered(transaction).await?;
+        anyhow::ensure!(outcome.is_valid(), "{outcome}");
+        Ok(())
     }
 
     pub async fn use_default_config(&self, status: NoticeStatus, message: &str) -> Result<()> {
@@ -172,13 +185,11 @@ impl CoreManager {
         let runtime_path = dirs::app_home_dir()?.join(RUNTIME_CONFIG);
         let clash_config = &Config::clash().await.latest_arc().0;
 
-        Config::runtime().await.edit_draft(|d| {
-            *d = IRuntime {
-                config: Some(clash_config.to_owned()),
-                dns_override: None,
-                exists_keys: HashSet::new(),
-                chain_logs: Default::default(),
-            }
+        Config::runtime().await.replace_draft(IRuntime {
+            config: Some(clash_config.to_owned()),
+            dns_override: None,
+            exists_keys: HashSet::new(),
+            chain_logs: Default::default(),
         });
 
         let yaml = mihomo_yaml::serialize(clash_config)?;
@@ -199,13 +210,10 @@ impl CoreManager {
             });
         }
 
-        if !self.try_start_config_update() {
+        let Ok(_config_update) = self.claim_update() else {
             logging!(debug, Type::Core, "Configuration update is already running");
             return Ok(ValidationOutcome::Busy);
-        }
-        let _config_update = DropGuard::new((), |()| {
-            self.finish_config_update();
-        });
+        };
 
         if !force && !self.should_update_config() {
             logging!(debug, Type::Core, "Skipping config update due to debounce");
@@ -233,10 +241,9 @@ impl CoreManager {
                 reason: ValidationSkipReason::Exiting,
             }));
         }
-        if !self.try_start_config_update() {
+        let Ok(guard) = self.claim_update() else {
             return Ok(Err(ValidationOutcome::Busy));
-        }
-        let guard = ConfigUpdateGuard(self);
+        };
         self.set_last_update(Instant::now());
         crate::config::profiles::supersede_selected_activation();
 
@@ -322,87 +329,42 @@ impl CoreManager {
 
     async fn perform_config_update(&self, profiles: Option<&IProfiles>) -> Result<ValidationOutcome> {
         let runtime = Config::runtime().await;
-        let transaction = DraftTransaction::begin(vec![&runtime])?;
-
-        let generate = match profiles {
-            Some(profiles) => Config::generate_with_profiles(profiles).await,
-            None => Config::generate().await,
-        };
-        if let Err(err) = generate {
-            let message: String = err.to_string().into();
-            return Ok(ValidationOutcome::invalid_from_message(message));
+        let transaction = ConfigTransaction::begin(&runtime, Vec::new())?;
+        if let Err(error) = transaction.render(profiles).await {
+            return Ok(ValidationOutcome::invalid_from_message(error.to_string()));
         }
-
-        self.validate_and_apply(transaction).await
+        match self.apply_rendered(&transaction).await {
+            Ok(outcome) => {
+                if outcome.is_valid() {
+                    transaction.commit();
+                }
+                Ok(outcome)
+            }
+            Err(error) => Err(transaction.fail(error, async || Ok(())).await),
+        }
     }
 
-    /// Commits the applied runtime even if restoring the system proxy subsequently fails.
-    async fn validate_and_apply(&self, transaction: DraftTransaction<'_>) -> Result<ValidationOutcome> {
-        let runtime = Config::runtime().await;
-        let original_runtime = runtime.data_arc();
-        let outcome = match self.validate_and_apply_draft().await {
-            Ok(outcome) => outcome,
-            Err(error) => {
-                transaction.rollback();
-                if !Arc::ptr_eq(&original_runtime, &runtime.data_arc()) {
-                    handle::Handle::refresh_clash();
-                }
-                return Err(error);
-            }
-        };
+    async fn apply_rendered(&self, transaction: &ConfigTransaction<'_>) -> Result<ValidationOutcome> {
+        // Box the reload once instead of carrying it in the future of every changed setting.
+        let reload = transaction.apply(async |path, runtime| self.apply_config(path, &runtime).await);
+        let outcome = Box::pin(reload).await?;
+        // Under the lifecycle lock, so a stop for exit waits for this write instead of outrunning it.
+        #[cfg(target_os = "macos")]
         if outcome.is_valid() {
-            transaction.commit();
+            let _lifecycle = self.lifecycle_lock.lock().await;
+            crate::utils::resolve::dns::sync_public_dns().await;
         }
         Ok(outcome)
     }
 
-    async fn validate_and_apply_draft(&self) -> Result<ValidationOutcome> {
-        // One serialization feeds check and run files; the core never applies unvalidated bytes.
-        let yaml = Config::runtime_config_yaml().await?;
-        let outcome = CoreConfigValidator::global()
-            .validate_config_outcome_with(&yaml)
-            .await?;
-        if !outcome.is_valid() {
-            return Ok(outcome);
-        }
-
-        let run_path = Config::write_runtime_file(&yaml).await?;
-        let previous = self.current_core_readiness_generation();
-        let result = self.apply_config(run_path).await;
-        self.retain_applied_runtime(&Config::runtime().await, previous, &result);
-        result?;
-        // Under the lifecycle lock, so a stop for exit waits for this write instead of outrunning it.
-        #[cfg(target_os = "macos")]
-        {
-            let _lifecycle = self.lifecycle_lock.lock().await;
-            crate::utils::resolve::dns::sync_public_dns().await;
-        }
-        Ok(ValidationOutcome::Valid)
-    }
-
-    fn retain_applied_runtime(
-        &self,
-        runtime: &phoenix_draft::Draft<IRuntime>,
-        previous: Option<u64>,
-        result: &Result<()>,
-    ) {
-        if result.is_ok()
-            || self
-                .current_core_readiness_generation()
-                .is_some_and(|current| Some(current) != previous)
-        {
-            runtime.apply();
-        }
-    }
-
     /// Applies a generated configuration through the active core owner.
-    async fn apply_config(&self, path: PathBuf) -> Result<()> {
+    async fn apply_config(&self, path: PathBuf, runtime: &RuntimeSnapshot) -> Result<()> {
         if matches!(*self.get_running_mode(), RunningMode::Service) {
             let _lifecycle = self.lifecycle_lock.lock().await;
             if !matches!(*self.get_running_mode(), RunningMode::Service) {
                 return Err(anyhow!("core mode changed while applying service configuration"));
             }
-            return self.apply_config_by_service(&path).await;
+            return self.apply_config_by_service(runtime).await;
         }
 
         let path = dirs::path_to_str(&path)?;
@@ -411,9 +373,9 @@ impl CoreManager {
 
     /// Applies through the service, replacing the core when in-place staging is unavailable.
     /// Caller must hold `lifecycle_lock`.
-    #[tracing::instrument(skip_all, level = "info", fields(path = %path.display(), outcome = tracing::field::Empty))]
-    async fn apply_config_by_service(&self, path: &std::path::Path) -> Result<()> {
-        match plan_config_application(&self.attempt_staging(path).await) {
+    #[tracing::instrument(skip_all, level = "info", fields(outcome = tracing::field::Empty))]
+    async fn apply_config_by_service(&self, runtime: &RuntimeSnapshot) -> Result<()> {
+        match plan_config_application(&self.attempt_staging(runtime).await) {
             ConfigApplication::Fail(message) => {
                 // Replacement would hand the service the same rejected bundle.
                 logging!(
@@ -438,16 +400,16 @@ impl CoreManager {
             ConfigApplication::ReplaceCore => {}
         }
 
-        self.replace_service_core_with_config(path).await?;
+        self.replace_service_core_with_config(runtime).await?;
         tracing::Span::current().record("outcome", "replaced");
         Ok(())
     }
 
-    async fn attempt_staging(&self, path: &std::path::Path) -> StageAttempt {
-        if !crate::core::service::active_service_supports_runtime_staging() {
+    async fn attempt_staging(&self, runtime: &RuntimeSnapshot) -> StageAttempt {
+        if !crate::core::service::active_service_capabilities().runtime_staging {
             return StageAttempt::Unsupported;
         }
-        stage_with_confirmation(timing::STAGE_CONFIRM_TIMEOUT, || ask_to_stage(path)).await
+        stage_with_confirmation(timing::STAGE_CONFIRM_TIMEOUT, || ask_to_stage(runtime)).await
     }
 
     /// Reload the Core from `path`, and replace the Core if it will not take it.
@@ -496,31 +458,6 @@ mod tests {
     use super::{ConfigApplication, StageAttempt, StageRequest, plan_config_application, stage_with_confirmation};
     use clash_verge_service_ipc::{StageRejection, StageRuntimeOutcome};
     use std::{cell::Cell, time::Duration};
-
-    #[test]
-    fn a_ready_replacement_keeps_the_applied_runtime_when_proxy_restore_fails() -> anyhow::Result<()> {
-        use crate::{config::runtime::IRuntime, core::CoreManager};
-        use phoenix_draft::{Draft, DraftTransaction};
-
-        for replaced in [false, true] {
-            let manager = CoreManager::default();
-            manager.mark_core_ready();
-            let previous = manager.current_core_readiness_generation();
-            let runtime = Draft::new(IRuntime::default());
-            let transaction = DraftTransaction::begin(vec![&runtime])?;
-            runtime.edit_draft(|draft| {
-                draft.exists_keys.insert("replacement".into());
-            });
-            if replaced {
-                manager.mark_core_ready();
-            }
-            let result = Err(anyhow::anyhow!("system proxy restore failed"));
-            manager.retain_applied_runtime(&runtime, previous, &result);
-            transaction.rollback();
-            assert_eq!(runtime.data_arc().exists_keys.contains("replacement"), replaced);
-        }
-        Ok(())
-    }
 
     const CONFIRM_WITHIN: Duration = Duration::from_secs(5);
 

@@ -1,15 +1,15 @@
-use super::ProxiesPage;
-use super::delay::GroupDelays;
-use super::model::{
-    ChainOverviewEntry, ClashModeKind, DelayValue, Member, SortKind, effective_latency_timeout, member_at, tr_count,
-};
-use super::views::{PING, batch_progress_button, delay_color, micro_tag, only_measures, sort_icon, tool_button};
+use super::model::{ChainOverviewEntry, ClashModeKind, DelayValue, Member, effective_latency_timeout, member_at};
+use super::views::{NodeList, NodeMode};
+use super::views::{delay_color, micro_tag, only_measures};
+use super::{PendingChainClear, ProxiesPage};
 use crate::feat::ChainAction;
-use crate::ui::kit::tr;
+use crate::ui::kit;
+use crate::ui::locale::t;
+use crate::ui::style;
 use gpui::{
-    AnyElement, AppContext as _, Context, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Window, div, prelude::FluentBuilder as _, px, uniform_list,
+    AnyElement, AppContext as _, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    uniform_list,
 };
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
@@ -82,13 +82,8 @@ impl ProxiesPage {
         let editor_mode = self.effective_chain_editor_mode();
         let available_groups = self.chain_editable_group_names();
         let head = self.head_state_for(group_name);
-        let batch_progress = self.active_batches.get(group_name).map(|b| (b.completed, b.total));
         let row_count = self.rows.len().div_ceil(columns.max(1));
         let row_height = if columns <= 1 { 46.0 } else { 58.0 };
-        let g_delay = group_name.to_owned();
-        let g_sort = group_name.to_owned();
-        let next_sort = head.sort.next();
-        let invalid_regex = !self.filter_valid && head.use_regex && !head.filter_text.trim().is_empty();
 
         v_flex()
             .flex_1()
@@ -120,10 +115,10 @@ impl ProxiesPage {
                                     .min_w_0()
                                     .child(
                                         div()
-                                            .text_size(px(13.))
+                                            .text_size(px(style::TEXT_MD))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(theme.foreground)
-                                            .child(tr("proxies.page.rules.title", "Proxy Group")),
+                                            .child(t!("proxies.page.rules.title")),
                                     )
                                     .child(micro_tag(
                                         group_name.to_owned(),
@@ -133,7 +128,7 @@ impl ProxiesPage {
                                     )),
                             )
                             .child(micro_tag(
-                                tr_count("proxies.page.labels.nodeCount", "{{count}} nodes", self.rows.len()),
+                                t!("proxies.page.labels.nodeCount").replace("{{count}}", &self.rows.len().to_string()),
                                 theme.muted_foreground,
                                 theme.muted,
                                 theme.border,
@@ -177,45 +172,11 @@ impl ProxiesPage {
                         h_flex()
                             .w_full()
                             .gap(px(6.))
-                            .child(
-                                div().flex_1().min_w_0().child(
-                                    Input::new(&self.search_input).small().cleanable(true).prefix(
-                                        Icon::new(IconName::Search).xsmall().text_color(theme.muted_foreground),
-                                    ),
-                                ),
-                            )
-                            .child(self.render_search_flag_buttons(group_name, &head, cx))
-                            .child({
-                                let btn = if let Some((done, total)) = batch_progress {
-                                    batch_progress_button("chain-delay-check", done, total, cx)
-                                } else {
-                                    tool_button("chain-delay-check", PING, false, cx).on_click(cx.listener(
-                                        move |this, _, _, cx| {
-                                            this.check_group_delays(g_delay.clone(), cx);
-                                        },
-                                    ))
-                                };
-                                btn.tooltip(self.check_tooltip(group_name))
-                            })
-                            .child({
-                                tool_button("chain-sort", sort_icon(head.sort), false, cx)
-                                    .selected(head.sort != SortKind::Default)
-                                    .tooltip(head.sort.tooltip())
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.update_head_state(&g_sort, |s| s.sort = next_sort, cx);
-                                    }))
-                            }),
+                            .child(self.node_search(group_name, &head, cx))
+                            .child(self.delay_button(group_name, cx))
+                            .child(self.sort_button(group_name, head.sort, cx)),
                     )
-                    .when(invalid_regex, |this| {
-                        this.child(
-                            h_flex()
-                                .gap(px(4.))
-                                .text_size(px(11.))
-                                .text_color(theme.danger)
-                                .child(Icon::new(IconName::CircleAlert).xsmall().text_color(theme.danger))
-                                .child(tr("shared.validation.invalidRegex", "Invalid regular expression")),
-                        )
-                    }),
+                    .children(self.filter_warning(&head, cx)),
             )
             .child(
                 div()
@@ -235,9 +196,9 @@ impl ProxiesPage {
                                 .child(Icon::new(IconName::Inbox).large().text_color(theme.muted_foreground))
                                 .child(
                                     div()
-                                        .text_size(px(13.))
+                                        .text_size(px(style::TEXT_MD))
                                         .text_color(theme.muted_foreground)
-                                        .child(tr("proxies.page.empty.noProxies", "No proxies")),
+                                        .child(t!("proxies.page.empty.noProxies")),
                                 ),
                         )
                     })
@@ -258,29 +219,17 @@ impl ProxiesPage {
                                     let draft_nodes = this.chain_draft_nodes(&g_name);
                                     let timeout_ms = effective_latency_timeout(this.verge.as_deref().map(Box::as_ref));
                                     let delays = this.delays.group(&g_name, timeout_ms);
+                                    let list = NodeList {
+                                        group_name: g_name.clone(),
+                                        delays,
+                                        columns,
+                                        row_height,
+                                        mode: NodeMode::Chain(&draft_nodes),
+                                    };
                                     let rows = this.rows.chunks(columns.max(1)).skip(range.start).take(range.len());
                                     rows.map(|row| {
                                         let members = row.iter().filter_map(|index| member_at(view, group, *index));
-                                        let cards: Vec<_> = members
-                                            .map(|member| {
-                                                this.render_chain_candidate_card(
-                                                    &g_name,
-                                                    member,
-                                                    &delays,
-                                                    &draft_nodes,
-                                                    cx,
-                                                )
-                                            })
-                                            .collect();
-                                        let blanks = columns.saturating_sub(cards.len());
-                                        h_flex()
-                                            .w_full()
-                                            .h(px(row_height))
-                                            .pb(px(6.))
-                                            .gap(px(8.))
-                                            .items_stretch()
-                                            .children(cards)
-                                            .children((0..blanks).map(|_| div().flex_1().min_w_0()))
+                                        this.render_node_row(&list, members, cx)
                                     })
                                     .collect::<Vec<_>>()
                                 }),
@@ -291,137 +240,6 @@ impl ProxiesPage {
                         .vertical_scrollbar(&self.chain_node_scroll)
                     }),
             )
-    }
-
-    fn render_chain_candidate_card(
-        &self,
-        group_name: &SharedString,
-        member: Member<'_>,
-        delays: &GroupDelays<'_>,
-        draft_nodes: &[String],
-        cx: &Context<Self>,
-    ) -> Stateful<Div> {
-        let theme = cx.theme();
-        let timeout_ms = delays.timeout_ms;
-        let delay = delays.of(member);
-        let hop_position = draft_nodes.iter().position(|n| n == member.name.as_str());
-        let in_chain = hop_position.is_some();
-
-        let card_bg = if in_chain {
-            theme.primary.opacity(if theme.is_dark() { 0.18 } else { 0.10 })
-        } else {
-            theme.background
-        };
-        let border = if in_chain { theme.primary } else { theme.border };
-        let name = SharedString::from(member.name.as_str());
-        let g_add = group_name.clone();
-        let node_name_add = name.clone();
-        let g_delay = group_name.clone();
-        let node_name_delay = name.clone();
-        let index = member.index;
-
-        h_flex()
-            // GPUI only repaints for a hover style on elements with an id.
-            .id(ElementId::named_usize(name.clone(), index))
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .rounded(px(8.))
-            .border_1()
-            .border_color(border)
-            .bg(card_bg)
-            .overflow_hidden()
-            .relative()
-            .child(crate::ui::motion::wash(theme.primary.opacity(0.12), 7.).enabled(!in_chain))
-            .child(
-                div()
-                    .id("add")
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .px(px(10.))
-                    .py(px(5.))
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.chain_append_node(&g_add, node_name_add.to_string(), cx);
-                    }))
-                    .child(
-                        v_flex()
-                            .size_full()
-                            .justify_center()
-                            .gap(px(2.))
-                            .child(
-                                h_flex()
-                                    .w_full()
-                                    .min_w_0()
-                                    .gap(px(4.))
-                                    .when_some(hop_position, |row, pos| {
-                                        row.child(micro_tag(
-                                            format!("#{}", pos + 1),
-                                            theme.primary_foreground,
-                                            theme.primary,
-                                            theme.primary,
-                                        ))
-                                    })
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .truncate()
-                                            .text_size(px(13.))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(if in_chain { theme.primary } else { theme.foreground })
-                                            .child(crate::ui::kit::name(name)),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(theme.muted_foreground)
-                                    .truncate()
-                                    .child(SharedString::from(member.proxy_type())),
-                            ),
-                    ),
-            )
-            .child(div().flex_shrink_0().pr(px(8.)).child(if delay == DelayValue::Testing {
-                self.render_running_check(group_name, member, cx).into_any_element()
-            } else {
-                let is_untested = delay == DelayValue::Untested;
-                let text = if is_untested {
-                    tr("shared.actions.check", "Check")
-                } else {
-                    delay.format_label(timeout_ms)
-                };
-                let color = if is_untested {
-                    theme.muted_foreground
-                } else {
-                    delay_color(delay.tier(timeout_ms), cx)
-                };
-                div()
-                    .id("delay")
-                    .px(px(6.))
-                    .py(px(2.))
-                    .rounded(px(5.))
-                    .bg(if is_untested {
-                        theme.muted.opacity(0.45)
-                    } else {
-                        color.opacity(0.10)
-                    })
-                    .text_size(px(11.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(color)
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme.primary.opacity(0.16)).text_color(theme.primary))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                        cx.stop_propagation();
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.check_member_delay(&g_delay, index, &node_name_delay, cx);
-                    }))
-                    .child(text)
-                    .into_any_element()
-            }))
     }
 
     fn render_chain_builder_pane(&self, group_name: &str, stacked: bool, cx: &Context<Self>) -> Div {
@@ -447,20 +265,11 @@ impl ProxiesPage {
             theme.info
         };
         let alert_text = if unavailable {
-            tr(
-                "proxies.page.chain.unavailable",
-                "Chain unavailable. Replace the missing nodes.",
-            )
+            t!("proxies.page.chain.unavailable")
         } else if nodes.len() == 1 {
-            tr(
-                "proxies.page.chain.minimumNodesHint",
-                "Chain proxy requires at least 2 nodes. Please add one more node.",
-            )
+            t!("proxies.page.chain.minimumNodesHint")
         } else {
-            tr(
-                "proxies.page.chain.instruction",
-                "Click nodes in order to add them. Select a name in the chain to replace it.",
-            )
+            t!("proxies.page.chain.instruction")
         };
 
         let mut pane = v_flex()
@@ -496,10 +305,10 @@ impl ProxiesPage {
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(13.))
+                                .text_size(px(style::TEXT_MD))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme.foreground)
-                                .child(tr("proxies.page.chain.header", "Chain Proxy Config")),
+                                .child(t!("proxies.page.chain.header")),
                         )
                         .child(Icon::new(IconName::TriangleAlert).xsmall().text_color(theme.warning)),
                 )
@@ -509,16 +318,18 @@ impl ProxiesPage {
                         .gap(px(4.))
                         .when(saved.is_some() || !nodes.is_empty(), |row| {
                             row.child(
-                                Button::new("chain-delete-btn")
-                                    .xsmall()
-                                    .danger()
-                                    .ghost()
-                                    .icon(Icon::new(IconName::Delete))
-                                    .tooltip(tr("proxies.page.actions.clearChainConfig", "Delete Chain Config"))
-                                    .disabled(self.chain_pending)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.apply_chain_action(vec![g_delete.clone()], ChainAction::Delete, cx);
-                                    })),
+                                kit::icon_button(
+                                    "chain-delete-btn",
+                                    IconName::Delete,
+                                    t!("proxies.page.actions.clearChainConfig"),
+                                    cx,
+                                )
+                                .danger()
+                                .ghost()
+                                .disabled(self.chain_job.busy())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.apply_chain_action(vec![g_delete.clone()], ChainAction::Delete, cx);
+                                })),
                             )
                         })
                         .when(connected && changed, |row| {
@@ -526,8 +337,8 @@ impl ProxiesPage {
                                 Button::new("chain-save-btn")
                                     .xsmall()
                                     .ghost()
-                                    .label(tr("shared.actions.save", "Save"))
-                                    .disabled(self.chain_pending || !can_connect)
+                                    .label(t!("shared.actions.save"))
+                                    .disabled(self.chain_job.busy() || !can_connect)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         let payload = nodes_save.iter().map(|n| n.as_str().into()).collect();
                                         this.apply_chain_action(
@@ -539,18 +350,18 @@ impl ProxiesPage {
                             )
                         })
                         .child({
-                            let label = if self.chain_pending {
-                                tr("proxies.page.actions.connecting", "Connecting...")
+                            let label = if self.chain_job.busy() {
+                                t!("proxies.page.actions.connecting")
                             } else if connected {
-                                tr("proxies.page.actions.disconnect", "Disconnect")
+                                t!("proxies.page.actions.disconnect")
                             } else {
-                                tr("proxies.page.actions.connect", "Connect")
+                                t!("proxies.page.actions.connect")
                             };
                             let mut btn = Button::new("chain-connect-btn")
                                 .xsmall()
                                 .label(label)
-                                .loading(self.chain_pending)
-                                .disabled(self.chain_pending || (!connected && !can_connect));
+                                .disabled(self.chain_job.busy() || (!connected && !can_connect))
+                                .when(self.chain_job.busy(), kit::loading_button);
                             btn = if connected { btn.danger() } else { btn.primary() };
                             btn.on_click(cx.listener(move |this, _, _, cx| {
                                 let action = if connected {
@@ -574,11 +385,11 @@ impl ProxiesPage {
                     .border_color(theme.border)
                     .bg(theme.success.opacity(0.08))
                     .truncate()
-                    .text_size(px(12.))
+                    .text_size(px(style::TEXT_SM))
                     .text_color(theme.success)
                     .child(format!(
                         "{} · {}",
-                        tr("shared.statuses.enabled", "Enabled"),
+                        t!("shared.statuses.enabled"),
                         active_list.join(" -> ")
                     )),
             )
@@ -592,7 +403,7 @@ impl ProxiesPage {
                 .border_1()
                 .border_color(alert_color.opacity(0.35))
                 .bg(alert_color.opacity(0.08))
-                .text_size(px(12.))
+                .text_size(px(style::TEXT_SM))
                 .text_color(alert_color)
                 .child(alert_text),
         )
@@ -614,18 +425,15 @@ impl ProxiesPage {
                         .child(
                             div()
                                 .text_center()
-                                .text_size(px(12.))
+                                .text_size(px(style::TEXT_SM))
                                 .text_color(theme.muted_foreground)
-                                .child(tr(
-                                    "proxies.page.chain.empty",
-                                    "Chain proxy will significantly reduce network speed. If you do not have a clear business need, or do not understand this configuration, keep it disabled.",
-                                )),
+                                .child(t!("proxies.page.chain.empty")),
                         )
                         .child(
                             Button::new("chain-exit-empty")
                                 .small()
                                 .ghost()
-                                .label(tr("shared.actions.close", "Close"))
+                                .label(t!("shared.actions.close"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.set_chain_mode(false, window, cx);
                                 })),
@@ -661,11 +469,11 @@ impl ProxiesPage {
         let replacing = self.chain_replacing_index == Some(index);
 
         let (role_label, role_color) = if is_first {
-            (tr("proxies.page.chain.entryNode", "Entry"), theme.success)
+            (t!("proxies.page.chain.entryNode"), theme.success)
         } else if is_last {
-            (tr("proxies.page.chain.exitNode", "Exit"), theme.warning)
+            (t!("proxies.page.chain.exitNode"), theme.warning)
         } else {
-            (format!("#{}", index + 1), theme.primary)
+            (format!("#{}", index + 1).into(), theme.primary)
         };
         let border_color = if missing {
             theme.danger
@@ -689,10 +497,10 @@ impl ProxiesPage {
                     .w_full()
                     .p(px(8.))
                     .gap(px(6.))
-                    .rounded(px(8.))
+                    .rounded(px(style::RADIUS_MD))
                     .border_1()
                     .border_color(border_color)
-                    .when(!self.chain_pending && !replacing, |card| {
+                    .when(!self.chain_job.busy() && !replacing, |card| {
                         card.on_drag(
                             HopDrag {
                                 group: group_name.to_owned(),
@@ -739,14 +547,14 @@ impl ProxiesPage {
                                     .child(
                                         div()
                                             .truncate()
-                                            .text_size(px(13.))
+                                            .text_size(px(style::TEXT_MD))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(if missing { theme.danger } else { theme.foreground })
                                             .child(crate::ui::kit::name(hop_name.to_owned())),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(11.))
+                                            .text_size(px(style::TEXT_XS))
                                             .text_color(if missing { theme.danger } else { theme.muted_foreground })
                                             .child(candidate.map_or("missing", Member::proxy_type).to_owned()),
                                     ),
@@ -767,52 +575,56 @@ impl ProxiesPage {
                             .justify_end()
                             .gap(px(2.))
                             .child(
-                                Button::new(("chain-hop-up", index))
-                                    .xsmall()
-                                    .compact()
-                                    .ghost()
-                                    .icon(Icon::new(IconName::ArrowUp))
-                                    .disabled(self.chain_pending || index == 0)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.chain_move_hop(&g_up, index, index.saturating_sub(1), cx);
-                                    })),
+                                kit::icon_button(
+                                    ("chain-hop-up", index),
+                                    IconName::ArrowUp,
+                                    t!("home.page.settings.moveUp"),
+                                    cx,
+                                )
+                                .disabled(self.chain_job.busy() || index == 0)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.chain_move_hop(&g_up, index, index.saturating_sub(1), cx);
+                                })),
                             )
                             .child(
-                                Button::new(("chain-hop-down", index))
-                                    .xsmall()
-                                    .compact()
-                                    .ghost()
-                                    .icon(Icon::new(IconName::ArrowDown))
-                                    .disabled(self.chain_pending || index + 1 >= total)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.chain_move_hop(&g_down, index, index + 1, cx);
-                                    })),
+                                kit::icon_button(
+                                    ("chain-hop-down", index),
+                                    IconName::ArrowDown,
+                                    t!("home.page.settings.moveDown"),
+                                    cx,
+                                )
+                                .disabled(self.chain_job.busy() || index + 1 >= total)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.chain_move_hop(&g_down, index, index + 1, cx);
+                                })),
                             )
                             .child({
-                                let mut btn = Button::new(("chain-hop-replace", index))
-                                    .xsmall()
-                                    .compact()
-                                    .icon(Icon::new(IconName::Replace))
-                                    .tooltip("Replace node")
-                                    .disabled(self.chain_pending)
-                                    .selected(replacing);
+                                let mut btn = kit::icon_button(
+                                    ("chain-hop-replace", index),
+                                    IconName::Replace,
+                                    "Replace node",
+                                    cx,
+                                )
+                                .disabled(self.chain_job.busy())
+                                .selected(replacing);
                                 btn = if replacing { btn.primary() } else { btn.ghost() };
                                 btn.on_click(cx.listener(move |this, _, window, cx| {
                                     this.toggle_chain_replace(index, window, cx);
                                 }))
                             })
                             .child(
-                                Button::new(("chain-hop-remove", index))
-                                    .xsmall()
-                                    .compact()
-                                    .danger()
-                                    .ghost()
-                                    .icon(Icon::new(IconName::Delete))
-                                    .tooltip(tr("shared.actions.delete", "Delete"))
-                                    .disabled(self.chain_pending)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.chain_remove_hop(&g_remove, index, cx);
-                                    })),
+                                kit::icon_button(
+                                    ("chain-hop-remove", index),
+                                    IconName::Delete,
+                                    t!("shared.actions.delete"),
+                                    cx,
+                                )
+                                .danger()
+                                .ghost()
+                                .disabled(self.chain_job.busy())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.chain_remove_hop(&g_remove, index, cx);
+                                })),
                             ),
                     )
                     .when(replacing, |card| {
@@ -851,9 +663,9 @@ impl ProxiesPage {
                 |pane| {
                     pane.child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(px(style::TEXT_SM))
                             .text_color(theme.muted_foreground)
-                            .child(tr("proxies.page.empty.noProxies", "No proxies")),
+                            .child(t!("proxies.page.empty.noProxies")),
                     )
                 },
                 |pane| {
@@ -878,7 +690,7 @@ impl ProxiesPage {
                                                 .py(px(4.))
                                                 .rounded(px(5.))
                                                 .cursor_pointer()
-                                                .text_size(px(12.))
+                                                .text_size(px(style::TEXT_SM))
                                                 .truncate()
                                                 .hover(|style| style.bg(cx.theme().list_hover))
                                                 .on_click(cx.listener(move |view, _, _, cx| {
@@ -897,282 +709,164 @@ impl ProxiesPage {
             )
     }
 
-    pub(super) fn render_chain_confirm_modal(&self, cx: &Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        div()
-            .id("chain-confirm-backdrop")
-            .absolute()
-            .inset_0()
-            .bg(theme.foreground.opacity(0.35))
-            .flex()
-            .items_center()
-            .justify_center()
-            .p(px(16.))
-            .pt(px(crate::ui::caption::CLEARANCE.max(16.)))
-            .on_click(cx.listener(|this, _, _, cx| {
+    pub(super) fn render_chain_confirm_modal(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let footer = kit::row()
+            .flex_wrap()
+            .justify_end()
+            .child(
+                kit::button("chain-confirm-keep-disabled", t!("proxies.page.chain.keepDisabled"))
+                    .primary()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.chain_confirm_enable_open = false;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                kit::button("chain-confirm-enable", t!("proxies.page.chain.confirmEnable"))
+                    .ghost()
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.chain_confirm_enable_open = false;
+                        this.set_chain_mode(true, window, cx);
+                    })),
+            );
+        kit::modal_frame(
+            kit::Modal {
+                id: "chain-confirm",
+                focus: &self.modal_focus,
+                title: t!("proxies.page.actions.toggleChain"),
+                width: 440.,
+                busy: false,
+            },
+            kit::banner(kit::Tone::Warning, None, t!("proxies.page.chain.warning"), None, cx),
+            footer,
+            false,
+            cx.listener(|this, _, _, cx| {
                 this.chain_confirm_enable_open = false;
                 cx.notify();
-            }))
-            .child(
-                v_flex()
-                    .id("chain-confirm-dialog")
-                    .w_full()
-                    .max_w(px(440.))
-                    .p(px(18.))
-                    .gap(px(12.))
-                    .rounded(px(12.))
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.popover)
-                    .shadow_lg()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(
-                        h_flex()
-                            .gap(px(8.))
-                            .child(Icon::new(IconName::TriangleAlert).text_color(theme.warning))
-                            .child(
-                                div()
-                                    .text_size(px(15.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(theme.popover_foreground)
-                                    .child(tr("proxies.page.actions.toggleChain", "Chain Proxy")),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .text_color(theme.muted_foreground)
-                            .child(tr(
-                                "proxies.page.chain.warning",
-                                "Chain proxy will significantly reduce network speed. If you do not have a clear business need, or do not understand this configuration, keep it disabled.",
-                            )),
-                    )
-                    .child(
-                        h_flex()
-                            .justify_end()
-                            .gap(px(8.))
-                            .pt(px(4.))
-                            .child(
-                                Button::new("chain-confirm-keep-disabled")
-                                    .small()
-                                    .primary()
-                                    .label(tr("proxies.page.chain.keepDisabled", "Keep disabled"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.chain_confirm_enable_open = false;
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new("chain-confirm-enable")
-                                    .small()
-                                    .ghost()
-                                    .label(tr("proxies.page.chain.confirmEnable", "I understand, enable"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.chain_confirm_enable_open = false;
-                                        this.set_chain_mode(true, window, cx);
-                                    })),
-                            ),
-                    ),
-            )
+            }),
+            window,
+            cx,
+        )
     }
-
-    pub(super) fn render_chain_overview_modal(&self, cx: &Context<Self>) -> impl IntoElement {
+    pub(super) fn render_chain_overview_modal(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(pending) = &self.chain_clear_unused_confirm {
+            let message = t!("proxies.page.chain.confirmClear").replace("{{count}}", &pending.groups.len().to_string());
+            return kit::confirm_dialog(
+                kit::Modal {
+                    id: "chain-clear",
+                    focus: &self.modal_focus,
+                    title: t!("proxies.page.chain.clearUnused"),
+                    width: 440.,
+                    busy: self.chain_job.busy(),
+                },
+                message,
+                t!("shared.actions.delete"),
+                true,
+                cx.listener(|this, action, _, cx| {
+                    if let Some(pending) = this.chain_clear_unused_confirm.take()
+                        && matches!(action, kit::ModalAction::Confirm)
+                        && let Some(clear) = pending.for_profile(this.profile_uid())
+                    {
+                        this.apply_profile_chain_action(clear.profile_uid, clear.groups, ChainAction::ClearUnused, cx);
+                    }
+                    cx.notify();
+                }),
+                window,
+                cx,
+            );
+        }
         let theme = cx.theme();
         let entries = self.chain_overview_entries();
         let enabled: Vec<ChainOverviewEntry> = entries.iter().filter(|e| e.active).cloned().collect();
         let saved: Vec<ChainOverviewEntry> = entries.iter().filter(|e| !e.active).cloned().collect();
         let enabled_groups: Vec<String> = enabled.iter().map(|e| e.group_name.clone()).collect();
         let saved_groups: Vec<String> = saved.iter().map(|e| e.group_name.clone()).collect();
-        let pending_clear = self.chain_clear_unused_confirm.clone();
-
-        div()
-            .id("chain-overview-backdrop")
-            .absolute()
-            .inset_0()
-            .bg(theme.foreground.opacity(0.35))
-            .flex()
-            .items_center()
-            .justify_center()
-            .p(px(16.))
-            .pt(px(crate::ui::caption::CLEARANCE.max(16.)))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.chain_overview_open = false;
-                this.chain_clear_unused_confirm = None;
-                cx.notify();
-            }))
+        let profile_uid = self.profile_uid().map(str::to_owned);
+        let body = v_flex()
+            .w_full()
+            .gap(px(12.))
+            .when(!enabled.is_empty(), |this| {
+                this.child(self.render_chain_overview_section(t!("shared.statuses.enabled"), &enabled, true, cx))
+            })
+            .when(!saved.is_empty(), |this| {
+                this.child(self.render_chain_overview_section(t!("proxies.page.chain.saved"), &saved, false, cx))
+            })
+            .when(enabled.is_empty() && saved.is_empty(), |this| {
+                this.child(
+                    div()
+                        .py(px(16.))
+                        .text_center()
+                        .text_size(px(style::TEXT_MD))
+                        .text_color(theme.muted_foreground)
+                        .child(t!("shared.statuses.empty")),
+                )
+            });
+        let footer = kit::row()
+            .flex_wrap()
+            .when(!enabled_groups.is_empty(), |row| {
+                row.child(
+                    Button::new("chain-disconnect-all")
+                        .small()
+                        .ghost()
+                        .label(t!("proxies.page.chain.disconnectAll"))
+                        .disabled(self.chain_job.busy())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.apply_chain_action(enabled_groups.clone(), ChainAction::Disconnect, cx);
+                        })),
+                )
+            })
+            .when(!saved_groups.is_empty(), |row| {
+                row.child(
+                    Button::new("chain-clear-unused")
+                        .small()
+                        .danger()
+                        .ghost()
+                        .label(t!("proxies.page.chain.clearUnused"))
+                        .disabled(self.chain_job.busy())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(uid) = profile_uid.as_deref()
+                                && this.profile_uid() == Some(uid)
+                            {
+                                this.chain_clear_unused_confirm = Some(PendingChainClear {
+                                    profile_uid: uid.to_owned(),
+                                    groups: saved_groups.clone(),
+                                });
+                                cx.notify();
+                            }
+                        })),
+                )
+            })
             .child(
-                v_flex()
-                    .id("chain-overview-dialog")
-                    .w_full()
-                    .max_w(px(500.))
-                    .max_h(px(480.))
-                    .rounded(px(12.))
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.popover)
-                    .shadow_lg()
-                    .overflow_hidden()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .flex_shrink_0()
-                            .px(px(16.))
-                            .py(px(10.))
-                            .justify_between()
-                            .border_b_1()
-                            .border_color(theme.border)
-                            .child(
-                                div()
-                                    .text_size(px(15.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(theme.popover_foreground)
-                                    .child(tr("proxies.page.chain.overview", "Proxy chains")),
-                            )
-                            .child(
-                                Button::new("chain-overview-close")
-                                    .small()
-                                    .ghost()
-                                    .icon(Icon::new(IconName::Close))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.chain_overview_open = false;
-                                        this.chain_clear_unused_confirm = None;
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .child(
-                        div().flex_1().min_h_0().w_full().p(px(12.)).overflow_y_scrollbar().child(
-                            v_flex()
-                                .w_full()
-                                .gap(px(12.))
-                                .when(!enabled.is_empty(), |this| {
-                                    this.child(self.render_chain_overview_section(
-                                        tr("shared.statuses.enabled", "Enabled"),
-                                        &enabled,
-                                        true,
-                                        cx,
-                                    ))
-                                })
-                                .when(!saved.is_empty(), |this| {
-                                    this.child(self.render_chain_overview_section(
-                                        tr("proxies.page.chain.saved", "Saved"),
-                                        &saved,
-                                        false,
-                                        cx,
-                                    ))
-                                })
-                                .when(enabled.is_empty() && saved.is_empty(), |this| {
-                                    this.child(
-                                        div()
-                                            .py(px(16.))
-                                            .text_center()
-                                            .text_size(px(13.))
-                                            .text_color(theme.muted_foreground)
-                                            .child(tr("shared.statuses.empty", "Empty")),
-                                    )
-                                }),
-                        ),
-                    )
-                    .when_some(pending_clear, |this, groups_to_clear| {
-                        let count = groups_to_clear.len();
-                        this.child(
-                            v_flex()
-                                .w_full()
-                                .flex_shrink_0()
-                                .p(px(12.))
-                                .gap(px(8.))
-                                .border_t_1()
-                                .border_color(theme.warning.opacity(0.45))
-                                .bg(theme.warning.opacity(0.08))
-                                .child(
-                                    div().text_size(px(12.)).text_color(theme.foreground).child(tr_count(
-                                        "proxies.page.chain.confirmClear",
-                                        "Delete inactive chains from this profile ({{count}})? Enabled chains will be kept.",
-                                        count,
-                                    )),
-                                )
-                                .child(
-                                    h_flex()
-                                        .justify_end()
-                                        .gap(px(6.))
-                                        .child(
-                                            Button::new("chain-clear-cancel")
-                                                .xsmall()
-                                                .ghost()
-                                                .label(tr("shared.actions.cancel", "Cancel"))
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.chain_clear_unused_confirm = None;
-                                                    cx.notify();
-                                                })),
-                                        )
-                                        .child(
-                                            Button::new("chain-clear-confirm")
-                                                .xsmall()
-                                                .danger()
-                                                .label(tr("shared.actions.delete", "Delete"))
-                                                .disabled(self.chain_pending)
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.chain_clear_unused_confirm = None;
-                                                    this.apply_chain_action(
-                                                        groups_to_clear.clone(),
-                                                        ChainAction::ClearUnused,
-                                                        cx,
-                                                    );
-                                                })),
-                                        ),
-                                ),
-                        )
-                    })
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .flex_shrink_0()
-                            .px(px(14.))
-                            .py(px(10.))
-                            .justify_end()
-                            .gap(px(8.))
-                            .border_t_1()
-                            .border_color(theme.border)
-                            .when(!enabled_groups.is_empty(), |row| {
-                                row.child(
-                                    Button::new("chain-disconnect-all")
-                                        .small()
-                                        .ghost()
-                                        .label(tr("proxies.page.chain.disconnectAll", "Disconnect all"))
-                                        .disabled(self.chain_pending)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.apply_chain_action(
-                                                enabled_groups.clone(),
-                                                ChainAction::Disconnect,
-                                                cx,
-                                            );
-                                        })),
-                                )
-                            })
-                            .when(!saved_groups.is_empty(), |row| {
-                                row.child(
-                                    Button::new("chain-clear-unused")
-                                        .small()
-                                        .danger()
-                                        .ghost()
-                                        .label(tr("proxies.page.chain.clearUnused", "Clear unused"))
-                                        .disabled(self.chain_pending)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.chain_clear_unused_confirm = Some(saved_groups.clone());
-                                            cx.notify();
-                                        })),
-                                )
-                            }),
-                    ),
-            )
+                kit::icon_button("chain-overview-close", IconName::Close, t!("shared.actions.close"), cx).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.chain_overview_open = false;
+                        cx.notify();
+                    }),
+                ),
+            );
+        kit::modal_frame(
+            kit::Modal {
+                id: "chain-overview",
+                focus: &self.modal_focus,
+                title: t!("proxies.page.chain.overview"),
+                width: 500.,
+                busy: false,
+            },
+            body,
+            footer,
+            false,
+            cx.listener(|this, _, _, cx| {
+                this.chain_overview_open = false;
+                cx.notify();
+            }),
+            window,
+            cx,
+        )
     }
 
     fn render_chain_overview_section(
         &self,
-        title: String,
+        title: SharedString,
         entries: &[ChainOverviewEntry],
         highlight: bool,
         cx: &Context<Self>,
@@ -1183,7 +877,7 @@ impl ProxiesPage {
             .gap(px(6.))
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(px(style::TEXT_SM))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(if highlight {
                         theme.primary
@@ -1205,7 +899,7 @@ impl ProxiesPage {
                     .w_full()
                     .p(px(8.))
                     .gap(px(8.))
-                    .rounded(px(8.))
+                    .rounded(px(style::RADIUS_MD))
                     .border_1()
                     .border_color(theme.border)
                     .bg(theme.background)
@@ -1217,7 +911,7 @@ impl ProxiesPage {
                             )))
                             .flex_1()
                             .min_w_0()
-                            .when(editable && !self.chain_pending, |this| {
+                            .when(editable && !self.chain_job.busy(), |this| {
                                 this.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {
                                     this.open_chain_group(g_open.clone(), window, cx);
                                 }))
@@ -1229,7 +923,7 @@ impl ProxiesPage {
                                     .child(
                                         div()
                                             .truncate()
-                                            .text_size(px(13.))
+                                            .text_size(px(style::TEXT_MD))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(theme.foreground)
                                             .child(crate::ui::kit::name(entry.group_name.clone())),
@@ -1237,7 +931,7 @@ impl ProxiesPage {
                                     .child(
                                         div()
                                             .truncate()
-                                            .text_size(px(11.))
+                                            .text_size(px(style::TEXT_XS))
                                             .text_color(theme.muted_foreground)
                                             .child(crate::ui::kit::name(path)),
                                     ),
@@ -1248,11 +942,11 @@ impl ProxiesPage {
                             .xsmall()
                             .ghost()
                             .label(if active {
-                                tr("proxies.page.actions.disconnect", "Disconnect")
+                                t!("proxies.page.actions.disconnect")
                             } else {
-                                tr("proxies.page.actions.connect", "Connect")
+                                t!("proxies.page.actions.connect")
                             })
-                            .disabled(self.chain_pending || !editable)
+                            .disabled(self.chain_job.busy() || !editable)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let action = if active {
                                     ChainAction::Disconnect
@@ -1263,16 +957,18 @@ impl ProxiesPage {
                             })),
                     )
                     .child(
-                        Button::new(SharedString::from(format!("chain-ov-del-{highlight}-{ix}")))
-                            .xsmall()
-                            .danger()
-                            .ghost()
-                            .icon(Icon::new(IconName::Delete))
-                            .tooltip(tr("shared.actions.delete", "Delete"))
-                            .disabled(self.chain_pending)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.apply_chain_action(vec![g_delete.clone()], ChainAction::Delete, cx);
-                            })),
+                        kit::icon_button(
+                            SharedString::from(format!("chain-ov-del-{highlight}-{ix}")),
+                            IconName::Delete,
+                            t!("shared.actions.delete"),
+                            cx,
+                        )
+                        .danger()
+                        .ghost()
+                        .disabled(self.chain_job.busy())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.apply_chain_action(vec![g_delete.clone()], ChainAction::Delete, cx);
+                        })),
                     )
             }))
     }

@@ -1,9 +1,10 @@
+use gpui::SharedString;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::str::FromStr as _;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(super) const DEFAULT_TUN_STACK: &str = "mips";
-pub(super) const DEFAULT_TUN_MTU: u32 = 1500;
+const DEFAULT_TUN_MTU: u32 = 1500;
 pub(super) const DEFAULT_DNS_HIJACK: &str = "any:53";
 pub(super) const DEFAULT_PROXY_HOST: &str = "127.0.0.1";
 pub(super) const DEFAULT_GUARD_DURATION: u64 = 30;
@@ -32,8 +33,16 @@ pub(super) const fn default_tun_device() -> &'static str {
     }
 }
 
-pub(super) const fn is_valid_port_u16(port: u16) -> bool {
-    port >= 1
+/// Blank text stands for the default.
+pub(super) fn parse_mtu(raw: &str) -> Result<u32, SharedString> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok(DEFAULT_TUN_MTU);
+    }
+    raw.parse::<u32>()
+        .ok()
+        .filter(|mtu| (576..=65535).contains(mtu))
+        .ok_or_else(|| "MTU must be an integer between 576 and 65535".into())
 }
 
 pub(super) fn parse_port(raw: &str) -> Option<u16> {
@@ -41,7 +50,7 @@ pub(super) fn parse_port(raw: &str) -> Option<u16> {
     if trimmed.is_empty() || !trimmed.chars().all(|ch| ch.is_ascii_digit()) {
         return None;
     }
-    trimmed.parse::<u16>().ok().filter(|&port| is_valid_port_u16(port))
+    trimmed.parse::<u16>().ok().filter(|&port| port > 0)
 }
 
 pub(super) fn generate_random_port() -> u16 {
@@ -71,11 +80,11 @@ pub(super) fn split_comma_list(raw: &str) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn strip_brackets(value: &str) -> &str {
+fn strip_brackets(value: &str) -> &str {
     value.strip_circumfix('[', ']').unwrap_or(value)
 }
 
-pub(super) fn is_valid_ip_cidr(raw: &str) -> bool {
+fn is_valid_ip_cidr(raw: &str) -> bool {
     let cidr = raw.trim();
     let Some((address, prefix)) = cidr.rsplit_once('/') else {
         return false;
@@ -97,7 +106,7 @@ pub(super) fn are_valid_ip_cidrs(items: &[String]) -> bool {
     items.iter().all(|item| is_valid_ip_cidr(item))
 }
 
-pub(super) fn is_valid_hostname(raw: &str) -> bool {
+fn is_valid_hostname(raw: &str) -> bool {
     let host = raw.trim();
     if host.is_empty() || host.len() > 253 {
         return false;
@@ -204,7 +213,7 @@ pub(super) fn is_valid_bypass(raw: &str) -> bool {
     is_valid_bypass_for(raw, cfg!(target_os = "windows"))
 }
 
-pub(super) fn is_valid_bypass_for(raw: &str, is_windows: bool) -> bool {
+fn is_valid_bypass_for(raw: &str, is_windows: bool) -> bool {
     if raw.is_empty() {
         return true;
     }

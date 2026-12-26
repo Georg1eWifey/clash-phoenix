@@ -1,8 +1,10 @@
-use super::kit::{column, error, material, muted, page, row, run, tr};
-use crate::{
-    cmd::{self, UnlockItem},
-    utils::dirs,
+use super::{
+    format,
+    kit::{self, column, error, material, muted, page, row, run},
+    locale::t,
+    style,
 };
+use crate::{feat, utils::dirs};
 use gpui::{
     App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render,
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
@@ -11,10 +13,10 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
     scroll::ScrollableElement as _,
-    spinner::Spinner,
     tooltip::Tooltip,
 };
 use phoenix_logging::{Type, logging};
+use phoenix_media_unlock::UnlockItem;
 use std::collections::HashSet;
 
 pub(super) struct Unlock {
@@ -25,22 +27,21 @@ pub(super) struct Unlock {
     cache: tokio::sync::watch::Sender<Option<Vec<UnlockItem>>>,
 }
 
-fn status_text(status: &str) -> String {
-    let key = match status {
-        "Pending" => "pending",
-        "Yes" => "yes",
-        "No" => "no",
-        "Failed" => "failed",
-        "Risky" => "risky",
-        "Completed" => "completed",
-        "Disallowed ISP" => "disallowedIsp",
-        "Originals Only" => "originalsOnly",
-        "No (IP Banned By Disney+)" => "noDisney",
-        "Unsupported Country/Region" => "unsupportedRegion",
-        "Failed (Network Connection)" => "failedNetwork",
-        _ => return status.to_string(),
-    };
-    tr(&format!("tests.statuses.test.{key}"), status)
+fn status_text(status: &str) -> gpui::SharedString {
+    match status {
+        "Pending" => t!("tests.statuses.test.pending"),
+        "Yes" => t!("tests.statuses.test.yes"),
+        "No" => t!("tests.statuses.test.no"),
+        "Failed" => t!("tests.statuses.test.failed"),
+        "Risky" => t!("tests.statuses.test.risky"),
+        "Completed" => t!("tests.statuses.test.completed"),
+        "Disallowed ISP" => t!("tests.statuses.test.disallowedIsp"),
+        "Originals Only" => t!("tests.statuses.test.originalsOnly"),
+        "No (IP Banned By Disney+)" => t!("tests.statuses.test.noDisney"),
+        "Unsupported Country/Region" => t!("tests.statuses.test.unsupportedRegion"),
+        "Failed (Network Connection)" => t!("tests.statuses.test.failedNetwork"),
+        _ => status.to_owned().into(),
+    }
 }
 
 fn merge_cached(items: &mut [UnlockItem], cached: Vec<UnlockItem>) {
@@ -59,7 +60,7 @@ fn merge_cached(items: &mut [UnlockItem], cached: Vec<UnlockItem>) {
 
 impl Unlock {
     pub(super) fn new(cx: &mut Context<Self>) -> Self {
-        let mut items = cmd::get_unlock_items();
+        let mut items = phoenix_media_unlock::default_unlock_items();
         items.sort_by(|a, b| a.name.cmp(&b.name));
         run(
             cx,
@@ -113,7 +114,7 @@ impl Unlock {
         let target = name.clone();
         run(
             cx,
-            async move { cmd::check_media_unlock_item(target).await.map_err(anyhow::Error::msg) },
+            async move { feat::check_media_unlock_item(&target).await },
             move |this, result, _| {
                 this.checking.remove(&name);
                 match result {
@@ -135,7 +136,9 @@ impl Unlock {
         self.batch = true;
         self.checking.extend(self.items.iter().map(|i| i.name.clone()));
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
-        let check = tokio::spawn(cmd::check_media_unlock(sender));
+        let check = tokio::spawn(feat::check_media_unlock(move |item| {
+            let _ = sender.send(item);
+        }));
         cx.spawn(async move |this, cx| {
             while let Some(item) = receiver.recv().await {
                 if this
@@ -153,7 +156,7 @@ impl Unlock {
                 view.batch = false;
                 view.checking.clear();
                 match result {
-                    Ok(Ok(_)) => {
+                    Ok(Ok(())) => {
                         let _ = view.cache.send(Some(view.items.clone()));
                     }
                     Ok(Err(err)) => error(err),
@@ -240,8 +243,8 @@ impl Unlock {
         // Working services stay quiet, so the others stand out.
         let quiet = matches!(outcome, Outcome::Available | Outcome::Untested);
         let text = status_text(&item.status);
-        let hint = match &item.check_time {
-            Some(time) => format!("{text}  ·  {time}"),
+        let hint: gpui::SharedString = match &item.check_time {
+            Some(time) => format!("{text}  ·  {time}").into(),
             None => text.clone(),
         };
         let title = div()
@@ -253,7 +256,7 @@ impl Unlock {
         let status = div()
             .id(("unlock-status", index))
             .truncate()
-            .text_size(px(13.))
+            .text_size(px(style::TEXT_MD))
             .line_height(px(20.))
             .text_color(if quiet { t.muted_foreground } else { t.foreground })
             .child(text)
@@ -264,12 +267,16 @@ impl Unlock {
             row()
                 .gap(px(6.))
                 .when(!flag.is_empty(), |d| {
-                    d.child(div().text_size(px(15.)).child(super::kit::name(flag.to_owned())))
+                    d.child(
+                        div()
+                            .text_size(px(style::TEXT_LG))
+                            .child(super::kit::name(flag.to_owned())),
+                    )
                 })
                 .child(code.to_owned())
         });
         let name = item.name.clone();
-        let label = format!("{} {name}", tr("tests.components.item.actions.test", "Test"));
+        let label = format!("{} {name}", t!("tests.components.item.actions.test"));
         let retest = Button::new(("media-check", index))
             .ghost()
             .small()
@@ -282,7 +289,7 @@ impl Unlock {
             .tooltip(label)
             .map(|button| {
                 if checking {
-                    button.child(Spinner::new().small())
+                    button.child(kit::spinner(t.muted_foreground).size_3p5())
                 } else {
                     button.child(material("RefreshRounded", 18., t.muted_foreground))
                 }
@@ -328,9 +335,13 @@ impl Unlock {
         let count = |keep: fn(Outcome) -> bool| self.items.iter().filter(|i| keep(Outcome::of(&i.status))).count();
         let total = count(|outcome| outcome != Outcome::Untested);
         (total > 0).then(|| {
-            tr("tests.unlock.page.summary", "{{count}} of {{total}} available")
-                .replace("{{count}}", &count(|outcome| outcome == Outcome::Available).to_string())
-                .replace("{{total}}", &total.to_string())
+            format::template(
+                &t!("tests.unlock.page.summary"),
+                &[
+                    ("{{count}}", &count(|outcome| outcome == Outcome::Available).to_string()),
+                    ("{{total}}", &total.to_string()),
+                ],
+            )
         })
     }
 }
@@ -340,16 +351,19 @@ impl Render for Unlock {
         let fit = Fit::new(window.viewport_size().width);
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
         let caption = if self.batch {
-            tr("tests.unlock.page.actions.testing", "Testing…")
+            t!("tests.unlock.page.actions.testing")
         } else {
-            tr("tests.page.actions.testAll", "Test all")
+            t!("tests.page.actions.testAll")
         };
         let actions = Button::new("check-all")
             .primary()
             .small()
+            .accessibility_label(caption.clone())
             .h(px(31.))
             .rounded(px(4.))
             .px(px(10.))
+            .disabled(self.loading || !self.checking.is_empty())
+            .when(self.batch, kit::loading_button)
             .child(
                 row()
                     .gap(px(8.))
@@ -359,8 +373,6 @@ impl Render for Unlock {
                     })
                     .child(caption.to_uppercase()),
             )
-            .loading(self.batch)
-            .disabled(self.loading || !self.checking.is_empty())
             .on_click(cx.listener(|view, _, _, cx| view.check_all(cx)));
         let (surface, divider) = (cx.theme().background, cx.theme().foreground.opacity(0.06));
         let size = self.items.len().div_ceil(fit.panels).max(1);
@@ -369,7 +381,7 @@ impl Render for Unlock {
                 .flex_1()
                 .min_w_0()
                 .gap_0()
-                .rounded(px(8.))
+                .rounded(px(style::RADIUS_MD))
                 .bg(surface)
                 .children(items.iter().enumerate().map(|(i, item)| {
                     self.entry(n * size + i, item, fit, &today, cx)
@@ -381,14 +393,16 @@ impl Render for Unlock {
                 .pl(px(10.))
                 .pr(px(18.))
                 .py(px(10.))
-                .gap(px(6.))
-                .children(
-                    self.summary()
-                        .map(|text| muted(text, cx).px(px(14.)).text_size(px(13.)).line_height(px(20.))),
-                )
+                .gap(px(style::RADIUS_SM))
+                .children(self.summary().map(|text| {
+                    muted(text, cx)
+                        .px(px(14.))
+                        .text_size(px(style::TEXT_MD))
+                        .line_height(px(20.))
+                }))
                 .child(row().items_start().gap(px(12.)).children(panels)),
         );
-        page(tr("tests.unlock.page.title", "Unlock Test"), actions, body, cx)
+        page(t!("tests.unlock.page.title"), actions, body, cx)
     }
 }
 

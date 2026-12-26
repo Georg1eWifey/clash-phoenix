@@ -85,9 +85,7 @@
         "unknown": "Desconhecido"
       },
       "errors": {
-        "load": "Falha ao obter informações de IP",
-        "loadWithDetails": "Falha ao obter informações de IP: {{message}}",
-        "noServices": "Nenhum serviço de detecção de IP disponível"
+        "load": "Falha ao obter informações de IP"
       }
     },
     "currentProxy": {
@@ -135,12 +133,10 @@
       "patterns": {
         "minutes": "{{time}} minutos"
       },
-      "unknownTime": "Horário desconhecido",
       "chartStyles": {
         "smooth": "Suave",
         "linear": "Linear"
-      },
-      "diagnostics": "Pontos: {{points}} | Agrupados: {{compressed}} | FPS: {{fps}}"
+      }
     },
     "clashMode": {
       "errors": {

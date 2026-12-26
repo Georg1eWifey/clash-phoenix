@@ -430,14 +430,8 @@ mod tests {
             "8192",
             "not found",
         ] {
-            filters.push(Filter::Plain {
-                query: query.to_lowercase(),
-                case_sensitive: false,
-            });
-            filters.push(Filter::Plain {
-                query: query.to_owned(),
-                case_sensitive: true,
-            });
+            filters.push(Filter::plain(query, false));
+            filters.push(Filter::plain(query, true));
         }
         for pattern in [
             "^$",
@@ -458,19 +452,14 @@ mod tests {
                 .map(|(i, _)| i)
                 .collect();
             let label = match &filter {
-                Filter::Plain { query, case_sensitive } => format!("{query:?}, case sensitive: {case_sensitive}"),
+                Filter::Plain {
+                    query, case_sensitive, ..
+                } => format!("{query:?}, case sensitive: {case_sensitive}"),
                 Filter::Pattern(pattern) => pattern.to_string(),
                 Filter::All | Filter::Invalid => String::new(),
             };
             assert!(book.search(&filter) == expected, "{label}");
         }
-        assert!(
-            RuleBook::default()
-                .search(&Filter::Plain {
-                    query: "a".into(),
-                    case_sensitive: false
-                })
-                .is_empty()
-        );
+        assert!(RuleBook::default().search(&Filter::plain("a", false)).is_empty());
     }
 }

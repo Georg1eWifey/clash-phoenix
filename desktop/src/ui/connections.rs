@@ -7,12 +7,16 @@ use table::Grid;
 const TABLE_VIEW: Preference<bool> = Preference::new("connections.table");
 
 use super::{
-    kit::{button, card, column, empty, error, icon_button, material, muted, notice, page, row, run, tr},
+    format,
+    kit::{button, card, column, empty, error, icon_button, material, muted, notice, page, row, run},
+    locale::t,
     quick_rule::{Dismiss, QuickRule},
     search::{Filter, Search},
-    streams::{bytes, format_bytes, subscribe},
+    streams::subscribe_connections,
+    style,
 };
 use crate::core::handle::Handle;
+use crate::utils::connections_stream::ConnectionFrame as Frame;
 use gpui::{
     AnyElement, AppContext as _, ClipboardItem, Context, Div, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Task, Window, div,
@@ -24,7 +28,7 @@ use gpui_component::{
     menu::{DropdownMenu as _, PopupMenuItem},
     scroll::ScrollableElement as _,
 };
-use phoenix_mihomo::models::{Connection, Connections as Frame};
+use phoenix_mihomo::models::Connection;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     ops::Range,
@@ -39,13 +43,17 @@ struct Transfer {
     connection: Arc<Connection>,
     down: u64,
     up: u64,
-    started: i64,
+    started: Option<i64>,
 }
 
 impl Transfer {
-    fn received(connection: Connection, previous: Option<&Self>, seconds: Option<f64>) -> Self {
+    fn received(connection: Arc<Connection>, previous: Option<&Self>, seconds: Option<f64>) -> Self {
         let started = previous.map_or_else(
-            || chrono::DateTime::parse_from_rfc3339(&connection.start).map_or(0, |stamp| stamp.timestamp_micros()),
+            || {
+                chrono::DateTime::parse_from_rfc3339(&connection.start)
+                    .ok()
+                    .map(|time| time.timestamp_micros())
+            },
             |old| old.started,
         );
         let (down, up) = match (previous, seconds) {
@@ -59,8 +67,8 @@ impl Transfer {
             _ => (0, 0),
         };
         let connection = match previous {
-            Some(previous) if *previous.connection == connection => Arc::clone(&previous.connection),
-            _ => Arc::new(connection),
+            Some(previous) if previous.connection == connection => Arc::clone(&previous.connection),
+            _ => connection,
         };
         Self {
             connection,
@@ -68,6 +76,10 @@ impl Transfer {
             up,
             started,
         }
+    }
+
+    fn start_key(&self) -> i64 {
+        self.started.unwrap_or_default()
     }
 
     fn process(&self) -> &str {
@@ -137,13 +149,13 @@ struct Monitor {
 
 impl Monitor {
     /// Returns whether membership, order, or searchable/sortable metadata changed.
-    fn push(&mut self, frame: Frame, now: Instant) -> bool {
+    fn push(&mut self, frame: &Frame, now: Instant) -> bool {
         let seconds = self
             .last
             .replace(now)
             .map(|start| now.saturating_duration_since(start).as_secs_f64().max(0.05));
         self.totals = (frame.download_total, frame.upload_total);
-        let next = frame.connections.unwrap_or_default();
+        let next = &frame.connections;
         if next.len() == self.active.len()
             && next
                 .iter()
@@ -156,7 +168,7 @@ impl Monitor {
                     || old.connection.chains != new.chains
                     || old.connection.rule != new.rule
                     || old.connection.rule_payload != new.rule_payload;
-                *old = Transfer::received(new, Some(old), seconds);
+                *old = Transfer::received(Arc::clone(new), Some(old), seconds);
             }
             return changed;
         }
@@ -176,7 +188,8 @@ impl Monitor {
             } else {
                 None
             };
-            self.active.push(Transfer::received(connection, prev, seconds));
+            self.active
+                .push(Transfer::received(Arc::clone(connection), prev, seconds));
         }
         if !old.is_empty() {
             for item in previous.iter().filter(|p| old.contains_key(p.connection.id.as_str())) {
@@ -249,28 +262,27 @@ impl Field {
             Self::Network => {
                 (m.network.as_str(), m.connection_type.as_str()).cmp(&(n.network.as_str(), n.connection_type.as_str()))
             }
-            Self::Start => a.started.cmp(&b.started),
+            Self::Start => a.start_key().cmp(&b.start_key()),
             Self::Source => (&m.source_ip, &m.source_port).cmp(&(&n.source_ip, &n.source_port)),
             Self::Destination => (a.destination(), &m.destination_port).cmp(&(b.destination(), &n.destination_port)),
         }
     }
 
-    fn label(self) -> String {
-        let (key, fallback) = match self {
-            Self::Host => ("host", "Host"),
-            Self::Downloaded => return tr("shared.labels.downloaded", "Downloaded"),
-            Self::Uploaded => return tr("shared.labels.uploaded", "Uploaded"),
-            Self::Process => ("process", "Process"),
-            Self::Route => ("chains", "Chains"),
-            Self::Rule => ("rule", "Rule"),
-            Self::Down => ("dlSpeed", "DL speed"),
-            Self::Up => ("ulSpeed", "UL speed"),
-            Self::Network => ("type", "Type"),
-            Self::Source => ("source", "Source"),
-            Self::Destination => ("destination", "Destination"),
-            Self::Start => ("time", "Time"),
-        };
-        tr(&format!("connections.components.fields.{key}"), fallback)
+    fn label(self) -> gpui::SharedString {
+        match self {
+            Self::Host => t!("connections.components.fields.host"),
+            Self::Downloaded => t!("shared.labels.downloaded"),
+            Self::Uploaded => t!("shared.labels.uploaded"),
+            Self::Process => t!("connections.components.fields.process"),
+            Self::Route => t!("connections.components.fields.chains"),
+            Self::Rule => t!("connections.components.fields.rule"),
+            Self::Down => t!("connections.components.fields.dlSpeed"),
+            Self::Up => t!("connections.components.fields.ulSpeed"),
+            Self::Network => t!("connections.components.fields.type"),
+            Self::Source => t!("connections.components.fields.source"),
+            Self::Destination => t!("connections.components.fields.destination"),
+            Self::Start => t!("connections.components.fields.time"),
+        }
     }
 
     fn text(self, transfer: &Transfer) -> String {
@@ -278,8 +290,8 @@ impl Field {
         let m = &c.metadata;
         match self {
             Self::Host => address(transfer.host(), &m.destination_port),
-            Self::Downloaded => bytes(c.download),
-            Self::Uploaded => bytes(c.upload),
+            Self::Downloaded => format::bytes(c.download),
+            Self::Uploaded => format::bytes(c.upload),
             Self::Process => transfer.process().to_owned(),
             Self::Route => c
                 .chains
@@ -295,17 +307,24 @@ impl Field {
                     format!("{} · {}", c.rule, c.rule_payload)
                 }
             }
-            Self::Down => format!("{}/s", bytes(transfer.down)),
-            Self::Up => format!("{}/s", bytes(transfer.up)),
+            Self::Down => format::speed(transfer.down),
+            Self::Up => format::speed(transfer.up),
             Self::Network => format!("{} · {}", m.network.as_str().to_uppercase(), m.connection_type.as_str()),
             Self::Source => address(&m.source_ip, &m.source_port),
             Self::Destination => address(transfer.destination(), &m.destination_port),
-            Self::Start => chrono::DateTime::parse_from_rfc3339(&c.start).map_or_else(
-                |_| c.start.clone(),
-                |time| time.with_timezone(&chrono::Local).format("%H:%M:%S").to_string(),
-            ),
+            Self::Start => transfer
+                .started
+                .and_then(chrono::DateTime::from_timestamp_micros)
+                .map_or_else(
+                    || c.start.clone(),
+                    |time| time.with_timezone(&chrono::Local).format("%H:%M:%S").to_string(),
+                ),
         }
     }
+}
+
+fn close_label() -> gpui::SharedString {
+    t!("connections.components.actions.closeConnection")
 }
 
 fn address(ip: &str, port: &str) -> String {
@@ -330,6 +349,7 @@ enum Tab {
 }
 
 pub(super) struct Connections {
+    proxy_source: super::ProxySource,
     monitor: Monitor,
     search: Entity<Search>,
     filter: Filter,
@@ -357,7 +377,7 @@ impl Connections {
         }
     }
 
-    pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(proxy_source: super::ProxySource, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| Search::new(window, cx));
         cx.subscribe(&search, |view, _, filter: &Filter, cx| {
             view.filter = filter.clone();
@@ -373,6 +393,7 @@ impl Connections {
         });
         cx.subscribe(&grid, Grid::event).detach();
         Self {
+            proxy_source,
             monitor: Monitor::default(),
             search,
             filter: Filter::All,
@@ -403,7 +424,7 @@ impl Connections {
         if !snapshot.running() {
             self.stream = None;
             if self.running {
-                self.monitor.push(Frame::default(), Instant::now());
+                self.monitor.push(&Frame::default(), Instant::now());
             }
             self.running = false;
             self.rebuild(cx);
@@ -414,33 +435,29 @@ impl Connections {
             return;
         }
         self.monitor.last = None;
-        self.stream = Some(subscribe(
-            cx,
-            "/connections",
-            |frame: Frame| Some((frame, Instant::now())),
-            |this, (frame, now), cx| {
-                let changed = this.monitor.push(frame, now);
-                if let Some(detail) = &mut this.detailed
-                    && let Some(live) = this.monitor.active.iter().find(|t| {
+        self.stream = Some(subscribe_connections(cx, |this, frame, cx| {
+            let changed = this.monitor.push(frame, frame.received_at);
+            if let Some(detail) = &mut this.detailed
+                && let Some(live) =
+                    this.monitor.active.iter().find(|t| {
                         t.connection.id == detail.connection.id && t.connection.start == detail.connection.start
                     })
-                {
-                    detail.clone_from(live);
-                }
-                if this.tab == Tab::Usage {
-                    if changed {
-                        cx.notify();
-                    }
-                } else if changed || (this.tab == Tab::Active && this.sorting(cx).0.traffic()) {
-                    this.rebuild(cx);
-                } else {
-                    if this.table && this.tab == Tab::Active {
-                        this.grid.update(cx, |_, cx| cx.notify());
-                    }
+            {
+                detail.clone_from(live);
+            }
+            if this.tab == Tab::Usage {
+                if changed {
                     cx.notify();
                 }
-            },
-        ));
+            } else if changed || (this.tab == Tab::Active && this.sorting(cx).0.traffic()) {
+                this.rebuild(cx);
+            } else {
+                if this.table && this.tab == Tab::Active {
+                    this.grid.update(cx, |_, cx| cx.notify());
+                }
+                cx.notify();
+            }
+        }));
     }
 
     pub(super) fn stop(&mut self) {
@@ -503,7 +520,7 @@ impl Connections {
             let order = field.compare(left, right);
             let order = if descending { order.reverse() } else { order };
             order
-                .then_with(|| right.started.cmp(&left.started))
+                .then_with(|| right.start_key().cmp(&left.start_key()))
                 .then_with(|| left.connection.id.cmp(&right.connection.id))
         });
         self.visible = visible;
@@ -559,7 +576,7 @@ impl Connections {
     }
 
     fn open_rule(&mut self, connection: Arc<Connection>, window: &mut Window, cx: &mut Context<Self>) {
-        let editor = cx.new(|cx| QuickRule::new(connection, window, cx));
+        let editor = cx.new(|cx| QuickRule::new(connection, self.proxy_source.clone(), window, cx));
         cx.subscribe(&editor, |view, _, _: &Dismiss, cx| {
             view.editing = None;
             view.detailed = None;
@@ -582,7 +599,7 @@ impl Connections {
         let fields = [
             (Field::Host.label(), Field::Host.text(transfer)),
             (
-                tr("connections.components.fields.sniffHost", "Sniffed host"),
+                t!("connections.components.fields.sniffHost"),
                 if c.metadata.sniff_host == c.metadata.host {
                     String::new()
                 } else {
@@ -599,12 +616,12 @@ impl Connections {
             (Field::Rule.label(), Field::Rule.text(transfer)),
             ("DNS".into(), c.metadata.dns_mode.as_str().to_owned()),
             ("Inbound".into(), c.metadata.inbound_name.clone()),
-            (tr("shared.labels.downloaded", "Downloaded"), bytes(c.download)),
-            (tr("shared.labels.uploaded", "Uploaded"), bytes(c.upload)),
+            (t!("shared.labels.downloaded"), format::bytes(c.download)),
+            (t!("shared.labels.uploaded"), format::bytes(c.upload)),
             (Field::Start.label(), c.start.clone()),
             ("ID".into(), id.clone()),
         ];
-        let back = button("back", tr("shared.actions.close", "Close")).on_click(cx.listener(|view, _, _, cx| {
+        let back = button("back", t!("shared.actions.close")).on_click(cx.listener(|view, _, _, cx| {
             view.detailed = None;
             cx.notify();
         }));
@@ -616,7 +633,7 @@ impl Connections {
                     .flex_wrap()
                     .justify_end()
                     .child(
-                        button("quick-rule", tr("connections.ruleDialog.entry", "Configure rule…"))
+                        button("quick-rule", t!("connections.ruleDialog.entry"))
                             .primary()
                             .on_click(cx.listener(move |view, _, window, cx| {
                                 view.open_rule(Arc::clone(&rule_target), window, cx)
@@ -624,12 +641,9 @@ impl Connections {
                     )
                     .when(open, |d| {
                         d.child(
-                            button(
-                                "close-one",
-                                tr("connections.components.actions.closeConnection", "Close connection"),
-                            )
-                            .disabled(self.closing_all || self.closing.contains(&id))
-                            .on_click(cx.listener(move |view, _, _, cx| view.disconnect(id.clone(), cx))),
+                            button("close-one", close_label())
+                                .disabled(self.closing_all || self.closing.contains(&id))
+                                .on_click(cx.listener(move |view, _, _, cx| view.disconnect(id.clone(), cx))),
                         )
                     }),
             )
@@ -663,32 +677,28 @@ impl Connections {
 
     fn toolbar(&self, width: f32, cx: &Context<Self>) -> Div {
         let totals = self.monitor.totals;
-        let format = |num| {
-            let (value, unit) = format_bytes(num);
-            format!("{value}{unit}")
-        };
         let compact = width < 1000.;
-        let total = |name: String, symbol, value, color| {
+        let total = |name: gpui::SharedString, symbol, value, color| {
             row()
                 .gap(px(5.))
-                .text_size(px(13.))
+                .text_size(px(style::TEXT_MD))
                 .text_color(color)
                 .flex_shrink_0()
                 .child(material(symbol, 16., color))
                 .when(!compact, |r| r.child(name))
-                .child(format(value))
+                .child(format::traffic(value))
         };
         row()
             .gap(px(if compact { 8. } else { 16. }))
             .when(width >= 625., |d| {
                 d.child(total(
-                    tr("shared.labels.downloaded", "Downloaded"),
+                    t!("shared.labels.downloaded"),
                     "ArrowDownwardRounded",
                     totals.0,
                     cx.theme().primary,
                 ))
                 .child(total(
-                    tr("shared.labels.uploaded", "Uploaded"),
+                    t!("shared.labels.uploaded"),
                     "ArrowUpwardRounded",
                     totals.1,
                     cx.theme().secondary,
@@ -703,9 +713,9 @@ impl Connections {
                         "TableChartRounded"
                     },
                     if self.table {
-                        tr("shared.actions.listView", "List view")
+                        t!("shared.actions.listView")
                     } else {
-                        tr("shared.actions.tableView", "Table view")
+                        t!("shared.actions.tableView")
                     },
                     cx,
                 )
@@ -717,12 +727,12 @@ impl Connections {
                 })),
             )
             .child(
-                button("close-all", tr("shared.actions.closeAll", "Close all").to_uppercase())
+                button("close-all", t!("shared.actions.closeAll").to_uppercase())
                     .primary()
                     .rounded(px(4.))
                     .h(px(31.))
                     .min_w(px(86.))
-                    .text_size(px(13.))
+                    .text_size(px(style::TEXT_MD))
                     .disabled(self.closing_all || self.monitor.active.is_empty())
                     .on_click(cx.listener(|view, _, _, cx| {
                         if !view.monitor.active.is_empty() {
@@ -782,13 +792,13 @@ impl Connections {
                 menu
             });
         let sort_label = |sort| match sort {
-            Sort::Recent => tr("connections.components.order.default", "Default"),
-            Sort::Download => tr("connections.components.order.downloadSpeed", "Download speed"),
-            Sort::Upload => tr("connections.components.order.uploadSpeed", "Upload speed"),
+            Sort::Recent => t!("connections.components.order.default"),
+            Sort::Download => t!("connections.components.order.downloadSpeed"),
+            Sort::Upload => t!("connections.components.order.uploadSpeed"),
         };
         let handle = cx.weak_entity();
         let sort = self.sort;
-        let order = picker("sort-select", sort_label(sort)).dropdown_menu(move |mut menu, _, _| {
+        let order = picker("sort-select", sort_label(sort).to_string()).dropdown_menu(move |mut menu, _, _| {
             for choice in [Sort::Recent, Sort::Download, Sort::Upload] {
                 let handle = handle.clone();
                 menu = menu.item(PopupMenuItem::new(sort_label(choice)).checked(choice == sort).on_click(
@@ -815,13 +825,13 @@ impl Connections {
                 [
                     (
                         Tab::Active,
-                        format!("{} {active}", tr("connections.components.actions.active", "Active")),
+                        format!("{} {active}", t!("connections.components.actions.active")),
                     ),
                     (
                         Tab::Closed,
-                        format!("{} {closed}", tr("connections.components.actions.closed", "Closed")),
+                        format!("{} {closed}", t!("connections.components.actions.closed")),
                     ),
-                    (Tab::Usage, tr("connections.usage.title", "Usage")),
+                    (Tab::Usage, t!("connections.usage.title").to_string()),
                 ]
                 .into_iter()
                 .map(|(tab, title)| {
@@ -838,7 +848,7 @@ impl Connections {
                         )
                         .rounded(px(0.))
                         .h(px(30.))
-                        .text_size(px(13.))
+                        .text_size(px(style::TEXT_MD))
                         .px(px(10.))
                         .on_click(cx.listener(move |view, _, _, cx| {
                             view.tab = tab;
@@ -871,7 +881,7 @@ impl Connections {
                     icon_button(
                         "columns",
                         "ViewColumnRounded",
-                        tr("connections.components.columnManager.title", "Columns"),
+                        t!("connections.components.columnManager.title"),
                         cx,
                     )
                     .on_click(cx.listener(|view, _, _, cx| {
@@ -901,7 +911,7 @@ impl Connections {
                     }),
             )
             .child(
-                button("reset-columns", tr("shared.actions.resetToDefault", "Reset to default"))
+                button("reset-columns", t!("shared.actions.resetToDefault"))
                     .ghost()
                     .on_click(cx.listener(|view, _, _, cx| view.toggle_column(None, cx))),
             )
@@ -941,9 +951,9 @@ impl Connections {
                     .child(
                         div()
                             .text_color(cx.theme().primary)
-                            .child(format!("↓ {}/s", bytes(item.down))),
+                            .child(format!("↓ {}", format::speed(item.down))),
                     )
-                    .child(muted(format!("↑ {}/s", bytes(item.up)), cx)),
+                    .child(muted(format!("↑ {}", format::speed(item.up)), cx)),
             );
         Some(
             row()
@@ -960,7 +970,7 @@ impl Connections {
                     d.child(
                         button(("disconnect", n), "×")
                             .ghost()
-                            .tooltip(tr("connections.components.actions.closeConnection", "Close connection"))
+                            .tooltip(close_label())
                             .disabled(self.closing_all || self.closing.contains(&id))
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 cx.stop_propagation();
@@ -987,7 +997,7 @@ impl Render for Connections {
         }
         if self.tab == Tab::Usage {
             return page(
-                tr("connections.page.title", "Connections"),
+                t!("connections.page.title"),
                 div(),
                 column()
                     .size_full()
@@ -1010,7 +1020,7 @@ impl Render for Connections {
                         .justify_end()
                         .child(muted("Disconnect all active connections?", cx))
                         .child(
-                            button("cancel-close", tr("shared.actions.cancel", "Cancel")).on_click(cx.listener(
+                            button("cancel-close", t!("shared.actions.cancel")).on_click(cx.listener(
                                 |this, _, _, cx| {
                                     this.confirm_close = false;
                                     cx.notify();
@@ -1018,7 +1028,7 @@ impl Render for Connections {
                             )),
                         )
                         .child(
-                            button("confirm-close", tr("shared.actions.confirm", "Confirm"))
+                            button("confirm-close", t!("shared.actions.confirm"))
                                 .danger()
                                 .on_click(cx.listener(|view, _, _, cx| view.close_all(cx))),
                         ),
@@ -1035,7 +1045,7 @@ impl Render for Connections {
                     .when(count > 0 && self.table, |d| {
                         d.child(
                             DataTable::new(&self.grid)
-                                .accessibility_label(tr("connections.page.title", "Connections"))
+                                .accessibility_label(t!("connections.page.title"))
                                 .bordered(false)
                                 .header_row_height(px(36.)),
                         )
@@ -1055,23 +1065,17 @@ impl Render for Connections {
                     }),
             )
             .when(self.tab == Tab::Closed && count > 0, |d| {
-                d.child(
-                    div().absolute().bottom_4().right_4().child(
-                        icon_button(
-                            "clear-closed",
-                            "DeleteForeverRounded",
-                            tr("shared.actions.clear", "Clear"),
-                            cx,
-                        )
-                        .on_click(cx.listener(|view, _, _, cx| {
+                d.child(div().absolute().bottom_4().right_4().child(
+                    icon_button("clear-closed", "DeleteForeverRounded", t!("shared.actions.clear"), cx).on_click(
+                        cx.listener(|view, _, _, cx| {
                             view.monitor.closed.clear();
                             view.rebuild(cx);
-                        })),
+                        }),
                     ),
-                )
+                ))
             });
         page(
-            tr("connections.page.title", "Connections"),
+            t!("connections.page.title"),
             self.toolbar(window.viewport_size().width.into(), cx),
             body,
             cx,
@@ -1087,16 +1091,41 @@ mod tests {
 
     fn frame(ids: std::ops::Range<usize>, bytes: u64) -> Frame {
         Frame {
-            connections: Some(
-                ids.map(|id| Connection {
-                    id: id.to_string(),
-                    download: bytes,
-                    ..Default::default()
+            connections: ids
+                .map(|id| {
+                    Arc::new(Connection {
+                        id: id.to_string(),
+                        download: bytes,
+                        ..Default::default()
+                    })
                 })
                 .collect(),
-            ),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn start_uses_the_parsed_time_and_preserves_invalid_values() {
+        let transfer = |start: &str| {
+            Transfer::received(
+                Arc::new(Connection {
+                    start: start.to_owned(),
+                    ..Default::default()
+                }),
+                None,
+                None,
+            )
+        };
+        let epoch = transfer("1970-01-01T01:00:00+01:00");
+        assert_eq!(epoch.start_key(), 0);
+        assert_eq!(
+            Field::Start.text(&epoch),
+            chrono::DateTime::UNIX_EPOCH
+                .with_timezone(&chrono::Local)
+                .format("%H:%M:%S")
+                .to_string()
+        );
+        assert_eq!(Field::Start.text(&transfer("unknown")), "unknown");
     }
 
     #[test]
@@ -1104,26 +1133,23 @@ mod tests {
         let mut connection = Connection::default();
         connection.metadata.sniff_host = "sniffed.example.org".into();
         connection.metadata.destination_ip = "192.0.2.1".into();
-        let mut item = Transfer::received(connection, None, None);
+        let mut item = Transfer::received(Arc::new(connection), None, None);
         assert_eq!(item.host(), "sniffed.example.org");
         Arc::get_mut(&mut item.connection).unwrap().metadata.host = "explicit.example.org".into();
         assert_eq!(item.host(), "explicit.example.org");
-        assert!(item.matches(&Filter::Plain {
-            query: "sniffed".into(),
-            case_sensitive: false
-        }));
+        assert!(item.matches(&Filter::plain("sniffed", false)));
     }
 
     #[test]
     fn follows_ids_across_reordering_and_bounds_closed_history() {
         let mut monitor = Monitor::default();
         let now = Instant::now();
-        monitor.push(frame(0..504, 30), now);
-        monitor.push(frame(503..505, 80), now + Duration::from_secs(2));
+        monitor.push(&frame(0..504, 30), now);
+        monitor.push(&frame(503..505, 80), now + Duration::from_secs(2));
         assert_eq!(monitor.active[0].down, 25);
         assert_eq!(monitor.active[1].down, 0);
         assert_eq!(monitor.closed.len(), CLOSED_LIMIT);
-        monitor.push(frame(503..504, 1), now + Duration::from_secs(3));
+        monitor.push(&frame(503..504, 1), now + Duration::from_secs(3));
         assert_eq!(monitor.active[0].down, 0);
         assert_eq!(
             monitor.closed.back().map(|item| item.connection.id.as_str()),

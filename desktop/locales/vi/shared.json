@@ -7,13 +7,11 @@
     "delete": "Xoá",
     "edit": "Sửa",
     "new": "Mới",
-    "enable": "Bật",
     "upgrade": "Nâng cấp",
     "restart": "Khởi động lại",
     "resetToDefault": "Đặt lại về mặc định",
     "refresh": "Làm mới",
     "retry": "Thử lại",
-    "refreshPage": "Tải lại trang",
     "showDetails": "Hiện chi tiết",
     "hideDetails": "Ẩn chi tiết",
     "listView": "Dạng danh sách",
@@ -32,7 +30,6 @@
   "labels": {
     "updateAt": "Cập nhật lúc",
     "timeout": "Thời gian chờ",
-    "icon": "Biểu tượng",
     "name": "Tên",
     "readOnly": "Chỉ đọc",
     "expireTime": "Thời điểm hết hạn",
@@ -40,7 +37,6 @@
     "usedTotal": "Đã dùng / Tổng",
     "from": "Từ",
     "password": "Mật khẩu",
-    "retryAttempts": "Số lần thử lại",
     "downloaded": "Đã tải về",
     "uploaded": "Đã tải lên",
     "unsaved": "Chưa lưu"
@@ -48,7 +44,6 @@
   "statuses": {
     "enabled": "Đã bật",
     "disabled": "Đã tắt",
-    "saving": "Đang lưu...",
     "empty": "Trống",
     "loading": "Đang tải...",
     "unsaved": "Thay đổi chưa lưu",
@@ -86,19 +81,7 @@
   },
   "feedback": {
     "errors": {
-      "unexpected": "Đã xảy ra sự cố",
-      "label": "Lỗi",
-      "unknown": "Lỗi không xác định",
-      "details": "Chi tiết lỗi",
-      "stack": "Ngăn xếp lỗi",
-      "trafficUnavailable": "Dữ liệu lưu lượng không khả dụng",
-      "operationFailed": "Thao tác thất bại",
-      "trafficStats": "Lỗi thống kê lưu lượng",
-      "trafficStatsDescription": "Thành phần thống kê lưu lượng gặp lỗi và đã bị tắt để tránh ứng dụng bị treo."
-    },
-    "notices": {
-      "raw": "{{message}}",
-      "prefixedRaw": "{{prefix}} {{message}}"
+      "label": "Lỗi"
     },
     "notifications": {
       "importSuccess": "Đã nhập cấu hình thành công",
@@ -110,8 +93,7 @@
       "common": {
         "copySuccess": "Sao chép thành công",
         "saveSuccess": "Đã lưu cấu hình thành công",
-        "saveFailed": "Không lưu được cấu hình",
-        "refreshFailed": "Làm mới thất bại; đang hiển thị giá trị tải gần nhất"
+        "saveFailed": "Không lưu được cấu hình"
       }
     },
     "validation": {
@@ -140,7 +122,6 @@
   "filters": {
     "logLevels": {
       "all": "TẤT CẢ",
-      "debug": "DEBUG",
       "info": "INFO",
       "warn": "WARN",
       "error": "ERROR"

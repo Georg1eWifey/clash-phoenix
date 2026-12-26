@@ -1,7 +1,8 @@
 //! Window buttons and drag areas in place of the Windows title bar.
 //!
-//! Windows is told what each area is, so snap layouts, double-click to maximize, the system menu
-//! and closing to the tray all stay native. Other systems keep their own title bar.
+//! Windows is told what each area is, so dragging to snap, double-click to maximize, the system menu
+//! and closing to the tray all stay native. The maximize button is the exception: naming it to
+//! Windows opens the snap layouts flyout over the page. Other systems keep their own title bar.
 
 /// Space the page header leaves for the window buttons.
 pub(super) const WIDTH: f32 = if cfg!(windows) { BUTTON * 3. + EDGE } else { 0. };
@@ -23,7 +24,7 @@ pub(super) const fn drag<E: gpui::InteractiveElement>(area: E) -> E {
 
 #[cfg(windows)]
 pub(super) fn controls(window: &mut gpui::Window, cx: &mut gpui::App) -> impl gpui::IntoElement + use<> {
-    use super::{kit, locale::tr, motion};
+    use super::{kit, locale::t, motion};
     use crate::utils::window_manager::WindowManager;
     use gpui::{
         InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
@@ -33,17 +34,21 @@ pub(super) fn controls(window: &mut gpui::Window, cx: &mut gpui::App) -> impl gp
 
     let dialog = window.has_active_dialog(cx);
     let (resize, resize_label) = if window.is_maximized() {
-        (IconName::WindowRestore, tr("shared.window.restore", "Restore"))
+        (IconName::WindowRestore, t!("shared.window.restore"))
     } else {
-        (IconName::WindowMaximize, tr("shared.window.maximize", "Maximize"))
+        (IconName::WindowMaximize, t!("shared.window.maximize"))
     };
     let theme = cx.theme();
     let (color, tint) = (theme.foreground, theme.foreground.opacity(0.12));
-    // Windows handles the mouse. Assistive technology has no pointer, so it needs an action here.
-    let button = |area, icon: IconName, label: String, tint, over, press: fn(&gpui::Window)| {
+    // Windows handles the mouse where it knows the area. Assistive technology has no pointer, so it
+    // needs an action here.
+    let button = |area, icon: IconName, label: gpui::SharedString, tint, over, press: fn(&gpui::Window)| {
         div()
             .id(icon.clone().path())
-            .window_control_area(area)
+            .map(|button| match area {
+                Some(area) => button.window_control_area(area),
+                None => button.on_click(move |_, window, _| press(window)),
+            })
             .occlude()
             .role(gpui::Role::Button)
             .aria_label(label)
@@ -73,25 +78,25 @@ pub(super) fn controls(window: &mut gpui::Window, cx: &mut gpui::App) -> impl gp
                     .right(px(EDGE))
                     .gap_0()
                     .child(button(
-                        Area::Min,
+                        Some(Area::Min),
                         IconName::WindowMinimize,
-                        tr("shared.window.minimize", "Minimize"),
+                        t!("shared.window.minimize"),
                         tint,
                         color,
                         gpui::Window::minimize_window,
                     ))
                     .child(button(
-                        Area::Max,
+                        None,
                         resize,
                         resize_label,
                         tint,
                         color,
-                        gpui::Window::zoom_window,
+                        crate::desktop::toggle_maximized,
                     ))
                     .child(button(
-                        Area::Close,
+                        Some(Area::Close),
                         IconName::WindowClose,
-                        tr("shared.actions.close", "Close"),
+                        t!("shared.actions.close"),
                         theme.danger,
                         theme.button_danger_foreground,
                         |_| WindowManager::hide_main_window(),

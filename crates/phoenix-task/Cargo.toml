@@ -10,10 +10,17 @@ platform = "portable"
 [dependencies]
 futures = { workspace = true }
 parking_lot = { workspace = true }
+thiserror = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
+criterion = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
+
+[[bench]]
+name = "draft_bench"
+path = "bench/draft_bench.rs"
+harness = false
 
 [lints]
 workspace = true

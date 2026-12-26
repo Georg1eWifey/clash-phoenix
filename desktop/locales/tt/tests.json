@@ -3,7 +3,6 @@
     "actions": {
       "testAll": "Барчасын тестлау"
     },
-    "title": "Тест",
     "description": "Тест бите һәм баш биттәге тест картасы тикшерә торган сайтлар"
   },
   "components": {
@@ -20,15 +19,11 @@
         "edit": "Тестны үзгәртү"
       },
       "fields": {
-        "url": "Тест URL-ы",
         "icon": "Иконка (URL яки SVG, мәҗбүри түгел)"
       },
       "errors": {
         "nameRequired": "Исем кертегез",
-        "urlRequired": "Тест сылтамасын кертегез",
-        "invalidSvg": "Билгә дөрес SVG түгел",
-        "uidMissing": "Тест элементы билгесе юк",
-        "saveFailed": "Тест элементын саклап булмады"
+        "urlRequired": "Тест сылтамасын кертегез"
       }
     }
   },
@@ -51,11 +46,6 @@
     "page": {
       "actions": {
         "testing": "Testing..."
-      },
-      "empty": "No unlock test items",
-      "messages": {
-        "detectionFailedWithName": "{{name}} өчен ачыклау уңышсыз булды",
-        "detectionTimeout": "Detection timeout or failed"
       },
       "title": "Unlock Test",
       "summary": "Мөмкин: {{count}} / {{total}}"

@@ -125,12 +125,18 @@ impl<E: RunStateEnv> RunStateStore<E> {
 
     /// Records readable replies; transport failures preserve the last confirmed health.
     pub async fn probe(&self) -> Result<RunState> {
+        self.probe_reply().await.map(|_| self.state())
+    }
+
+    /// [`Self::probe`] for callers that also need what the Service said about itself.
+    pub async fn probe_reply(&self) -> Result<ServiceVersionReply> {
         let reply = self
             .env
             .probe_service_version()
             .await
             .context("service readiness probe failed")?;
-        self.record_reply(&reply)
+        self.record_reply(&reply)?;
+        Ok(reply)
     }
 
     /// Retries transport failures but stops at the first readable reply, including a rejection.
@@ -264,20 +270,6 @@ impl<E: RunStateEnv> RunStateStore<E> {
         drop(state);
         self.announce();
         displaced
-    }
-
-    /// Accepts Sidecar when it is the predetermined outcome rather than a fallback.
-    pub fn accept_sidecar(&self) {
-        let mut state = self.service.lock();
-        if state.service.sidecar_allowed && state.service.pending.is_none() {
-            // Reassertion must prevent an older probe from clearing the allowance.
-            state.next_observation();
-            return;
-        }
-        state.service.allow_sidecar();
-        state.bump();
-        drop(state);
-        self.announce();
     }
 
     /// Atomically restores an allowance unless Sidecar is already allowed or the Service is ready.
@@ -542,7 +534,9 @@ mod tests {
         // Reasserting an existing allowance must stop an older probe from clearing it.
         let store = with_env(FakeEnv::new());
         store.observe(ServiceHealth::VersionMismatch);
-        store.accept_sidecar();
+        store
+            .allow_sidecar_for_session()
+            .expect("the Service cannot take the core");
         let reservation = store.reserve_health_observation();
 
         assert!(!store.restore_sidecar_allowance(), "the allowance is already there");
@@ -614,7 +608,9 @@ mod tests {
         // A failed Sidecar startup must not change Service health.
         let store = with_env(FakeEnv::new());
         store.observe(ServiceHealth::NotInstalled);
-        store.accept_sidecar();
+        store
+            .allow_sidecar_for_session()
+            .expect("the Service cannot take the core");
 
         assert!(store.withdraw_sidecar_allowance());
 

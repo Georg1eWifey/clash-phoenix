@@ -1,18 +1,16 @@
-use std::collections::BTreeMap;
-
 use phoenix_mihomo::models::BaseConfig;
-use phoenix_proxy_view::ProxyViewV1;
+use phoenix_mihomo::proxy_view::{ProxyMemberRef, ProxyViewV1};
 use serde_yaml_ng::{Mapping, Value};
 
-use crate::cmd::{AutoProxy, SystemProxy};
 use crate::config::{ClashInfo, DEFAULT_PAC, IVerge, mihomo_yaml};
-use crate::core::listener::{ListenerTransport, ProxyPortSettings, ToggleableProxyPort};
+use crate::core::listener::ListenerTransport;
 use network_interface::NetworkInterface;
+use sysproxy::{Autoproxy, Sysproxy};
 
+use super::form::follow;
 use super::validation::{
-    DEFAULT_DNS_HIJACK, DEFAULT_GUARD_DURATION, DEFAULT_HTTP_PORT, DEFAULT_MIXED_PORT, DEFAULT_PROXY_HOST,
-    DEFAULT_REDIR_PORT, DEFAULT_SOCKS_PORT, DEFAULT_TPROXY_PORT, DEFAULT_TUN_MTU, DEFAULT_TUN_STACK,
-    default_tun_device, format_proxy_host_for_save, normalize_bypass, normalize_controller_address, split_comma_list,
+    DEFAULT_DNS_HIJACK, DEFAULT_GUARD_DURATION, DEFAULT_PROXY_HOST, DEFAULT_TUN_STACK, default_tun_device,
+    format_proxy_host_for_save, normalize_bypass, normalize_controller_address, parse_mtu, split_comma_list,
     split_delimited_list,
 };
 
@@ -23,123 +21,160 @@ pub(super) fn default_pac() -> String {
     DEFAULT_PAC.replace("127.0.0.1:%mixed-port%", PAC_ENDPOINT)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TunnelNetwork {
-    Tcp,
-    Udp,
-    TcpUdp,
+// MARK: Declared YAML
+
+/// How a form shows and stores one YAML value.
+pub(super) trait Codec {
+    type Shown;
+    /// `None` for a value the form cannot show, which reads as the default.
+    fn read(yaml: &Value) -> Option<Self::Shown>;
+    /// `None` leaves the key out.
+    fn write(shown: &Self::Shown) -> Option<Value>;
 }
 
-impl TunnelNetwork {
-    pub(super) fn to_transports(self) -> Vec<ListenerTransport> {
-        match self {
-            Self::Tcp => vec![ListenerTransport::Tcp],
-            Self::Udp => vec![ListenerTransport::Udp],
-            Self::TcpUdp => vec![ListenerTransport::Tcp, ListenerTransport::Udp],
+macro_rules! codecs {
+    ($($(#[$meta:meta])* $name:ident -> $shown:ty { $read:expr, $write:expr })*) => {$(
+        $(#[$meta])*
+        pub(super) struct $name;
+        impl Codec for $name {
+            type Shown = $shown;
+            fn read(yaml: &Value) -> Option<$shown> { ($read)(yaml) }
+            fn write(shown: &$shown) -> Option<Value> { ($write)(shown) }
         }
+    )*};
+}
+
+codecs! {
+    Flag -> bool { Value::as_bool, |on: &bool| Some((*on).into()) }
+    Text -> String { value_to_inline_string, |text: &String| Some(text.trim().into()) }
+    /// Entries separated by commas or lines.
+    List -> String { joined, |text: &String| Some(split_comma_list(text).into()) }
+    /// A list that is not stored while it is empty.
+    OptionalList -> String { joined, |text: &String| Some(split_comma_list(text)).filter(|items| !items.is_empty()).map(Into::into) }
+    /// A list that accepts semicolons too.
+    Routes -> String { joined, |text: &String| Some(split_delimited_list(text).into()) }
+    /// Ports are stored as numbers and ranges as text.
+    Ports -> String { joined, |text: &String| {
+        let ports = split_comma_list(text).into_iter();
+        Some(ports.map(|token| token.parse::<u16>().map_or_else(|_| token.into(), Value::from)).collect())
+    } }
+    Mtu -> String {
+        |yaml: &Value| value_to_inline_string(yaml).filter(|text| text.trim().parse::<u64>().is_ok()),
+        |text: &String| parse_mtu(text).ok().map(Into::into)
     }
-
-    pub(super) fn to_yaml_names(self) -> Vec<String> {
-        match self {
-            Self::Tcp => vec!["tcp".to_owned()],
-            Self::Udp => vec!["udp".to_owned()],
-            Self::TcpUdp => vec!["tcp".to_owned(), "udp".to_owned()],
-        }
+    Policy -> String {
+        |yaml: &Value| yaml.as_mapping().map(format_assignments),
+        |text: &String| Some(parse_nameserver_policy(text).into())
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct TunDraft {
-    pub(super) stack: String,
-    pub(super) dns_mode: String,
-    pub(super) device: String,
-    pub(super) auto_route: bool,
-    pub(super) auto_redirect: bool,
-    pub(super) strict_route: bool,
-    pub(super) auto_detect_interface: bool,
-    pub(super) dns_hijack: String,
-    pub(super) mtu: String,
-    pub(super) route_exclude_address: String,
-}
-
-impl Default for TunDraft {
-    fn default() -> Self {
-        Self {
-            stack: DEFAULT_TUN_STACK.to_owned(),
-            dns_mode: String::new(),
-            device: default_tun_device().to_owned(),
-            auto_route: true,
-            auto_redirect: false,
-            strict_route: false,
-            auto_detect_interface: true,
-            dns_hijack: DEFAULT_DNS_HIJACK.to_owned(),
-            mtu: DEFAULT_TUN_MTU.to_string(),
-            route_exclude_address: String::new(),
-        }
+    Hosts -> String {
+        |yaml: &Value| yaml.as_mapping().map(format_assignments),
+        |text: &String| Some(parse_hosts(text).into())
     }
 }
+
+fn joined(yaml: &Value) -> Option<String> {
+    let items: Vec<_> = yaml.as_sequence()?.iter().filter_map(value_to_inline_string).collect();
+    Some(items.join(", "))
+}
+
+fn at<'a>(config: &'a Mapping, path: &str) -> Option<&'a Value> {
+    match path.split_once('/') {
+        Some((section, rest)) => at(config.get(section)?.as_mapping()?, rest),
+        None => config.get(path),
+    }
+}
+
+fn put(config: &mut Mapping, path: &str, value: Option<Value>) {
+    let Some((section, rest)) = path.split_once('/') else {
+        match value {
+            Some(value) => config.insert(path.into(), value),
+            None => config.remove(path),
+        };
+        return;
+    };
+    if !config.get(section).is_some_and(Value::is_mapping) {
+        config.insert(section.into(), Mapping::new().into());
+    }
+    if let Some(section) = config.get_mut(section).and_then(Value::as_mapping_mut) {
+        put(section, rest, value);
+    }
+}
+
+/// A form over a config: each member with its codec, path and default.
+macro_rules! yaml_form {
+    ($name:ident { $($field:ident: $codec:ident at $path:literal = $default:expr;)* }) => {
+        #[derive(Debug, Clone, PartialEq, Eq)]
+        pub(super) struct $name {
+            $(pub(super) $field: <$codec as Codec>::Shown),*
+        }
+
+        follow!($name { $($field),* });
+
+        impl Default for $name {
+            fn default() -> Self {
+                Self { $($field: $default.into()),* }
+            }
+        }
+
+        impl $name {
+            fn read(config: &Mapping) -> Self {
+                let defaults = Self::default();
+                Self {
+                    $($field: at(config, $path).and_then($codec::read).unwrap_or(defaults.$field)),*
+                }
+            }
+
+            fn entries(&self) -> Vec<(&'static str, Option<Value>)> {
+                vec![$(($path, $codec::write(&self.$field))),*]
+            }
+
+            pub(super) fn write(&self, config: &mut Mapping) {
+                for (path, value) in self.entries() {
+                    put(config, path, value);
+                }
+            }
+        }
+    };
+}
+
+yaml_form!(TunDraft {
+    stack: Text at "tun/stack" = DEFAULT_TUN_STACK;
+    device: Text at "tun/device" = default_tun_device();
+    auto_route: Flag at "tun/auto-route" = true;
+    route_exclude_address: Routes at "tun/route-exclude-address" = "";
+    auto_redirect: Flag at "tun/auto-redirect" = false;
+    auto_detect_interface: Flag at "tun/auto-detect-interface" = true;
+    dns_hijack: List at "tun/dns-hijack" = DEFAULT_DNS_HIJACK;
+    dns_mode: Text at "tun/dns-mode" = "";
+    strict_route: Flag at "tun/strict-route" = false;
+    mtu: Mtu at "tun/mtu" = "1500";
+});
 
 impl TunDraft {
     pub(super) fn from_mapping(config: &Mapping) -> Self {
-        let Some(tun) = config.get("tun").and_then(Value::as_mapping) else {
-            return Self::default();
-        };
-        let auto_route = map_bool(tun, "auto-route", true);
-        let raw_auto_redirect = map_bool(tun, "auto-redirect", false);
-        let auto_redirect = if cfg!(target_os = "linux") {
-            auto_route && raw_auto_redirect
-        } else {
-            false
-        };
-        let dns_hijack = tun.get("dns-hijack").and_then(Value::as_sequence).map_or_else(
-            || DEFAULT_DNS_HIJACK.to_owned(),
-            |seq| seq.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(","),
-        );
-        let route_exclude_address = tun
-            .get("route-exclude-address")
-            .and_then(Value::as_sequence)
-            .map_or_else(String::new, |seq| {
-                seq.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")
-            });
-        let mtu = map_u64(tun, "mtu").map_or_else(|| DEFAULT_TUN_MTU.to_string(), |v| v.to_string());
-        Self {
-            stack: map_string(tun, "stack").unwrap_or_else(|| DEFAULT_TUN_STACK.to_owned()),
-            dns_mode: map_string(tun, "dns-mode").unwrap_or_default(),
-            device: map_string(tun, "device").unwrap_or_else(|| default_tun_device().to_owned()),
-            auto_route,
-            auto_redirect,
-            strict_route: map_bool(tun, "strict-route", false),
-            auto_detect_interface: map_bool(tun, "auto-detect-interface", true),
-            dns_hijack,
-            mtu,
-            route_exclude_address,
-        }
+        let mut draft = Self::read(config);
+        draft.stack.make_ascii_lowercase();
+        draft.auto_redirect &= cfg!(target_os = "linux") && draft.auto_route;
+        draft
     }
 
-    pub(super) fn to_mapping(&self, mtu: u32) -> Mapping {
-        let mut tun = Mapping::new();
-        let device = if self.device.trim().is_empty() {
-            default_tun_device().to_owned()
-        } else {
-            self.device.trim().to_owned()
-        };
-        let hijack_items = split_comma_list(&self.dns_hijack);
-        let route_exclude_items = split_delimited_list(&self.route_exclude_address);
-
-        tun.insert("stack".into(), self.stack.clone().into());
-        tun.insert("device".into(), device.into());
-        tun.insert("auto-route".into(), self.auto_route.into());
-        tun.insert("route-exclude-address".into(), route_exclude_items.into());
-        #[cfg(target_os = "linux")]
-        tun.insert("auto-redirect".into(), (self.auto_route && self.auto_redirect).into());
-        tun.insert("auto-detect-interface".into(), self.auto_detect_interface.into());
-        tun.insert("dns-hijack".into(), hijack_items.into());
-        tun.insert("dns-mode".into(), self.dns_mode.clone().into());
-        tun.insert("strict-route".into(), self.strict_route.into());
-        tun.insert("mtu".into(), mtu.into());
-        tun
+    /// The config patch that stores the draft.
+    pub(super) fn to_patch(&self) -> Mapping {
+        let mut draft = self.clone();
+        if draft.device.trim().is_empty() {
+            default_tun_device().clone_into(&mut draft.device);
+        }
+        draft.auto_redirect &= draft.auto_route;
+        let mut patch = Mapping::new();
+        draft.write(&mut patch);
+        if !cfg!(target_os = "linux") {
+            put(&mut patch, "tun/auto-redirect", None);
+        }
+        patch
     }
 }
+
+// MARK: System proxy
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct SysproxyDraft {
@@ -153,28 +188,26 @@ pub(super) struct SysproxyDraft {
     pub(super) pac_content: String,
 }
 
+follow!(SysproxyDraft {
+    proxy_host,
+    use_pac,
+    enable_guard,
+    guard_duration,
+    use_default_bypass,
+    enable_bypass_check,
+    bypass,
+    pac_content,
+});
+
 impl Default for SysproxyDraft {
     fn default() -> Self {
-        Self {
-            proxy_host: DEFAULT_PROXY_HOST.to_owned(),
-            use_pac: false,
-            enable_guard: false,
-            guard_duration: DEFAULT_GUARD_DURATION.to_string(),
-            use_default_bypass: true,
-            enable_bypass_check: true,
-            bypass: String::new(),
-            pac_content: default_pac(),
-        }
+        Self::from_verge(&IVerge::default())
     }
 }
 
 impl SysproxyDraft {
     pub(super) fn from_verge(verge: &IVerge) -> Self {
-        let host = verge
-            .proxy_host
-            .as_deref()
-            .filter(|host| !host.is_empty())
-            .unwrap_or(DEFAULT_PROXY_HOST);
+        let host = proxy_host(verge);
         Self {
             proxy_host: host.to_owned(),
             use_pac: verge.proxy_auto_config.unwrap_or(false),
@@ -220,148 +253,52 @@ impl SysproxyDraft {
                 .then(|| formatted_host.into()),
             ..IVerge::default()
         };
-        let any = patch.enable_proxy_guard.is_some()
-            || patch.enable_bypass_check.is_some()
-            || patch.proxy_guard_duration.is_some()
-            || patch.system_proxy_bypass.is_some()
-            || patch.proxy_auto_config.is_some()
-            || patch.use_default_bypass.is_some()
-            || patch.pac_file_content.is_some()
-            || patch.proxy_host.is_some();
-        any.then_some(patch)
+        [
+            patch.enable_proxy_guard.is_some(),
+            patch.enable_bypass_check.is_some(),
+            patch.proxy_guard_duration.is_some(),
+            patch.system_proxy_bypass.is_some(),
+            patch.proxy_auto_config.is_some(),
+            patch.use_default_bypass.is_some(),
+            patch.pac_file_content.is_some(),
+            patch.proxy_host.is_some(),
+        ]
+        .contains(&true)
+        .then_some(patch)
     }
 }
 
+pub(super) fn proxy_server(proxy: &Sysproxy) -> String {
+    format!("{}:{}", proxy.host, proxy.port)
+}
+
+/// Whether the system uses this app as its proxy.
 pub(super) fn compute_sysproxy_indicator(
     verge: &IVerge,
-    sys_proxy: Option<&SystemProxy>,
-    auto_proxy: Option<&AutoProxy>,
+    sys_proxy: Option<&Sysproxy>,
+    auto_proxy: Option<&Autoproxy>,
     embedded_port: Option<u16>,
     displayed_mixed_port: u16,
 ) -> bool {
-    let host = verge
+    if verge.proxy_auto_config.unwrap_or(false) {
+        auto_proxy
+            .zip(embedded_port)
+            .is_some_and(|(auto, port)| auto.enable && crate::utils::server::is_pac_url(&auto.url, port))
+    } else {
+        let expected = format!("{}:{displayed_mixed_port}", proxy_host(verge));
+        sys_proxy.is_some_and(|proxy| proxy.enable && proxy_server(proxy) == expected)
+    }
+}
+
+pub(super) fn proxy_host(verge: &IVerge) -> &str {
+    verge
         .proxy_host
         .as_deref()
-        .filter(|h| !h.is_empty())
-        .unwrap_or(DEFAULT_PROXY_HOST);
-    if verge.proxy_auto_config.unwrap_or(false) {
-        let Some(auto) = auto_proxy else {
-            return false;
-        };
-        let Some(port) = embedded_port else {
-            return false;
-        };
-        auto.enable && crate::utils::server::is_pac_url(&auto.url, port)
-    } else {
-        let Some(sys) = sys_proxy else {
-            return false;
-        };
-        sys.enable && sys.server == format!("{host}:{displayed_mixed_port}")
-    }
+        .filter(|host| !host.is_empty())
+        .unwrap_or(DEFAULT_PROXY_HOST)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct PortsDraft {
-    pub(super) mixed: String,
-    pub(super) socks_enabled: bool,
-    pub(super) socks: String,
-    pub(super) http_enabled: bool,
-    pub(super) http: String,
-    pub(super) redir_enabled: bool,
-    pub(super) redir: String,
-    pub(super) tproxy_enabled: bool,
-    pub(super) tproxy: String,
-}
-
-impl Default for PortsDraft {
-    fn default() -> Self {
-        Self {
-            mixed: DEFAULT_MIXED_PORT.to_string(),
-            socks_enabled: false,
-            socks: DEFAULT_SOCKS_PORT.to_string(),
-            http_enabled: false,
-            http: DEFAULT_HTTP_PORT.to_string(),
-            redir_enabled: false,
-            redir: DEFAULT_REDIR_PORT.to_string(),
-            tproxy_enabled: false,
-            tproxy: DEFAULT_TPROXY_PORT.to_string(),
-        }
-    }
-}
-
-impl PortsDraft {
-    pub(super) fn from_configs(verge: &IVerge, clash_info: &ClashInfo) -> Self {
-        let mixed = verge.verge_mixed_port.unwrap_or(clash_info.mixed_port);
-        #[cfg(not(target_os = "windows"))]
-        let (redir_enabled, redir) = (
-            verge.verge_redir_enabled.unwrap_or(false),
-            verge.verge_redir_port.unwrap_or(DEFAULT_REDIR_PORT),
-        );
-        #[cfg(target_os = "windows")]
-        let (redir_enabled, redir) = (false, DEFAULT_REDIR_PORT);
-
-        #[cfg(target_os = "linux")]
-        let (tproxy_enabled, tproxy) = (
-            verge.verge_tproxy_enabled.unwrap_or(false),
-            verge.verge_tproxy_port.unwrap_or(DEFAULT_TPROXY_PORT),
-        );
-        #[cfg(not(target_os = "linux"))]
-        let (tproxy_enabled, tproxy) = (false, DEFAULT_TPROXY_PORT);
-
-        Self {
-            mixed: mixed.to_string(),
-            socks_enabled: verge.verge_socks_enabled.unwrap_or(false),
-            socks: verge.verge_socks_port.unwrap_or(DEFAULT_SOCKS_PORT).to_string(),
-            http_enabled: verge.verge_http_enabled.unwrap_or(false),
-            http: verge.verge_port.unwrap_or(DEFAULT_HTTP_PORT).to_string(),
-            redir_enabled,
-            redir: redir.to_string(),
-            tproxy_enabled,
-            tproxy: tproxy.to_string(),
-        }
-    }
-
-    pub(super) const fn to_settings(
-        mixed: u16,
-        socks: (bool, u16),
-        http: (bool, u16),
-        redir: (bool, u16),
-        tproxy: (bool, u16),
-    ) -> ProxyPortSettings {
-        ProxyPortSettings {
-            mixed_port: mixed,
-            socks: ToggleableProxyPort {
-                enabled: socks.0,
-                port: socks.1,
-            },
-            http: ToggleableProxyPort {
-                enabled: http.0,
-                port: http.1,
-            },
-            redir: ToggleableProxyPort {
-                enabled: redir.0,
-                port: redir.1,
-            },
-            tproxy: ToggleableProxyPort {
-                enabled: tproxy.0,
-                port: tproxy.1,
-            },
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum PortProbeStatus {
-    Available,
-    /// Bound by the running core; saving releases it first.
-    HeldByCore,
-    Conflict {
-        port: u16,
-        transport: ListenerTransport,
-    },
-    Invalid(String),
-    Indeterminate(String),
-}
+// MARK: DNS
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct DnsConfirmationPending {
@@ -369,91 +306,42 @@ pub(super) struct DnsConfirmationPending {
     pub(super) source: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct DnsFormValues {
-    pub(super) enable: bool,
-    pub(super) listen: String,
-    pub(super) enhanced_mode: String,
-    pub(super) fake_ip_range: String,
-    pub(super) fake_ip_range6: String,
-    pub(super) fake_ip_filter_mode: String,
-    pub(super) prefer_h3: bool,
-    pub(super) respect_rules: bool,
-    pub(super) use_hosts: bool,
-    pub(super) use_system_hosts: bool,
-    pub(super) ipv6: bool,
-    pub(super) fake_ip_filter: String,
-    pub(super) default_nameserver: String,
-    pub(super) nameserver: String,
-    pub(super) fallback: String,
-    pub(super) proxy_server_nameserver: String,
-    pub(super) direct_nameserver: String,
-    pub(super) direct_nameserver_follow_policy: bool,
-    pub(super) fallback_geoip: bool,
-    pub(super) fallback_geoip_code: String,
-    pub(super) fallback_ipcidr: String,
-    pub(super) fallback_domain: String,
-    pub(super) nameserver_policy: String,
-    pub(super) hosts: String,
-}
+pub(super) const ENHANCED_MODES: &[(&str, &str)] = &[("fake-ip", "fake-ip"), ("redir-host", "redir-host")];
+pub(super) const FILTER_MODES: &[(&str, &str)] = &[("blacklist", "blacklist"), ("whitelist", "whitelist")];
 
-impl Default for DnsFormValues {
-    fn default() -> Self {
-        Self {
-            enable: true,
-            listen: ":53".to_owned(),
-            enhanced_mode: "fake-ip".to_owned(),
-            fake_ip_range: "198.18.0.1/16".to_owned(),
-            fake_ip_range6: "fdfe:dcba:9876::1/64".to_owned(),
-            fake_ip_filter_mode: "blacklist".to_owned(),
-            prefer_h3: false,
-            respect_rules: false,
-            use_hosts: false,
-            use_system_hosts: false,
-            ipv6: true,
-            fake_ip_filter: [
-                "*.lan",
-                "*.local",
-                "*.arpa",
-                "time.*.com",
-                "ntp.*.com",
-                "+.market.xiaomi.com",
-                "localhost.ptlogin2.qq.com",
-                "*.msftncsi.com",
-                "www.msftconnecttest.com",
-            ]
-            .join(", "),
-            default_nameserver: ["system", "223.6.6.6", "8.8.8.8", "2400:3200::1", "2001:4860:4860::8888"].join(", "),
-            nameserver: [
-                "8.8.8.8",
-                "https://doh.pub/dns-query",
-                "https://dns.alidns.com/dns-query",
-            ]
-            .join(", "),
-            fallback: String::new(),
-            proxy_server_nameserver: String::new(),
-            direct_nameserver: String::new(),
-            direct_nameserver_follow_policy: false,
-            fallback_geoip: true,
-            fallback_geoip_code: "CN".to_owned(),
-            fallback_ipcidr: "240.0.0.0/4, 0.0.0.0/32".to_owned(),
-            fallback_domain: "+.google.com, +.facebook.com, +.youtube.com".to_owned(),
-            nameserver_policy: String::new(),
-            hosts: String::new(),
-        }
-    }
-}
+yaml_form!(DnsFormValues {
+    enable: Flag at "dns/enable" = true;
+    listen: Text at "dns/listen" = ":53";
+    enhanced_mode: Text at "dns/enhanced-mode" = "fake-ip";
+    fake_ip_range: Text at "dns/fake-ip-range" = "198.18.0.1/16";
+    fake_ip_range6: Text at "dns/fake-ip-range6" = "fdfe:dcba:9876::1/64";
+    fake_ip_filter_mode: Text at "dns/fake-ip-filter-mode" = "blacklist";
+    prefer_h3: Flag at "dns/prefer-h3" = false;
+    respect_rules: Flag at "dns/respect-rules" = false;
+    use_hosts: Flag at "dns/use-hosts" = false;
+    use_system_hosts: Flag at "dns/use-system-hosts" = false;
+    ipv6: Flag at "dns/ipv6" = true;
+    fake_ip_filter: List at "dns/fake-ip-filter" = "*.lan, *.local, *.arpa, time.*.com, ntp.*.com, \
+        +.market.xiaomi.com, localhost.ptlogin2.qq.com, *.msftncsi.com, www.msftconnecttest.com";
+    default_nameserver: List at "dns/default-nameserver" =
+        "system, 223.6.6.6, 8.8.8.8, 2400:3200::1, 2001:4860:4860::8888";
+    nameserver: List at "dns/nameserver" = "8.8.8.8, https://doh.pub/dns-query, https://dns.alidns.com/dns-query";
+    nameserver_policy: Policy at "dns/nameserver-policy" = "";
+    direct_nameserver_follow_policy: Flag at "dns/direct-nameserver-follow-policy" = false;
+    fallback_geoip: Flag at "dns/fallback-filter/geoip" = true;
+    fallback_geoip_code: Text at "dns/fallback-filter/geoip-code" = "CN";
+    fallback_ipcidr: List at "dns/fallback-filter/ipcidr" = "240.0.0.0/4, 0.0.0.0/32";
+    fallback_domain: List at "dns/fallback-filter/domain" = "+.google.com, +.facebook.com, +.youtube.com";
+    fallback: List at "dns/fallback" = "";
+    proxy_server_nameserver: List at "dns/proxy-server-nameserver" = "";
+    direct_nameserver: List at "dns/direct-nameserver" = "";
+    hosts: Hosts at "hosts" = "";
+});
 
 pub(super) fn default_dns_config_mapping() -> Mapping {
-    let values = DnsFormValues::default();
-    let mut root = Mapping::new();
-    root.insert("dns".into(), build_dns_section_mapping(&values).into());
-    root.insert("hosts".into(), Mapping::new().into());
-    root
-}
-
-pub(super) fn default_dns_yaml() -> String {
-    serialize_mapping_yaml(&default_dns_config_mapping())
+    let mut config = Mapping::new();
+    DnsFormValues::default().write(&mut config);
+    config
 }
 
 pub(super) fn serialize_mapping_yaml(mapping: &Mapping) -> String {
@@ -462,205 +350,55 @@ pub(super) fn serialize_mapping_yaml(mapping: &Mapping) -> String {
         .unwrap_or_default()
 }
 
-pub(super) fn is_legacy_dns_config(config: &Mapping) -> bool {
+/// Older files hold the `dns` keys at the root, next to `hosts`.
+fn is_legacy_dns_config(config: &Mapping) -> bool {
     !config.contains_key("dns")
         && config
             .keys()
             .any(|key| key.as_str().is_some_and(|name| name != "hosts"))
 }
 
+/// The config in the current layout.
+fn nested_dns_config(config: &Mapping) -> Mapping {
+    let mut dns = config.clone();
+    if !is_legacy_dns_config(config) {
+        return dns;
+    }
+    let hosts = dns.remove("hosts");
+    let mut nested = Mapping::new();
+    nested.insert("dns".into(), dns.into());
+    nested.extend(hosts.map(|hosts| ("hosts".into(), hosts)));
+    nested
+}
+
 pub(super) fn dns_form_from_mapping(config: &Mapping) -> DnsFormValues {
-    let defaults = DnsFormValues::default();
-    let legacy = is_legacy_dns_config(config);
-    let dns = if legacy {
-        Some(config)
-    } else {
-        config.get("dns").and_then(Value::as_mapping)
-    };
-    let hosts = config.get("hosts").and_then(Value::as_mapping);
-    let Some(dns) = dns else {
-        let mut form = defaults;
-        if let Some(hosts) = hosts {
-            form.hosts = format_hosts(hosts);
-        }
-        return form;
-    };
-
-    let enhanced_mode = map_string(dns, "enhanced-mode")
-        .filter(|m| matches!(m.as_str(), "fake-ip" | "redir-host"))
-        .unwrap_or(defaults.enhanced_mode);
-    let fake_ip_filter_mode = map_string(dns, "fake-ip-filter-mode")
-        .filter(|m| matches!(m.as_str(), "blacklist" | "whitelist"))
-        .unwrap_or(defaults.fake_ip_filter_mode);
-    let filter = dns.get("fallback-filter").and_then(Value::as_mapping);
-
-    DnsFormValues {
-        enable: map_bool(dns, "enable", defaults.enable),
-        listen: map_string(dns, "listen").unwrap_or(defaults.listen),
-        enhanced_mode,
-        fake_ip_range: map_string(dns, "fake-ip-range").unwrap_or(defaults.fake_ip_range),
-        fake_ip_range6: map_string(dns, "fake-ip-range6").unwrap_or(defaults.fake_ip_range6),
-        fake_ip_filter_mode,
-        prefer_h3: map_bool(dns, "prefer-h3", defaults.prefer_h3),
-        respect_rules: map_bool(dns, "respect-rules", defaults.respect_rules),
-        use_hosts: map_bool(dns, "use-hosts", defaults.use_hosts),
-        use_system_hosts: map_bool(dns, "use-system-hosts", defaults.use_system_hosts),
-        ipv6: map_bool(dns, "ipv6", defaults.ipv6),
-        fake_ip_filter: map_string_seq(dns, "fake-ip-filter").unwrap_or(defaults.fake_ip_filter),
-        default_nameserver: map_string_seq(dns, "default-nameserver").unwrap_or(defaults.default_nameserver),
-        nameserver: map_string_seq(dns, "nameserver").unwrap_or(defaults.nameserver),
-        fallback: map_string_seq(dns, "fallback").unwrap_or(defaults.fallback),
-        proxy_server_nameserver: map_string_seq(dns, "proxy-server-nameserver")
-            .unwrap_or(defaults.proxy_server_nameserver),
-        direct_nameserver: map_string_seq(dns, "direct-nameserver").unwrap_or(defaults.direct_nameserver),
-        direct_nameserver_follow_policy: map_bool(
-            dns,
-            "direct-nameserver-follow-policy",
-            defaults.direct_nameserver_follow_policy,
-        ),
-        fallback_geoip: filter.map_or(defaults.fallback_geoip, |m| {
-            map_bool(m, "geoip", defaults.fallback_geoip)
-        }),
-        fallback_geoip_code: filter
-            .and_then(|m| map_string(m, "geoip-code"))
-            .unwrap_or(defaults.fallback_geoip_code),
-        fallback_ipcidr: filter
-            .and_then(|m| map_string_seq(m, "ipcidr"))
-            .unwrap_or(defaults.fallback_ipcidr),
-        fallback_domain: filter
-            .and_then(|m| map_string_seq(m, "domain"))
-            .unwrap_or(defaults.fallback_domain),
-        nameserver_policy: dns
-            .get("nameserver-policy")
-            .and_then(Value::as_mapping)
-            .map_or_else(String::new, format_nameserver_policy),
-        hosts: hosts.map_or_else(String::new, format_hosts),
-    }
-}
-
-pub(super) fn build_dns_section_mapping(values: &DnsFormValues) -> Mapping {
-    let mut dns = Mapping::new();
-    dns.insert("enable".into(), values.enable.into());
-    dns.insert("listen".into(), values.listen.as_str().into());
-    dns.insert("enhanced-mode".into(), values.enhanced_mode.as_str().into());
-    dns.insert("fake-ip-range".into(), values.fake_ip_range.as_str().into());
-    dns.insert("fake-ip-range6".into(), values.fake_ip_range6.as_str().into());
-    dns.insert("fake-ip-filter-mode".into(), values.fake_ip_filter_mode.as_str().into());
-    dns.insert("prefer-h3".into(), values.prefer_h3.into());
-    dns.insert("respect-rules".into(), values.respect_rules.into());
-    dns.insert("use-hosts".into(), values.use_hosts.into());
-    dns.insert("use-system-hosts".into(), values.use_system_hosts.into());
-    dns.insert("ipv6".into(), values.ipv6.into());
-    dns.insert("fake-ip-filter".into(), split_comma_list(&values.fake_ip_filter).into());
-    dns.insert(
-        "default-nameserver".into(),
-        split_comma_list(&values.default_nameserver).into(),
-    );
-    dns.insert("nameserver".into(), split_comma_list(&values.nameserver).into());
-    dns.insert(
-        "nameserver-policy".into(),
-        parse_nameserver_policy(&values.nameserver_policy).into(),
-    );
-    dns.insert(
-        "direct-nameserver-follow-policy".into(),
-        values.direct_nameserver_follow_policy.into(),
-    );
-    dns.insert("fallback-filter".into(), build_fallback_filter_mapping(values).into());
-    dns.insert("fallback".into(), split_comma_list(&values.fallback).into());
-    dns.insert(
-        "proxy-server-nameserver".into(),
-        split_comma_list(&values.proxy_server_nameserver).into(),
-    );
-    dns.insert(
-        "direct-nameserver".into(),
-        split_comma_list(&values.direct_nameserver).into(),
-    );
-    dns
-}
-
-fn build_fallback_filter_mapping(values: &DnsFormValues) -> Mapping {
-    let mut filter = Mapping::new();
-    filter.insert("geoip".into(), values.fallback_geoip.into());
-    filter.insert("geoip-code".into(), values.fallback_geoip_code.as_str().into());
-    filter.insert("ipcidr".into(), split_comma_list(&values.fallback_ipcidr).into());
-    filter.insert("domain".into(), split_comma_list(&values.fallback_domain).into());
-    filter
-}
-
-/// Preserves untouched YAML keys and legacy vs `dns:` root layout, matching `dns-viewer.tsx`.
-pub(super) fn build_visual_dns_config(
-    baseline_config: &Mapping,
-    baseline_values: &DnsFormValues,
-    current_values: &DnsFormValues,
-) -> Mapping {
-    let mut before_dns = build_dns_section_mapping(baseline_values);
-    let mut after_dns = build_dns_section_mapping(current_values);
-    let before_filter = before_dns
-        .remove("fallback-filter")
-        .and_then(|v| v.as_mapping().cloned())
-        .unwrap_or_default();
-    let after_filter = after_dns
-        .remove("fallback-filter")
-        .and_then(|v| v.as_mapping().cloned())
-        .unwrap_or_default();
-
-    let mut changes = diff_mappings(&before_dns, &after_dns);
-    let filter_changes = diff_mappings(&before_filter, &after_filter);
-    let legacy = is_legacy_dns_config(baseline_config);
-    let original_dns = if legacy {
-        baseline_config.clone()
-    } else {
-        baseline_config
-            .get("dns")
-            .and_then(Value::as_mapping)
-            .cloned()
-            .unwrap_or_default()
-    };
-
-    if !filter_changes.is_empty() {
-        let mut merged_filter = original_dns
-            .get("fallback-filter")
-            .and_then(Value::as_mapping)
-            .cloned()
-            .unwrap_or_default();
-        for (key, value) in filter_changes {
-            merged_filter.insert(key, value);
-        }
-        changes.insert("fallback-filter".into(), merged_filter.into());
-    }
-
-    let mut next = baseline_config.clone();
-    if !changes.is_empty() {
-        if legacy {
-            for (key, value) in changes {
-                next.insert(key, value);
-            }
-        } else {
-            let mut merged_dns = original_dns;
-            for (key, value) in changes {
-                merged_dns.insert(key, value);
-            }
-            next.insert("dns".into(), merged_dns.into());
+    let mut form = DnsFormValues::read(&nested_dns_config(config));
+    for (mode, known) in [
+        (&mut form.enhanced_mode, ENHANCED_MODES),
+        (&mut form.fake_ip_filter_mode, FILTER_MODES),
+    ] {
+        if known.iter().all(|(value, _)| mode != value) {
+            known[0].0.clone_into(mode);
         }
     }
+    form
+}
 
-    let before_hosts = parse_hosts(&baseline_values.hosts);
-    let after_hosts = parse_hosts(&current_values.hosts);
-    if before_hosts != after_hosts {
-        next.insert("hosts".into(), after_hosts.into());
+/// Writes only what was edited, so untouched YAML keys and the legacy layout stay as they are.
+pub(super) fn build_visual_dns_config(baseline: &Mapping, before: &DnsFormValues, after: &DnsFormValues) -> Mapping {
+    let mut next = nested_dns_config(baseline);
+    for ((path, before), (_, after)) in before.entries().into_iter().zip(after.entries()) {
+        if before != after {
+            put(&mut next, path, after);
+        }
     }
-
+    if is_legacy_dns_config(baseline)
+        && let Some(Value::Mapping(mut dns)) = next.remove("dns")
+    {
+        dns.extend(next);
+        return dns;
+    }
     next
-}
-
-fn diff_mappings(before: &Mapping, after: &Mapping) -> Mapping {
-    let mut diff = Mapping::new();
-    for (key, value) in after {
-        if before.get(key) != Some(value) {
-            diff.insert(key.clone(), value.clone());
-        }
-    }
-    diff
 }
 
 /// `key=value` entries separated by commas or lines, plus the first malformed one. Keys may
@@ -692,82 +430,48 @@ pub(super) fn malformed_assignment(raw: &str) -> Option<&str> {
     parse_assignments(raw).1
 }
 
-pub(super) fn parse_nameserver_policy(raw: &str) -> Mapping {
-    let mut map = Mapping::new();
-    for (domain, servers) in parse_assignments(raw).0 {
-        let server_list: Vec<String> = servers
-            .split(';')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .collect();
-        if !server_list.is_empty() {
-            map.insert(domain.into(), server_list.into());
-        }
-    }
-    map
+fn split_servers(raw: &str) -> Vec<String> {
+    raw.split(';')
+        .map(str::trim)
+        .filter(|server| !server.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
-pub(super) fn format_nameserver_policy(policy: &Mapping) -> String {
-    let mut parts = Vec::new();
-    for (key, value) in policy {
-        let Some(domain) = key.as_str() else {
-            continue;
-        };
-        let formatted = match value {
-            Value::Sequence(seq) => seq
-                .iter()
-                .filter_map(value_to_inline_string)
-                .collect::<Vec<_>>()
-                .join(";"),
-            other => value_to_inline_string(other).unwrap_or_default(),
-        };
-        if !formatted.is_empty() {
-            parts.push(format!("{domain}={formatted}"));
-        }
-    }
-    parts.join(", ")
+pub(super) fn parse_nameserver_policy(raw: &str) -> Mapping {
+    let entries = parse_assignments(raw).0.into_iter();
+    entries
+        .map(|(domain, servers)| (domain.into(), split_servers(servers).into()))
+        .collect()
 }
 
 pub(super) fn parse_hosts(raw: &str) -> Mapping {
-    let mut map = Mapping::new();
-    for (domain, value) in parse_assignments(raw).0 {
-        if value.contains(';') {
-            let list: Vec<String> = value
-                .split(';')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .collect();
-            if !list.is_empty() {
-                map.insert(domain.into(), list.into());
-            }
-        } else {
-            map.insert(domain.into(), value.into());
-        }
-    }
-    map
+    let entries = parse_assignments(raw).0.into_iter();
+    entries
+        .map(|(domain, value)| {
+            let value = if value.contains(';') {
+                split_servers(value).into()
+            } else {
+                value.into()
+            };
+            (domain.into(), value)
+        })
+        .collect()
 }
 
-pub(super) fn format_hosts(hosts: &Mapping) -> String {
-    let mut parts = Vec::new();
-    for (key, value) in hosts {
-        let Some(domain) = key.as_str() else {
-            continue;
-        };
-        let formatted = match value {
-            Value::Sequence(seq) => seq
-                .iter()
-                .filter_map(value_to_inline_string)
-                .collect::<Vec<_>>()
-                .join(";"),
+/// The text both parsers read back.
+pub(super) fn format_assignments(entries: &Mapping) -> String {
+    let entries = entries.iter().filter_map(|(key, value)| {
+        let value = match value {
+            Value::Sequence(items) => {
+                let items: Vec<_> = items.iter().filter_map(value_to_inline_string).collect();
+                items.join(";")
+            }
             other => value_to_inline_string(other).unwrap_or_default(),
         };
-        if !formatted.is_empty() {
-            parts.push(format!("{domain}={formatted}"));
-        }
-    }
-    parts.join(", ")
+        (!value.is_empty()).then_some(format!("{}={value}", key.as_str()?))
+    });
+    entries.collect::<Vec<_>>().join(", ")
 }
 
 pub(super) fn parse_dns_yaml(content: &str) -> Result<Mapping, String> {
@@ -801,137 +505,58 @@ pub(super) fn clean_validation_error(raw: &str) -> String {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct SnifferDraft {
-    pub(super) enable: bool,
-    pub(super) force_dns_mapping: bool,
-    pub(super) parse_pure_ip: bool,
-    pub(super) override_destination: bool,
-    pub(super) http_ports: String,
-    pub(super) http_override_destination: bool,
-    pub(super) tls_ports: String,
-    pub(super) quic_ports: String,
-    pub(super) force_domain: String,
-    pub(super) skip_domain: String,
-    pub(super) raw_baseline: Mapping,
-}
+// MARK: Mihomo options
 
-impl Default for SnifferDraft {
-    fn default() -> Self {
-        Self {
-            enable: false,
-            force_dns_mapping: true,
-            parse_pure_ip: true,
-            override_destination: false,
-            http_ports: "80, 8080-8880".to_owned(),
-            http_override_destination: true,
-            tls_ports: "443, 8443".to_owned(),
-            quic_ports: "443, 8443".to_owned(),
-            force_domain: String::new(),
-            skip_domain: String::new(),
-            raw_baseline: Mapping::new(),
-        }
+yaml_form!(SnifferDraft {
+    enable: Flag at "sniffer/enable" = false;
+    force_dns_mapping: Flag at "sniffer/force-dns-mapping" = true;
+    parse_pure_ip: Flag at "sniffer/parse-pure-ip" = true;
+    override_destination: Flag at "sniffer/override-destination" = false;
+    http_ports: Ports at "sniffer/sniff/HTTP/ports" = "80, 8080-8880";
+    http_override_destination: Flag at "sniffer/sniff/HTTP/override-destination" = true;
+    tls_ports: Ports at "sniffer/sniff/TLS/ports" = "443, 8443";
+    quic_ports: Ports at "sniffer/sniff/QUIC/ports" = "443, 8443";
+    force_domain: OptionalList at "sniffer/force-domain" = "";
+    skip_domain: OptionalList at "sniffer/skip-domain" = "";
+});
+
+/// The `sniffer` section on its own, with protocol names in the case the form uses.
+fn sniffer_section(config: &Mapping) -> Mapping {
+    let mut section = Mapping::new();
+    let Some(sniffer) = config.get("sniffer").filter(|sniffer| sniffer.is_mapping()) else {
+        return section;
+    };
+    section.insert("sniffer".into(), sniffer.clone());
+    if let Some(sniff) = at(config, "sniffer/sniff").and_then(Value::as_mapping) {
+        let protocols: Mapping = sniff
+            .iter()
+            .map(|(name, options)| {
+                let name = name
+                    .as_str()
+                    .map_or_else(|| name.clone(), |name| name.to_ascii_uppercase().into());
+                (name, options.clone())
+            })
+            .collect();
+        put(&mut section, "sniffer/sniff", Some(protocols.into()));
     }
+    section
 }
 
 impl SnifferDraft {
-    pub(super) fn from_config(runtime: &Mapping, live: Option<&BaseConfig>) -> Self {
-        let defaults = Self::default();
-        let Some(sniffer) = runtime.get("sniffer").and_then(Value::as_mapping) else {
-            return Self {
-                enable: live.is_some_and(|cfg| cfg.sniffing),
-                ..defaults
-            };
-        };
-        let sniff = sniffer.get("sniff").and_then(Value::as_mapping);
-        let http = sniff.and_then(|m| get_case_insensitive_map(m, "HTTP"));
-        let tls = sniff.and_then(|m| get_case_insensitive_map(m, "TLS"));
-        let quic = sniff.and_then(|m| get_case_insensitive_map(m, "QUIC"));
-
-        Self {
-            enable: map_bool(sniffer, "enable", live.is_some_and(|cfg| cfg.sniffing)),
-            force_dns_mapping: map_bool(sniffer, "force-dns-mapping", defaults.force_dns_mapping),
-            parse_pure_ip: map_bool(sniffer, "parse-pure-ip", defaults.parse_pure_ip),
-            override_destination: map_bool(sniffer, "override-destination", defaults.override_destination),
-            http_ports: http
-                .and_then(|m| map_ports_seq(m, "ports"))
-                .unwrap_or(defaults.http_ports),
-            http_override_destination: http.map_or(defaults.http_override_destination, |m| {
-                map_bool(m, "override-destination", defaults.http_override_destination)
-            }),
-            tls_ports: tls
-                .and_then(|m| map_ports_seq(m, "ports"))
-                .unwrap_or(defaults.tls_ports),
-            quic_ports: quic
-                .and_then(|m| map_ports_seq(m, "ports"))
-                .unwrap_or(defaults.quic_ports),
-            force_domain: map_string_seq(sniffer, "force-domain").unwrap_or_default(),
-            skip_domain: map_string_seq(sniffer, "skip-domain").unwrap_or_default(),
-            raw_baseline: sniffer.clone(),
+    pub(super) fn from_config(config: &Mapping, live: Option<&BaseConfig>) -> Self {
+        let mut draft = Self::read(&sniffer_section(config));
+        if at(config, "sniffer/enable").and_then(Value::as_bool).is_none() {
+            draft.enable = live.is_some_and(|live| live.sniffing);
         }
+        draft
     }
 
-    pub(super) fn to_mapping(&self) -> Mapping {
-        let mut sniffer = self.raw_baseline.clone();
-        sniffer.insert("enable".into(), self.enable.into());
-        sniffer.insert("force-dns-mapping".into(), self.force_dns_mapping.into());
-        sniffer.insert("parse-pure-ip".into(), self.parse_pure_ip.into());
-        sniffer.insert("override-destination".into(), self.override_destination.into());
-
-        let mut sniff = sniffer
-            .get("sniff")
-            .and_then(Value::as_mapping)
-            .cloned()
-            .unwrap_or_default();
-
-        let mut http = get_case_insensitive_map(&sniff, "HTTP").cloned().unwrap_or_default();
-        http.insert("ports".into(), parse_sniffer_ports(&self.http_ports));
-        http.insert("override-destination".into(), self.http_override_destination.into());
-        remove_case_insensitive(&mut sniff, "HTTP");
-        sniff.insert("HTTP".into(), http.into());
-
-        let mut tls = get_case_insensitive_map(&sniff, "TLS").cloned().unwrap_or_default();
-        tls.insert("ports".into(), parse_sniffer_ports(&self.tls_ports));
-        remove_case_insensitive(&mut sniff, "TLS");
-        sniff.insert("TLS".into(), tls.into());
-
-        let mut quic = get_case_insensitive_map(&sniff, "QUIC").cloned().unwrap_or_default();
-        quic.insert("ports".into(), parse_sniffer_ports(&self.quic_ports));
-        remove_case_insensitive(&mut sniff, "QUIC");
-        sniff.insert("QUIC".into(), quic.into());
-
-        sniffer.insert("sniff".into(), sniff.into());
-
-        let force_domains = split_comma_list(&self.force_domain);
-        if force_domains.is_empty() {
-            sniffer.remove("force-domain");
-        } else {
-            sniffer.insert("force-domain".into(), force_domains.into());
-        }
-
-        let skip_domains = split_comma_list(&self.skip_domain);
-        if skip_domains.is_empty() {
-            sniffer.remove("skip-domain");
-        } else {
-            sniffer.insert("skip-domain".into(), skip_domains.into());
-        }
-
-        sniffer
+    /// The config patch that stores the draft and keeps the keys of `config` the form does not edit.
+    pub(super) fn to_patch(&self, config: &Mapping) -> Mapping {
+        let mut patch = sniffer_section(config);
+        self.write(&mut patch);
+        patch
     }
-}
-
-fn parse_sniffer_ports(raw: &str) -> Value {
-    let items: Vec<Value> = split_comma_list(raw)
-        .into_iter()
-        .map(|token| {
-            if let Ok(port) = token.parse::<u16>() {
-                Value::from(port)
-            } else {
-                Value::from(token)
-            }
-        })
-        .collect();
-    Value::Sequence(items)
 }
 
 pub(super) fn normalize_log_level(level: &str) -> &'static str {
@@ -951,6 +576,12 @@ pub(super) struct ControllerDraft {
     pub(super) secret: String,
 }
 
+follow!(ControllerDraft {
+    enabled,
+    address,
+    secret
+});
+
 impl Default for ControllerDraft {
     fn default() -> Self {
         Self {
@@ -966,7 +597,9 @@ impl ControllerDraft {
     pub(super) fn from_configs(verge: &IVerge, clash: &Mapping, clash_info: &ClashInfo) -> Self {
         Self {
             enabled: verge.enable_external_controller.unwrap_or(false),
-            address: map_string(clash, "external-controller")
+            address: clash
+                .get("external-controller")
+                .and_then(value_to_inline_string)
                 .and_then(|address| normalize_controller_address(&address))
                 .unwrap_or_else(|| clash_info.server.clone()),
             secret: clash_info.secret.clone().unwrap_or_default(),
@@ -979,6 +612,11 @@ pub(super) struct CorsDraft {
     pub(super) allow_private_network: bool,
     pub(super) allow_origins: Vec<String>,
 }
+
+follow!(CorsDraft {
+    allow_private_network,
+    allow_origins
+});
 
 impl Default for CorsDraft {
     fn default() -> Self {
@@ -998,21 +636,18 @@ impl CorsDraft {
         let Some(cors) = config.get("external-controller-cors").and_then(Value::as_mapping) else {
             return Self::default();
         };
-        let allow_private_network = map_bool(cors, "allow-private-network", true);
-        let allow_origins = cors
-            .get("allow-origins")
-            .and_then(Value::as_sequence)
-            .map_or_else(Vec::new, |seq| {
-                seq.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::trim)
-                    .filter(|origin| !origin.is_empty())
-                    .map(str::to_owned)
-                    .collect()
-            });
+        let origins = cors.get("allow-origins").and_then(Value::as_sequence);
         Self {
-            allow_private_network,
-            allow_origins,
+            allow_private_network: cors
+                .get("allow-private-network")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
+            allow_origins: origins
+                .into_iter()
+                .flatten()
+                .filter_map(|origin| Some(origin.as_str()?.trim().to_owned()))
+                .filter(|origin| !origin.is_empty())
+                .collect(),
         }
     }
 
@@ -1031,6 +666,33 @@ impl CorsDraft {
     }
 }
 
+// MARK: Tunnels
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TunnelNetwork {
+    Tcp,
+    Udp,
+    TcpUdp,
+}
+
+impl TunnelNetwork {
+    pub(super) const fn transports(self) -> &'static [ListenerTransport] {
+        match self {
+            Self::Tcp => &[ListenerTransport::Tcp],
+            Self::Udp => &[ListenerTransport::Udp],
+            Self::TcpUdp => &[ListenerTransport::Tcp, ListenerTransport::Udp],
+        }
+    }
+
+    pub(super) fn yaml_names(self) -> Vec<String> {
+        let names = self.transports().iter().map(|transport| match transport {
+            ListenerTransport::Tcp => "tcp",
+            ListenerTransport::Udp => "udp",
+        });
+        names.map(str::to_owned).collect()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct TunnelEntry {
     pub(super) network: Vec<String>,
@@ -1041,53 +703,41 @@ pub(super) struct TunnelEntry {
 
 impl TunnelEntry {
     pub(super) fn list_from_mapping(config: &Mapping) -> Vec<Self> {
-        let Some(seq) = config.get("tunnels").and_then(Value::as_sequence) else {
-            return Vec::new();
-        };
-        seq.iter()
-            .filter_map(|item| {
-                let map = item.as_mapping()?;
-                let address = map_string(map, "address")?;
-                let target = map_string(map, "target")?;
-                let network = map
+        let entries = config.get("tunnels").and_then(Value::as_sequence).into_iter().flatten();
+        entries
+            .filter_map(|entry| {
+                let text = |key: &str| entry.get(key).and_then(value_to_inline_string);
+                let network: Vec<_> = entry
                     .get("network")
                     .and_then(Value::as_sequence)
-                    .map(|items| {
-                        items
-                            .iter()
-                            .filter_map(Value::as_str)
-                            .map(str::to_owned)
-                            .collect::<Vec<_>>()
-                    })
-                    .filter(|items| !items.is_empty())
-                    .unwrap_or_else(|| vec!["tcp".to_owned(), "udp".to_owned()]);
-                let proxy = map_string(map, "proxy").filter(|name| !name.is_empty());
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|name| name.as_str().map(str::to_owned))
+                    .collect();
                 Some(Self {
-                    network,
-                    address,
-                    target,
-                    proxy,
+                    network: if network.is_empty() {
+                        TunnelNetwork::TcpUdp.yaml_names()
+                    } else {
+                        network
+                    },
+                    address: text("address")?,
+                    target: text("target")?,
+                    proxy: text("proxy").filter(|name| !name.is_empty()),
                 })
             })
             .collect()
     }
 
     pub(super) fn list_to_yaml(entries: &[Self]) -> Value {
-        Value::Sequence(
-            entries
-                .iter()
-                .map(|entry| {
-                    let mut map = Mapping::new();
-                    map.insert("network".into(), entry.network.clone().into());
-                    map.insert("address".into(), entry.address.clone().into());
-                    map.insert("target".into(), entry.target.clone().into());
-                    if let Some(proxy) = &entry.proxy {
-                        map.insert("proxy".into(), proxy.clone().into());
-                    }
-                    Value::Mapping(map)
-                })
-                .collect(),
-        )
+        let entries = entries.iter().map(|entry| {
+            let mut map = Mapping::new();
+            map.insert("network".into(), entry.network.clone().into());
+            map.insert("address".into(), entry.address.clone().into());
+            map.insert("target".into(), entry.target.clone().into());
+            map.extend(entry.proxy.clone().map(|proxy| ("proxy".into(), proxy.into())));
+            Value::Mapping(map)
+        });
+        Value::Sequence(entries.collect())
     }
 }
 
@@ -1126,8 +776,9 @@ pub(super) fn resolve_displayed_mixed_port(
     if let Some(port) = live.map(|cfg| cfg.mixed_port).filter(|&p| p > 0) {
         return port;
     }
-    if let Some(port) = map_u64(runtime, "mixed-port")
-        .and_then(|p| u16::try_from(p).ok())
+    if let Some(port) = runtime
+        .get("mixed-port")
+        .and_then(|port| value_to_inline_string(port)?.trim().parse().ok())
         .filter(|&p| p > 0)
     {
         return port;
@@ -1141,61 +792,21 @@ pub(super) fn resolve_displayed_mixed_port(
         .unwrap_or(clash_info.mixed_port)
 }
 
+/// Members of a proxy group by name, with whether a tunnel can use them.
 pub(super) fn resolve_tunnel_group_members(proxy_view: &ProxyViewV1, group_name: &str) -> Vec<(String, bool)> {
-    let Some(group) = proxy_view.groups.iter().find(|g| g.name.as_str() == group_name) else {
-        return Vec::new();
-    };
-    let mut seen = BTreeMap::<String, usize>::new();
-    let mut members = Vec::new();
-    for member in &group.members {
-        let (name, interactable) = match member {
-            phoenix_proxy_view::ProxyMemberRef::Group { name } => (name.as_str(), true),
-            phoenix_proxy_view::ProxyMemberRef::Node { name, .. } => (name.as_str(), true),
-            phoenix_proxy_view::ProxyMemberRef::Unresolved { name, .. } => (name.as_str(), false),
+    let mut members: Vec<(String, bool)> = Vec::new();
+    let group = proxy_view.groups.iter().find(|group| group.name.as_str() == group_name);
+    for member in group.into_iter().flat_map(|group| &group.members) {
+        let (name, usable) = match member {
+            ProxyMemberRef::Group { name } => (name.as_str(), true),
+            ProxyMemberRef::Node { name, .. } => (name.as_str(), true),
+            ProxyMemberRef::Unresolved { name, .. } => (name.as_str(), false),
         };
-        if super::validation::is_chain_node_name(name) {
-            continue;
-        }
-        let count = seen.entry(name.to_owned()).or_insert(0);
-        *count += 1;
-        if *count == 1 {
-            members.push((name.to_owned(), interactable));
+        if !super::validation::is_chain_node_name(name) && members.iter().all(|(known, _)| known != name) {
+            members.push((name.to_owned(), usable));
         }
     }
     members
-}
-
-fn map_bool(map: &Mapping, key: &str, default: bool) -> bool {
-    map_bool_opt(map, key).unwrap_or(default)
-}
-
-fn map_bool_opt(map: &Mapping, key: &str) -> Option<bool> {
-    map.get(key).and_then(Value::as_bool)
-}
-
-fn map_u64(map: &Mapping, key: &str) -> Option<u64> {
-    map.get(key).and_then(|value| match value {
-        Value::Number(num) => num.as_u64(),
-        Value::String(text) => text.trim().parse().ok(),
-        _ => None,
-    })
-}
-
-fn map_string(map: &Mapping, key: &str) -> Option<String> {
-    map.get(key).and_then(value_to_inline_string)
-}
-
-fn map_string_seq(map: &Mapping, key: &str) -> Option<String> {
-    map.get(key).and_then(Value::as_sequence).map(|seq| {
-        seq.iter()
-            .filter_map(value_to_inline_string)
-            .collect::<Vec<_>>()
-            .join(", ")
-    })
-}
-
-fn map_ports_seq(map: &Mapping, key: &str) -> Option<String> {
-    map_string_seq(map, key)
 }
 
 fn value_to_inline_string(value: &Value) -> Option<String> {
@@ -1204,25 +815,6 @@ fn value_to_inline_string(value: &Value) -> Option<String> {
         Value::Number(n) => Some(n.to_string()),
         Value::Bool(b) => Some(b.to_string()),
         _ => None,
-    }
-}
-
-fn get_case_insensitive_map<'a>(map: &'a Mapping, target: &str) -> Option<&'a Mapping> {
-    map.iter().find_map(|(key, value)| {
-        key.as_str()
-            .filter(|name| name.eq_ignore_ascii_case(target))
-            .and_then(|_| value.as_mapping())
-    })
-}
-
-fn remove_case_insensitive(map: &mut Mapping, target: &str) {
-    let matching_keys: Vec<Value> = map
-        .keys()
-        .filter(|key| key.as_str().is_some_and(|name| name.eq_ignore_ascii_case(target)))
-        .cloned()
-        .collect();
-    for key in matching_keys {
-        map.remove(&key);
     }
 }
 
@@ -1250,7 +842,7 @@ mod tests {
         let policy = parse_nameserver_policy(
             "+.arpa=10.0.0.1, rule-set:cn=https://doh.pub/dns-query;https://dns.alidns.com/dns-query",
         );
-        let formatted = format_nameserver_policy(&policy);
+        let formatted = format_assignments(&policy);
         assert!(formatted.contains("+.arpa=10.0.0.1"));
         assert!(formatted.contains("rule-set:cn=https://doh.pub/dns-query;https://dns.alidns.com/dns-query"));
 
@@ -1258,13 +850,13 @@ mod tests {
         let policy = parse_nameserver_policy(grouped);
         assert_eq!(policy.len(), 3);
         assert!(policy.contains_key("geosite:private,cn"));
-        assert_eq!(parse_nameserver_policy(&format_nameserver_policy(&policy)), policy);
+        assert_eq!(parse_nameserver_policy(&format_assignments(&policy)), policy);
         assert_eq!(malformed_assignment(grouped), None);
         assert_eq!(malformed_assignment("a.com=1.1.1.1\nb.com"), Some("b.com"));
         assert_eq!(malformed_assignment("a.com=, b.com=1.1.1.1"), Some("a.com="));
 
         let hosts = parse_hosts("*.clash.dev=127.0.0.1, test.com=1.1.1.1;2.2.2.2");
-        let hosts_text = format_hosts(&hosts);
+        let hosts_text = format_assignments(&hosts);
         assert!(hosts_text.contains("*.clash.dev=127.0.0.1"));
         assert!(hosts_text.contains("test.com=1.1.1.1;2.2.2.2"));
     }
@@ -1276,7 +868,7 @@ mod tests {
             proxy_auto_config: Some(true),
             ..IVerge::default()
         };
-        let active = AutoProxy {
+        let active = Autoproxy {
             enable: true,
             url: "http://127.0.0.1:4567/commands/pac".to_owned(),
         };
@@ -1335,5 +927,71 @@ mod tests {
     fn validation_error_cleaner_extracts_mihomo_messages() {
         let raw = "time=\"2026-01-01\" level=error msg=\"invalid nameserver\"\ntime=\"2026-01-01\" level=fatal msg=\"boot failed\"";
         assert_eq!(clean_validation_error(raw), "invalid nameserver, boot failed");
+    }
+
+    #[test]
+    fn dns_edits_keep_unknown_keys_beside_the_changed_ones() {
+        let config = parse_dns_yaml(
+            "log-level: info\ndns:\n  nameserver: [1.1.1.1]\n  cache-algorithm: arc\n  fallback-filter:\n    geosite: [gfw]\n",
+        )
+        .unwrap_or_default();
+        let before = dns_form_from_mapping(&config);
+        assert_eq!(before.nameserver, "1.1.1.1");
+        assert_eq!(build_visual_dns_config(&config, &before, &before), config);
+
+        let mut after = before.clone();
+        after.fallback_geoip = false;
+        after.hosts = "a.test=127.0.0.1".to_owned();
+        let next = build_visual_dns_config(&config, &before, &after);
+        assert_eq!(at(&next, "dns/cache-algorithm").and_then(Value::as_str), Some("arc"));
+        assert_eq!(at(&next, "log-level").and_then(Value::as_str), Some("info"));
+        assert!(at(&next, "dns/fallback-filter/geosite").is_some_and(Value::is_sequence));
+        assert_eq!(at(&next, "dns/fallback-filter/geoip"), Some(&false.into()));
+        assert_eq!(at(&next, "hosts/a.test").and_then(Value::as_str), Some("127.0.0.1"));
+        // Defaults the file does not name are not written into it.
+        assert_eq!(at(&next, "dns/listen"), None);
+    }
+
+    #[test]
+    fn declared_forms_read_back_what_they_store() {
+        let dns = default_dns_config_mapping();
+        assert_eq!(dns_form_from_mapping(&dns), DnsFormValues::default());
+
+        let tun = TunDraft {
+            stack: "gvisor".to_owned(),
+            mtu: " 9000 ".to_owned(),
+            device: String::new(),
+            route_exclude_address: "10.0.0.0/8; fd00::/8".to_owned(),
+            ..TunDraft::default()
+        };
+        let patch = tun.to_patch();
+        assert_eq!(at(&patch, "tun/mtu"), Some(&9000.into()));
+        assert_eq!(at(&patch, "tun/auto-redirect").is_some(), cfg!(target_os = "linux"));
+        let stored = TunDraft::from_mapping(&patch);
+        assert_eq!(
+            (stored.device.as_str(), stored.mtu.as_str()),
+            (default_tun_device(), "9000")
+        );
+        assert_eq!(stored.route_exclude_address, "10.0.0.0/8, fd00::/8");
+        assert_eq!(TunDraft::from_mapping(&stored.to_patch()), stored);
+    }
+
+    #[test]
+    fn sniffer_edits_keep_unknown_keys_and_lowercase_protocols() {
+        let config = parse_dns_yaml(
+            "sniffer:\n  enable: true\n  force-domain: [a.test]\n  skip-src-address: [10.0.0.0/8]\n  sniff:\n    http: {ports: [80, 81-90], custom: 1}\n",
+        )
+        .unwrap_or_default();
+        let mut draft = SnifferDraft::from_config(&config, None);
+        assert_eq!((draft.enable, draft.http_ports.as_str()), (true, "80, 81-90"));
+        draft.force_domain.clear();
+        draft.tls_ports = "443".to_owned();
+        let patch = draft.to_patch(&config);
+        assert_eq!(at(&patch, "sniffer/sniff/HTTP/custom"), Some(&1.into()));
+        assert_eq!(at(&patch, "sniffer/sniff/http"), None);
+        assert_eq!(at(&patch, "sniffer/sniff/TLS/ports"), Some(&vec![443].into()));
+        assert!(at(&patch, "sniffer/skip-src-address").is_some());
+        assert_eq!(at(&patch, "sniffer/force-domain"), None);
+        assert_eq!(SnifferDraft::from_config(&patch, None), draft);
     }
 }

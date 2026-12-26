@@ -29,6 +29,11 @@ impl MixedPort {
         SESSION_FALLBACK.store(0, Ordering::Release);
     }
 
+    /// Puts back what [`Self::session_fallback`] returned before a change that failed.
+    pub(crate) fn restore_session_fallback(previous: Option<u16>) {
+        SESSION_FALLBACK.store(previous.unwrap_or_default(), Ordering::Release);
+    }
+
     /// Returns the configured port. Paths staging it must close PAC until the Core catches up.
     pub async fn desired() -> u16 {
         let selected = Config::verge().await.latest_arc().verge_mixed_port;

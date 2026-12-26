@@ -13,6 +13,9 @@ pub(crate) mod owner_identity;
 pub mod proxy_control;
 pub mod runstate;
 pub mod service;
+#[cfg(target_os = "linux")]
+pub(crate) mod signal;
+pub mod sysinfo;
 pub mod sysopt;
 pub mod timer;
 pub(crate) mod traffic_history;

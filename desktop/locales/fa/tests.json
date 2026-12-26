@@ -3,7 +3,6 @@
     "actions": {
       "testAll": "آزمون همه"
     },
-    "title": "آزمون",
     "description": "سایت‌هایی که توسط صفحه آزمون و کارت آزمون در صفحه اصلی بررسی می‌شوند"
   },
   "components": {
@@ -20,15 +19,11 @@
         "edit": "ویرایش آزمون"
       },
       "fields": {
-        "url": "آدرس آزمون",
         "icon": "آیکون (نشانی URL یا SVG، اختیاری)"
       },
       "errors": {
         "nameRequired": "یک نام وارد کنید",
-        "urlRequired": "نشانی آزمایش را وارد کنید",
-        "invalidSvg": "آیکون یک SVG معتبر نیست",
-        "uidMissing": "شناسه مورد آزمایش موجود نیست",
-        "saveFailed": "ذخیره مورد آزمایش ناموفق بود"
+        "urlRequired": "نشانی آزمایش را وارد کنید"
       }
     }
   },
@@ -51,11 +46,6 @@
     "page": {
       "actions": {
         "testing": "Testing..."
-      },
-      "empty": "No unlock test items",
-      "messages": {
-        "detectionFailedWithName": "تشخیص برای {{name}} ناموفق بود",
-        "detectionTimeout": "Detection timeout or failed"
       },
       "title": "Unlock Test",
       "summary": "{{count}} از {{total}} در دسترس"

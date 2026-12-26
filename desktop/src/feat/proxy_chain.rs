@@ -16,24 +16,12 @@ use phoenix_mihomo::models::{Proxies, Proxy, ProxyType};
 use phoenix_profile::ProxyChain;
 use tristr::alias::String;
 
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub enum ChainAction {
     Connect(Vec<String>),
     Disconnect,
     Delete,
     ClearUnused,
-    #[serde(skip)]
     Pick(Option<String>),
-}
-
-#[derive(Debug)]
-pub(crate) struct UnavailableChainNode(String);
-
-impl std::fmt::Display for UnavailableChainNode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Proxy unavailable: {}", self.0)
-    }
 }
 
 // Saved chains remain selectable in the app and tray without adding idle hops to Mihomo.
@@ -100,7 +88,7 @@ async fn connect(group: &str, nodes: &[String], live: &Proxy, previous: Option<S
                 && proxies
                     .iter()
                     .any(|p| p.get("name").and_then(|n| n.as_str()) == Some(node.as_str())),
-            UnavailableChainNode(node.clone())
+            "Proxy unavailable: {node}"
         );
     }
     let path = nodes.iter().map(|node| node.as_str()).collect::<Vec<_>>().join(" → ");

@@ -1,148 +1,124 @@
 use gpui::{
-    AnyElement, App, Div, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, div,
+    AnyElement, App, Context, Div, IntoElement, ParentElement as _, SharedString, Stateful, Styled as _, div,
     prelude::FluentBuilder as _, px,
 };
-use gpui_component::ActiveTheme as _;
+use gpui_component::{ActiveTheme as _, Sizable as _};
 
-use super::interaction::{focus_ring, mark};
-use crate::ui::kit;
+use super::{
+    InputKey, Preferences,
+    fields::{Choice, Control, Setting, Toggle},
+    interaction::{focus_ring, mark},
+};
+use crate::ui::{
+    kit,
+    locale::{t, tr_dynamic},
+    style,
+};
 
 /// A titled card grouping related rows.
-pub(super) fn section(title: impl Into<SharedString>, subtitle: Option<String>, cx: &App) -> Div {
+pub(super) fn section(title: impl Into<SharedString>, subtitle: Option<SharedString>, cx: &App) -> Div {
     kit::card(cx).gap_0().py_3().child(
-        div()
-            .flex()
-            .flex_col()
+        kit::column()
             .gap(px(2.))
             .pb_2()
-            .child(
-                div()
-                    .text_size(px(14.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title.into()),
-            )
+            .child(kit::heading(title))
             .when_some(subtitle, |el, text| el.child(kit::muted(text, cx))),
     )
 }
 
-/// One labelled setting with its control on the right, separated by a subtle rule.
-/// The control moves below once the label would be squeezed.
+/// The rule that separates a row of a section from the one above it.
+fn ruled(row: Div, cx: &App) -> Div {
+    row.border_t_1().border_color(cx.theme().border.opacity(0.7))
+}
+
+/// One labelled setting with its control on the right.
 pub(super) fn row(
-    label: impl Into<SharedString>,
-    description: Option<String>,
+    title: impl Into<SharedString>,
+    hint: Option<SharedString>,
     control: impl IntoElement,
     cx: &App,
 ) -> Div {
-    let label = label.into();
-    let row = div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap_x_4()
-        .gap_y_1()
-        .py_2()
-        .min_h(px(40.))
-        .border_t_1()
-        .border_color(cx.theme().border.opacity(0.7))
-        .child(label_block(label.clone(), description, cx).flex_1().min_w(px(140.)))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .flex_shrink_0()
-                .max_w_full()
-                .ml_auto()
-                .child(control),
-        );
-    mark(row, &label, cx)
+    ruled(kit::setting_row(title, hint, false, |_| control, cx).min_h(px(40.)), cx)
 }
 
-/// A setting whose control spans the full width below the label.
-pub(super) fn stacked(
-    label: impl Into<SharedString>,
-    description: Option<String>,
-    content: impl IntoElement,
-    cx: &App,
-) -> Div {
-    let label = label.into();
-    let block = div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .py_2()
-        .border_t_1()
-        .border_color(cx.theme().border.opacity(0.7))
-        .child(label_block(label.clone(), description, cx))
-        .child(content);
-    mark(block, &label, cx)
+/// The full-width body of a section made of a list instead of rows.
+pub(super) fn list(cx: &App) -> Div {
+    ruled(kit::column().gap_2().pt_2(), cx)
 }
 
-fn label_block(label: impl Into<SharedString>, description: Option<String>, cx: &App) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(2.))
-        .min_w_0()
-        .child(div().child(label.into()))
-        .when_some(description, |el, text| el.child(kit::muted(text, cx)))
-}
-
-/// Fixed-width wrapper so selects and inputs line up.
-pub(super) fn control(width: f32, element: impl IntoElement) -> Div {
-    div().w(px(width)).child(element)
-}
-
-pub(super) fn field_error(text: impl Into<SharedString>, cx: &App) -> Div {
-    div()
-        .text_size(px(12.))
-        .text_color(cx.theme().danger)
-        .child(text.into())
-}
-
-pub(super) fn error_banner(text: impl Into<SharedString>, cx: &App) -> Div {
-    let danger = cx.theme().danger;
-    div()
-        .px_3()
-        .py_2()
-        .rounded(px(8.))
-        .border_1()
-        .border_color(danger.opacity(0.35))
-        .bg(danger.opacity(0.08))
-        .text_size(px(12.))
-        .text_color(danger)
-        .child(text.into())
-}
-
-/// A bordered list row used by editable lists (dashboards, tests, navigation order).
 pub(super) fn list_item(children: Vec<AnyElement>, cx: &App) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap_2()
+    kit::row()
         .px_3()
         .py(px(6.))
-        .rounded(px(8.))
+        .rounded(px(style::RADIUS_MD))
         .border_1()
         .border_color(cx.theme().border)
         .children(children)
 }
 
-pub(super) fn mono(text: impl Into<SharedString>, cx: &App) -> Div {
+pub(super) fn field_error(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
-        .font_family(cx.theme().mono_font_family.clone())
-        .text_size(px(12.))
+        .text_size(px(style::TEXT_SM))
+        .text_color(cx.theme().danger)
         .child(text.into())
 }
 
-impl super::Preferences {
-    pub(super) fn switch(&self, toggle: super::fields::Toggle, cx: &gpui::Context<Self>) -> gpui::Stateful<Div> {
+pub(super) fn mono(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_size(px(style::TEXT_SM))
+        .child(text.into())
+}
+
+pub(super) fn reset_button(id: &'static str) -> gpui_component::button::Button {
+    use gpui_component::button::ButtonVariants as _;
+    kit::button(id, t!("shared.actions.resetToDefault")).ghost()
+}
+
+impl Preferences {
+    /// The rows of a settings table that its switches do not hide.
+    pub(super) fn rows(&self, settings: &'static [Setting], cx: &Context<Self>) -> Vec<Div> {
+        settings
+            .iter()
+            .filter(|setting| setting.needs.is_none_or(|toggle| toggle.value(self.draft())))
+            .map(|setting| self.setting(setting, cx))
+            .collect()
+    }
+
+    fn setting(&self, setting: &Setting, cx: &Context<Self>) -> Div {
+        let title = tr_dynamic(setting.title);
+        let hint = setting.description();
+        let control = match setting.control {
+            Control::Switch(toggle) => self.switch(toggle, cx).into_any_element(),
+            Control::Select(choice, width) => self.select(choice, width),
+            #[cfg(target_os = "macos")]
+            Control::Segmented(choice) => self.segmented(choice, cx),
+            Control::Input(field, width, unit) => self
+                .text_input(InputKey::Setting(field), Some(width), unit.map(tr_dynamic), cx)
+                .into_any_element(),
+            Control::Wide(field) => {
+                let block = kit::column()
+                    .gap_2()
+                    .py_2()
+                    .child(
+                        kit::column()
+                            .gap(px(2.))
+                            .child(div().text_size(px(style::TEXT_MD)).child(title.clone()))
+                            .when_some(hint, |el, text| el.child(kit::muted(text, cx))),
+                    )
+                    .child(self.text_input(InputKey::Setting(field), None, None, cx));
+                return mark(ruled(block, cx), &title, cx);
+            }
+        };
+        row(title, hint, control, cx)
+    }
+
+    pub(super) fn switch(&self, toggle: Toggle, cx: &Context<Self>) -> Stateful<Div> {
         focus_ring(
             kit::toggle(
-                toggle.key(),
-                toggle.get(&self.draft),
-                self.loaded && !self.is_pending(toggle.key()),
+                toggle.key,
+                toggle.value(self.draft()),
+                self.loaded && !self.is_pending(toggle.key),
                 cx,
                 cx.listener(move |this, value: &bool, _, cx| this.set_toggle(toggle, *value, cx)),
             ),
@@ -150,72 +126,69 @@ impl super::Preferences {
         )
     }
 
-    pub(super) fn select(&self, choice: super::fields::Choice, width: f32) -> AnyElement {
-        use gpui_component::Sizable as _;
-        match self.select_state(choice) {
-            Some(state) => control(
-                width,
-                gpui_component::select::Select::new(state)
-                    .small()
-                    .disabled(!self.loaded)
-                    .menu_max_h(px(320.)),
-            )
-            .into_any_element(),
-            None => div().into_any_element(),
-        }
+    pub(super) fn select_state(&self, choice: Choice) -> Option<&super::SelectEntity> {
+        self.selects
+            .iter()
+            .find(|(other, _)| other.key == choice.key)
+            .map(|(_, state)| state)
     }
 
-    #[cfg(target_os = "macos")]
+    fn select(&self, choice: Choice, width: f32) -> AnyElement {
+        let select = self.select_state(choice).map(|state| {
+            gpui_component::select::Select::new(state)
+                .small()
+                .disabled(!self.loaded)
+                .menu_max_h(px(320.))
+        });
+        div().w(px(width)).children(select).into_any_element()
+    }
+
     /// Segmented buttons for short option lists.
-    pub(super) fn segmented(&self, choice: super::fields::Choice, cx: &gpui::Context<Self>) -> Div {
+    #[cfg(target_os = "macos")]
+    fn segmented(&self, choice: Choice, cx: &Context<Self>) -> AnyElement {
         use gpui_component::{
-            Disableable as _, Selectable as _, Sizable as _,
+            Disableable as _, Selectable as _,
             button::{Button, ButtonGroup},
         };
-        let current = choice.get(&self.draft);
-        let mut group = ButtonGroup::new(choice.key()).small().outline();
-        for option in choice.options() {
-            let value = option.value.clone();
-            group = group.child(
-                Button::new(SharedString::from(format!("{}-{}", choice.key(), option.value)))
-                    .label(option.label)
-                    .selected(current == option.value)
-                    .disabled(!self.loaded)
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_choice(choice, &value, cx))),
-            );
-        }
-        div().child(group)
+        let current = choice.value(self.draft());
+        let buttons = choice.options().into_iter().map(|option| {
+            Button::new(SharedString::from(format!("{}-{}", choice.key, option.value)))
+                .label(option.label)
+                .selected(current == option.value)
+                .disabled(!self.loaded)
+                .on_click(cx.listener(move |this, _, _, cx| this.set_choice(choice, &option.value, cx)))
+        });
+        ButtonGroup::new(choice.key)
+            .small()
+            .outline()
+            .children(buttons)
+            .into_any_element()
     }
 
-    pub(super) fn text_input(
-        &self,
-        key: super::fields::InputKey,
-        width: Option<f32>,
-        suffix: Option<String>,
-        cx: &App,
-    ) -> Div {
-        use gpui_component::Sizable as _;
-        let input = gpui_component::input::Input::new(self.input(key))
-            .small()
-            .disabled(!self.loaded || key.is_theme() && self.theme_busy());
-        let field = match width {
-            Some(width) => control(width, input),
-            None => div().flex_1().min_w_0().child(input),
-        };
-        div()
-            .flex()
-            .flex_col()
+    /// An input with its unit and error, as wide as its row unless `width` is given.
+    pub(super) fn text_input(&self, key: InputKey, width: Option<f32>, unit: Option<SharedString>, cx: &App) -> Div {
+        let input = &self.inputs[&key];
+        let field = div()
+            .map(|el| match width {
+                Some(width) => el.w(px(width)),
+                None => el.flex_1().min_w_0(),
+            })
+            .child(
+                gpui_component::input::Input::new(&input.state)
+                    .small()
+                    .disabled(!self.loaded || key.is_theme() && self.theme_busy()),
+            );
+        let full = width.is_none();
+        kit::column()
             .items_end()
             .gap_1()
-            .when(width.is_none(), |el| el.w_full().items_start())
+            .when(full, |el| el.w_full().items_start())
             .child(
                 kit::row()
-                    .when(width.is_none(), |el| el.w_full())
+                    .when(full, |el| el.w_full())
                     .child(field)
-                    .when_some(suffix, |el, suffix| el.child(kit::muted(suffix, cx))),
+                    .children(unit.map(|unit| kit::muted(unit, cx))),
             )
-            .when_some(self.input_errors.get(&key).cloned(), |el, err| {
-                el.child(field_error(err, cx))
-            })
+            .children(input.error.clone().map(|error| field_error(error, cx)))
     }
 }

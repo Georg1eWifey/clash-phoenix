@@ -3,7 +3,6 @@
     "actions": {
       "testAll": "Tes Semua"
     },
-    "title": "Tes",
     "description": "Situs yang diuji oleh halaman Tes dan kartu tes di beranda"
   },
   "components": {
@@ -20,15 +19,11 @@
         "edit": "Ubah Tes"
       },
       "fields": {
-        "url": "URL Tes",
         "icon": "Ikon (URL atau SVG, opsional)"
       },
       "errors": {
         "nameRequired": "Masukkan nama",
-        "urlRequired": "Masukkan URL pengujian",
-        "invalidSvg": "Ikon bukan SVG yang valid",
-        "uidMissing": "Pengenal item pengujian tidak ada",
-        "saveFailed": "Gagal menyimpan item pengujian"
+        "urlRequired": "Masukkan URL pengujian"
       }
     }
   },
@@ -51,11 +46,6 @@
     "page": {
       "actions": {
         "testing": "Testing..."
-      },
-      "empty": "No unlock test items",
-      "messages": {
-        "detectionFailedWithName": "Deteksi gagal untuk {{name}}",
-        "detectionTimeout": "Detection timeout or failed"
       },
       "title": "Unlock Test",
       "summary": "{{count}} dari {{total}} tersedia"

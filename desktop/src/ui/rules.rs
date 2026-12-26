@@ -3,10 +3,11 @@ mod edit;
 mod tester;
 
 use super::{
-    kit::{button, column, empty, error, muted, notice, page, row, run, tr},
+    kit::{self, button, column, empty, error, muted, notice, page, row, run},
+    locale::t,
     search::{Filter, Search},
 };
-use crate::{cmd, core::handle::Handle};
+use crate::core::{handle::Handle, service::sync_reloaded_providers};
 use book::Builder;
 pub(super) use book::RuleBook;
 use gpui::{
@@ -49,9 +50,9 @@ pub(super) fn rule_switch(
     action: impl Fn(&bool, &mut Window, &mut gpui::App) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
     let label = if checked {
-        tr("rules.page.turnOff", "Turn off rule")
+        t!("rules.page.turnOff")
     } else {
-        tr("rules.page.turnOn", "Turn on rule")
+        t!("rules.page.turnOn")
     };
     super::kit::toggle(id, checked, enabled, cx, action)
         .role(gpui::Role::Button)
@@ -100,7 +101,7 @@ impl Rules {
             this.filter_rows(cx);
         })
         .detach();
-        let note_input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("rules.page.note", "Rule note")));
+        let note_input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("rules.page.note")));
         cx.subscribe(&note_input, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 this.save_note(cx);
@@ -293,17 +294,14 @@ impl Rules {
                         failures.push(format!("{name} · {err}"));
                     }
                 }
-                cmd::sync_runtime_providers();
+                sync_reloaded_providers();
                 anyhow::ensure!(failures.is_empty(), "{}", failures.join("\n"));
                 Ok(())
             },
             |view, result, _| {
                 view.updating = false;
                 match result {
-                    Ok(()) => notice(tr(
-                        "rules.feedback.notifications.provider.allUpdated",
-                        "Rule providers updated",
-                    )),
+                    Ok(()) => notice(t!("rules.feedback.notifications.provider.allUpdated")),
                     Err(err) => error(err),
                 }
                 Handle::refresh_clash();
@@ -347,12 +345,9 @@ impl Rules {
                                 .truncate(),
                             ),
                     )
-                    .child(muted(
-                        format!("{} {}", provider.rule_count, tr("rules.page.title", "Rules")),
-                        cx,
-                    ))
+                    .child(muted(format!("{} {}", provider.rule_count, t!("rules.page.title")), cx))
                     .child(
-                        button(("provider", index), tr("rules.page.provider.actions.update", "Update"))
+                        button(("provider", index), t!("rules.page.provider.actions.update"))
                             .disabled(self.updating)
                             .on_click(cx.listener(move |view, _, _, cx| view.update(vec![name.clone()], cx))),
                     )
@@ -376,7 +371,7 @@ impl Rules {
                     .child(self.edit_actions(index, &text, cx))
                     .on_click(move |_, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                        notice(tr("shared.feedback.notifications.copied", "Rule copied"));
+                        notice(t!("shared.feedback.notifications.copied"));
                     })
                     .into_any_element(),
             );
@@ -451,7 +446,7 @@ impl Rules {
                 .when_some(raw, |r, text| r.child(self.edit_actions(index, text, cx)))
                 .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                    notice(tr("shared.feedback.notifications.copied", "Rule copied"));
+                    notice(t!("shared.feedback.notifications.copied"));
                 })
                 .into_any_element(),
         )
@@ -473,9 +468,9 @@ impl Render for Rules {
             Vec::len,
         );
         let toggle = if self.providers {
-            tr("shared.actions.close", "Close")
+            t!("shared.actions.close")
         } else {
-            tr("rules.page.provider.trigger", "Rule provider")
+            t!("rules.page.provider.trigger")
         };
         let actions = row()
             .when(
@@ -497,15 +492,12 @@ impl Render for Rules {
             )
             .when(self.providers, |d| {
                 d.child(
-                    button(
-                        "update-rules",
-                        tr("rules.page.provider.actions.updateAll", "Update all"),
-                    )
-                    .loading(self.updating)
-                    .disabled(self.updating || self.sources.is_empty())
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.update(view.sources.iter().map(|p| p.name.clone()).collect(), cx);
-                    })),
+                    button("update-rules", t!("rules.page.provider.actions.updateAll"))
+                        .disabled(self.updating || self.sources.is_empty())
+                        .when(self.updating, kit::loading_button)
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.update(view.sources.iter().map(|p| p.name.clone()).collect(), cx);
+                        })),
                 )
             });
         let (loading, failure) = if self.providers {
@@ -530,7 +522,7 @@ impl Render for Rules {
                             .size_full()
                             .items_center()
                             .justify_center()
-                            .child(muted(tr("shared.statuses.loading", "Loading…"), cx))
+                            .child(muted(t!("shared.statuses.loading"), cx))
                     } else if let Some(message) = failure {
                         column()
                             .size_full()
@@ -539,7 +531,7 @@ impl Render for Rules {
                             .p_4()
                             .child(muted(message.clone(), cx).line_clamp(3))
                             .child(
-                                button("retry-rules", tr("shared.actions.retry", "Retry"))
+                                button("retry-rules", t!("shared.actions.retry"))
                                     .on_click(|_, _, _| Handle::refresh_clash()),
                             )
                     } else {
@@ -579,9 +571,9 @@ impl Render for Rules {
                 },
             );
         let title = if self.providers {
-            tr("rules.page.provider.dialogTitle", "Rule providers")
+            t!("rules.page.provider.dialogTitle")
         } else {
-            tr("rules.page.title", "Rules")
+            t!("rules.page.title")
         };
         page(title, actions, section, cx)
     }
@@ -644,10 +636,7 @@ mod tests {
             let start = Instant::now();
             for _ in 0..10 {
                 for (i, query) in queries.iter().enumerate() {
-                    let filter = Filter::Plain {
-                        query: query.to_lowercase(),
-                        case_sensitive: false,
-                    };
+                    let filter = Filter::plain(query, false);
                     let found = black_box(book.search(black_box(&filter)));
                     counts[i] = found.len();
                 }

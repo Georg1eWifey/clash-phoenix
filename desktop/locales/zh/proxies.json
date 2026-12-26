@@ -20,11 +20,9 @@
       }
     },
     "rules": {
-      "title": "代理组",
-      "select": "切换组"
+      "title": "代理组"
     },
     "labels": {
-      "proxyCount": "节点数量",
       "nodeCount": "{{count}} 个节点",
       "pinned": "已固定",
       "pinnedTo": "已固定：{{name}}"
@@ -38,7 +36,6 @@
       "delayCheckUrl": "延迟测试链接",
       "showBasic": "隐藏节点细节",
       "showDetail": "展示节点细节",
-      "filter": "过滤节点",
       "unpin": "你已将该组固定到一个节点，点击后恢复自动选择。",
       "checkNow": "立即测试此节点",
       "delayCheckShown": "延迟测试（仅显示的节点）",
@@ -68,7 +65,6 @@
         "description": "当前没有可展示的代理组或节点。请检查当前订阅是否包含有效的代理组和节点，或尝试重启内核并查看日志。"
       },
       "actions": {
-        "openProfiles": "前往订阅",
         "restartCore": "重启内核",
         "openLogs": "打开日志目录"
       }
@@ -85,7 +81,6 @@
       "keepDisabled": "保持关闭",
       "empty": "链式代理会显著降低网速。如果您没有明确的业务需求，或不了解此项配置，请保持关闭",
       "instruction": "依次点击节点添加到代理链，点击链中的节点名称可替换。",
-      "minimumNodes": "链式代理至少需要 2 个节点",
       "minimumNodesHint": "链式代理至少需要 2 个节点，请再添加一个节点。",
       "unavailable": "代理链不可用，请替换缺失的节点。",
       "duplicateNode": "该节点已在链式代理表中",

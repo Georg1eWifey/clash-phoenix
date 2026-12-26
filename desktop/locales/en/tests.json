@@ -3,7 +3,6 @@
     "actions": {
       "testAll": "Test All"
     },
-    "title": "Test",
     "description": "Sites probed by the Test page and the home test card"
   },
   "components": {
@@ -20,15 +19,11 @@
         "edit": "Edit Test"
       },
       "fields": {
-        "url": "Test URL",
         "icon": "Icon (URL or SVG, optional)"
       },
       "errors": {
         "nameRequired": "Enter a name",
-        "urlRequired": "Enter a test URL",
-        "invalidSvg": "The icon is not valid SVG",
-        "uidMissing": "The test item identifier is missing",
-        "saveFailed": "Failed to save test item"
+        "urlRequired": "Enter a test URL"
       }
     }
   },
@@ -51,11 +46,6 @@
     "page": {
       "actions": {
         "testing": "Testing..."
-      },
-      "empty": "No unlock test items",
-      "messages": {
-        "detectionFailedWithName": "Detection failed for {{name}}",
-        "detectionTimeout": "Detection timeout or failed"
       },
       "title": "Unlock Test",
       "summary": "{{count}} of {{total}} available"

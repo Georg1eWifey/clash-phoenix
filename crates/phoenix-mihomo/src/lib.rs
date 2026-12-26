@@ -10,11 +10,12 @@ use std::time::Duration;
 mod error;
 mod mihomo;
 pub mod models;
+pub mod proxy_view;
 mod rules;
 mod stream;
 
 pub use error::{Error, Result};
-pub use mihomo::{Mihomo, MihomoContext};
+pub use mihomo::Mihomo;
 pub use rules::RuleRef;
 
 pub(crate) const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);

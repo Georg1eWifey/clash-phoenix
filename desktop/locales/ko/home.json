@@ -85,9 +85,7 @@
         "unknown": "알 수 없음"
       },
       "errors": {
-        "load": "IP 정보를 가져오지 못했습니다",
-        "loadWithDetails": "IP 정보를 가져오지 못했습니다: {{message}}",
-        "noServices": "사용 가능한 IP 감지 서비스가 없습니다"
+        "load": "IP 정보를 가져오지 못했습니다"
       }
     },
     "currentProxy": {
@@ -135,12 +133,10 @@
       "patterns": {
         "minutes": "{{time}}분"
       },
-      "unknownTime": "알 수 없는 시간",
       "chartStyles": {
         "smooth": "부드럽게",
         "linear": "선형"
-      },
-      "diagnostics": "데이터 점: {{points}} | 압축됨: {{compressed}} | FPS: {{fps}}"
+      }
     },
     "clashMode": {
       "errors": {

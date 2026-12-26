@@ -38,20 +38,11 @@ pub struct CleanupResult {
     pub stop_error: Option<String>,
 }
 
-const fn should_abort_exit_after_cleanup(core_stopped: bool) -> bool {
-    !core_stopped
-}
-
-async fn run_exit_cleanup_transition<Stop, StopFuture, Ancillary, AncillaryFuture>(
-    stop_core: Stop,
-    ancillary_cleanup: Ancillary,
-) -> CleanupResult
-where
-    Stop: FnOnce() -> StopFuture,
-    StopFuture: std::future::Future<Output = bool>,
-    Ancillary: FnOnce() -> AncillaryFuture,
-    AncillaryFuture: std::future::Future<Output = bool>,
-{
+/// Nothing else is cleaned up while the core still runs.
+async fn run_exit_cleanup_transition(
+    stop_core: impl AsyncFnOnce() -> bool,
+    ancillary_cleanup: impl AsyncFnOnce() -> bool,
+) -> CleanupResult {
     if !stop_core().await {
         return CleanupResult::default();
     }
@@ -62,33 +53,13 @@ where
     }
 }
 
-async fn run_interactive_cleanup_transition<Stop, StopFuture, Ancillary, AncillaryFuture>(
-    stop_core: Stop,
-    ancillary_cleanup: Ancillary,
-) -> CleanupResult
-where
-    Stop: FnOnce() -> StopFuture,
-    StopFuture: std::future::Future<Output = bool>,
-    Ancillary: FnOnce() -> AncillaryFuture,
-    AncillaryFuture: std::future::Future<Output = bool>,
-{
-    run_exit_cleanup_transition(stop_core, ancillary_cleanup).await
-}
-
-async fn run_session_ending_cleanup_transition<Stop, StopFuture, DeadlineFuture, Ancillary, AncillaryFuture>(
-    stop_core: Stop,
-    stop_deadline: DeadlineFuture,
-    ancillary_cleanup: Ancillary,
-) -> CleanupResult
-where
-    Stop: FnOnce() -> StopFuture,
-    StopFuture: std::future::Future<Output = bool>,
-    DeadlineFuture: std::future::Future<Output = ()>,
-    Ancillary: FnOnce() -> AncillaryFuture,
-    AncillaryFuture: std::future::Future<Output = bool>,
-{
+async fn run_session_ending_cleanup_transition(
+    stop_core: impl AsyncFnOnce() -> bool,
+    stop_deadline: impl Future<Output = ()>,
+    ancillary_cleanup: impl AsyncFnOnce() -> bool,
+) -> CleanupResult {
     run_exit_cleanup_transition(
-        || async {
+        async || {
             tokio::select! {
                 biased;
                 stopped = stop_core() => stopped,
@@ -145,7 +116,7 @@ pub(crate) async fn run_exit_cleanup_flow(stop_failed_notice: NoticeStatus) -> C
         if cleanup_result.all_success { 0 } else { 1 }
     );
 
-    if should_abort_exit_after_cleanup(cleanup_result.core_stopped) {
+    if !cleanup_result.core_stopped {
         handle::Handle::global().clear_is_exiting();
         super::network_rules::start().await;
         // A failed stop may still have marked the core stopped, and exit cleanup skipped the DNS restore.
@@ -182,8 +153,8 @@ pub async fn quit() {
 
 pub async fn clean_async() -> CleanupResult {
     let stop_error = Mutex::new(None);
-    let mut result = run_interactive_cleanup_transition(
-        || async {
+    let mut result = run_exit_cleanup_transition(
+        async || {
             logging!(debug, Type::System, "Stopping core for interactive quit or restart");
             match CoreManager::global().stop_core().await {
                 Ok(()) => true,
@@ -198,7 +169,7 @@ pub async fn clean_async() -> CleanupResult {
                 }
             }
         },
-        || async {
+        async || {
             let (dns, history) = tokio::join!(
                 restore_dns_after_core_stop(),
                 crate::core::traffic_history::flush_on_exit()
@@ -271,7 +242,7 @@ async fn clean_session_ending_best_effort() -> CleanupResult {
     );
 
     let mut result = run_session_ending_cleanup_transition(
-        || async {
+        async || {
                     let _ = handle::Handle::mihomo().clear_all_ws_connections();
                     match CoreManager::global().stop_core().await {
                 Ok(()) => {
@@ -321,10 +292,7 @@ pub async fn hide() {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        run_interactive_cleanup_transition, run_session_ending_cleanup_transition, run_with_hard_deadline,
-        should_abort_exit_after_cleanup,
-    };
+    use super::{run_exit_cleanup_transition, run_session_ending_cleanup_transition, run_with_hard_deadline};
     use parking_lot::Mutex;
     use std::{
         future::pending,
@@ -349,12 +317,6 @@ mod tests {
                 self.cancelled.store(true, Ordering::Release);
             }
         }
-    }
-
-    #[test]
-    fn exit_aborts_when_controlled_core_stop_fails() {
-        assert!(should_abort_exit_after_cleanup(false));
-        assert!(!should_abort_exit_after_cleanup(true));
     }
 
     #[test]
@@ -393,7 +355,7 @@ mod tests {
         let stop_cancelled = Arc::new(AtomicBool::new(false));
         let stop_completed = Arc::new(AtomicBool::new(false));
 
-        let mut cleanup = Box::pin(run_interactive_cleanup_transition(
+        let mut cleanup = Box::pin(run_exit_cleanup_transition(
             {
                 let calls = Arc::clone(&calls);
                 let stop_started = Arc::clone(&stop_started);
@@ -440,7 +402,7 @@ mod tests {
     async fn interactive_cleanup_does_not_run_ancillary_cleanup_after_stop_failure() {
         let calls = Mutex::new(Vec::new());
 
-        let result = run_interactive_cleanup_transition(
+        let result = run_exit_cleanup_transition(
             || async {
                 calls.lock().push("core_stop");
                 false

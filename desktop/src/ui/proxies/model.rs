@@ -2,14 +2,14 @@ use crate::config::{IProfiles, IVerge};
 use crate::core::manager::RunningMode;
 use crate::enhance::proxy_chain::PREFIX as CHAIN_NODE_PREFIX;
 use crate::feat::latency::{self, Probe};
-use crate::ui::kit::tr;
-use chrono::{DateTime, Local, Utc};
-use phoenix_profile::ProxyChain;
-use phoenix_proxy_view::{
+use crate::ui::locale::t;
+use crate::ui::search::Filter as SearchFilter;
+use phoenix_mihomo::proxy_view::{
     ProxyCapabilities, ProxyGroupView, ProxyMemberRef, ProxyMemberUnresolvedReason, ProxyNodeSource, ProxyNodeView,
     ProxyViewV1, RecordId,
 };
-use regex::{Regex, RegexBuilder};
+use phoenix_profile::ProxyChain;
+use regex::RegexBuilder;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -46,11 +46,11 @@ impl ClashModeKind {
         }
     }
 
-    pub(in crate::ui) fn label(self) -> String {
+    pub(in crate::ui) fn label(self) -> gpui::SharedString {
         match self {
-            Self::Rule => tr("proxies.page.modes.rule", "Rule"),
-            Self::Global => tr("proxies.page.modes.global", "Global"),
-            Self::Direct => tr("proxies.page.modes.direct", "Direct"),
+            Self::Rule => t!("proxies.page.modes.rule"),
+            Self::Global => t!("proxies.page.modes.global"),
+            Self::Direct => t!("proxies.page.modes.direct"),
         }
     }
 }
@@ -72,11 +72,11 @@ impl SortKind {
         }
     }
 
-    pub(in crate::ui) fn tooltip(self) -> String {
+    pub(in crate::ui) fn tooltip(self) -> gpui::SharedString {
         match self {
-            Self::Default => tr("proxies.page.tooltips.sortDefault", "Sort by default"),
-            Self::Delay => tr("proxies.page.tooltips.sortDelay", "Sort by delay"),
-            Self::Name => tr("proxies.page.tooltips.sortName", "Sort by name"),
+            Self::Default => t!("proxies.page.tooltips.sortDefault"),
+            Self::Delay => t!("proxies.page.tooltips.sortDelay"),
+            Self::Name => t!("proxies.page.tooltips.sortName"),
         }
     }
 }
@@ -158,8 +158,8 @@ impl DelayValue {
         match self.normalize(timeout_ms) {
             Self::Untested => "-".to_owned(),
             Self::Testing => "...".to_owned(),
-            Self::Timeout => tr("shared.labels.timeout", "Timeout"),
-            Self::Error => tr("shared.feedback.errors.label", "Error"),
+            Self::Timeout => t!("shared.labels.timeout").to_string(),
+            Self::Error => t!("shared.feedback.errors.label").to_string(),
             Self::Measured(ms) => format!("{ms} ms"),
         }
     }
@@ -699,21 +699,18 @@ fn matches_delay_filter(delay: DelayValue, timeout_ms: u32, op: &DelayFilterOp, 
     }
 }
 
-enum Filter<'a> {
-    All,
+enum MemberFilter {
+    Name(SearchFilter),
     Delay(DelayFilterOp, DelayFilterTarget),
     Type(String),
-    Pattern(Regex),
-    Exact(&'a str),
-    IgnoreCase(String),
 }
 
-impl<'a> Filter<'a> {
+impl MemberFilter {
     /// `None` when the user's expression is not a valid pattern.
-    fn parse(head: &'a GroupHeadState) -> Option<Self> {
+    fn parse(head: &GroupHeadState) -> Option<Self> {
         let query = head.filter_text.trim();
         if query.is_empty() {
-            return Some(Self::All);
+            return Some(Self::Name(SearchFilter::All));
         }
         if let Some((op, target)) = parse_delay_filter(query) {
             return Some(Self::Delay(op, target));
@@ -723,39 +720,30 @@ impl<'a> Filter<'a> {
         {
             return Some(Self::Type(kind.trim().to_ascii_lowercase()));
         }
-        let pattern = |text: &str| {
-            RegexBuilder::new(text)
-                .case_insensitive(!head.match_case)
-                .build()
-                .ok()
-                .map(Self::Pattern)
-        };
-        if head.use_regex {
-            pattern(query)
-        } else if head.match_whole_word {
-            pattern(&format!(r"\b{}\b", regex::escape(query)))
-        } else {
-            let folded = query.to_lowercase();
-            // Folding a name only yields lowercase letters and, for İ, a combining dot. Other text needs no folding.
-            let folds = !head.match_case && folded.contains(|c: char| c.is_lowercase() || c == '\u{307}');
-            Some(if folds {
-                Self::IgnoreCase(folded)
+        let filter = if head.use_regex || head.match_whole_word {
+            let pattern = if head.use_regex {
+                query.to_owned()
             } else {
-                Self::Exact(query)
-            })
-        }
+                format!(r"\b{}\b", regex::escape(query))
+            };
+            SearchFilter::Pattern(
+                RegexBuilder::new(&pattern)
+                    .case_insensitive(!head.match_case)
+                    .build()
+                    .ok()?,
+            )
+        } else {
+            SearchFilter::plain(query, head.match_case)
+        };
+        Some(Self::Name(filter))
     }
 
     fn keeps(&self, member: Member<'_>, delays: &GroupDelays<'_>) -> bool {
         let name = member.name.as_str();
         match self {
-            Self::All => true,
+            Self::Name(filter) => filter.matches(name),
             Self::Delay(op, target) => matches_delay_filter(delays.of(member), delays.timeout_ms, op, target),
             Self::Type(needle) => member.proxy_type().to_ascii_lowercase().contains(needle),
-            Self::Pattern(regex) => regex.is_match(name),
-            Self::Exact(needle) => name.contains(needle),
-            // The needle is lowercase, so a verbatim match needs no folded copy of the name.
-            Self::IgnoreCase(needle) => name.contains(needle) || name.to_lowercase().contains(needle),
         }
     }
 }
@@ -771,7 +759,7 @@ pub(in crate::ui) fn filter_and_sort<'a>(
     head: &GroupHeadState,
     delays: &GroupDelays<'_>,
 ) -> Option<Vec<usize>> {
-    let filter = Filter::parse(head)?;
+    let filter = MemberFilter::parse(head)?;
     let members = members.filter(|member| filter.keeps(*member, delays));
     let mut rows: Vec<usize> = match head.sort {
         SortKind::Default => members.map(|member| member.index).collect(),
@@ -834,162 +822,57 @@ pub(in crate::ui) fn calculate_columns(viewport_width_px: f32, config_col: Optio
     }
 }
 
-pub(in crate::ui) fn format_bytes(bytes: i64) -> String {
-    if bytes <= 0 {
-        return "0 B".to_owned();
-    }
-    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
-    let mut value = bytes as f64;
-    let mut unit_index = 0usize;
-    while value >= 1024.0 && unit_index + 1 < UNITS.len() {
-        value /= 1024.0;
-        unit_index += 1;
-    }
-    if unit_index == 0 {
-        format!("{bytes} B")
-    } else {
-        format!("{value:.2} {}", UNITS[unit_index])
-    }
-}
-
-pub(in crate::ui) fn format_expire(expire_secs: i64) -> String {
-    if expire_secs <= 0 {
-        return "-".to_owned();
-    }
-    DateTime::<Utc>::from_timestamp(expire_secs, 0).map_or_else(
-        || "-".to_owned(),
-        |dt| dt.with_timezone(&Local).format("%Y-%m-%d").to_string(),
-    )
-}
-
-pub(in crate::ui) fn format_relative_time(raw: Option<&str>) -> String {
-    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
-        return "-".to_owned();
-    };
-    let Ok(parsed) = DateTime::parse_from_rfc3339(raw) else {
-        return raw.to_owned();
-    };
-    let elapsed = Utc::now().signed_duration_since(parsed.with_timezone(&Utc));
-    let secs = elapsed.num_seconds();
-    if secs < 0 {
-        return parsed.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string();
-    }
-    if secs < 60 {
-        return format!("{secs}s ago");
-    }
-    let mins = secs / 60;
-    if mins < 60 {
-        return format!("{mins}m ago");
-    }
-    let hours = mins / 60;
-    if hours < 24 {
-        return format!("{hours}h ago");
-    }
-    let days = hours / 24;
-    if days < 30 {
-        return format!("{days}d ago");
-    }
-    parsed.with_timezone(&Local).format("%Y-%m-%d").to_string()
-}
-
-pub(in crate::ui) fn strategy_tooltip(proxy_type: &str) -> Option<String> {
+pub(in crate::ui) fn strategy_tooltip(proxy_type: &str) -> Option<gpui::SharedString> {
     match proxy_type.to_ascii_lowercase().as_str() {
-        "selector" | "select" => Some(tr(
-            "proxies.components.enums.strategies.select",
-            "Select proxy manually",
-        )),
-        "urltest" | "url-test" => Some(tr(
-            "proxies.components.enums.strategies.url-test",
-            "Select proxy based on URL test delay",
-        )),
-        "fallback" => Some(tr(
-            "proxies.components.enums.strategies.fallback",
-            "Switch to another proxy on error",
-        )),
-        "loadbalance" | "load-balance" => Some(tr(
-            "proxies.components.enums.strategies.load-balance",
-            "Distribute proxy based on load balancing",
-        )),
-        "relay" => Some(tr(
-            "proxies.components.enums.strategies.relay",
-            "Pass through the defined proxy chain",
-        )),
+        "selector" | "select" => Some(t!("proxies.components.enums.strategies.select")),
+        "urltest" | "url-test" => Some(t!("proxies.components.enums.strategies.url-test")),
+        "fallback" => Some(t!("proxies.components.enums.strategies.fallback")),
+        "loadbalance" | "load-balance" => Some(t!("proxies.components.enums.strategies.load-balance")),
+        "relay" => Some(t!("proxies.components.enums.strategies.relay")),
         _ => None,
     }
 }
 
-pub(in crate::ui) fn policy_tooltip(name: &str) -> Option<String> {
+pub(in crate::ui) fn policy_tooltip(name: &str) -> Option<gpui::SharedString> {
     match name {
-        "DIRECT" => Some(tr(
-            "proxies.components.enums.policies.DIRECT",
-            "Data goes directly outbound (DIRECT)",
-        )),
-        "REJECT" => Some(tr(
-            "proxies.components.enums.policies.REJECT",
-            "Intercepts requests (REJECT)",
-        )),
-        "REJECT-DROP" => Some(tr(
-            "proxies.components.enums.policies.REJECT-DROP",
-            "Discards requests (REJECT-DROP)",
-        )),
-        "PASS" => Some(tr(
-            "proxies.components.enums.policies.PASS",
-            "Skips this rule when matched (PASS)",
-        )),
+        "DIRECT" => Some(t!("proxies.components.enums.policies.DIRECT")),
+        "REJECT" => Some(t!("proxies.components.enums.policies.REJECT")),
+        "REJECT-DROP" => Some(t!("proxies.components.enums.policies.REJECT-DROP")),
+        "PASS" => Some(t!("proxies.components.enums.policies.PASS")),
         _ => None,
     }
 }
 
-pub(in crate::ui) fn tr_count(key: &str, fallback: &str, count: usize) -> String {
-    tr(key, fallback).replace("{{count}}", &count.to_string())
-}
-
-pub(in crate::ui) fn tr_name(key: &str, fallback: &str, name: &str) -> String {
-    tr(key, fallback).replace("{{name}}", name)
-}
-
-pub(in crate::ui) fn tr_name_message(key: &str, fallback: &str, name: &str, message: &str) -> String {
-    tr(key, fallback)
-        .replace("{{name}}", name)
-        .replace("{{message}}", message)
-}
-
-pub(in crate::ui) fn tr_message(key: &str, fallback: &str, message: &str) -> String {
-    tr(key, fallback).replace("{{message}}", message)
+pub(in crate::ui) fn tr_count(key: &str, _fallback: &str, count: usize) -> String {
+    crate::ui::locale::tr_dynamic(key).replace("{{count}}", &count.to_string())
 }
 
 #[cfg(test)]
 mod filter_tests {
     use super::{DelayValue, GroupHeadState, SortKind, filter_and_sort, find_group, find_member, members};
     use crate::ui::proxies::delay::DelayStore;
-    use phoenix_proxy_view::{DelayHistory, ProxyCapabilities, ProxySnapshot, ProxyViewInput, ProxyViewV1};
+    use phoenix_mihomo::{
+        models::{DelayHistory, Proxies, Proxy, ProxyType},
+        proxy_view::{ProxyViewInput, ProxyViewV1},
+    };
 
-    fn proxy(all: Option<&[&str]>, history: &[u16]) -> ProxySnapshot {
-        ProxySnapshot {
-            dialer_proxy: None,
-            name: "".into(),
-            proxy_type: if all.is_some() { "Selector" } else { "Trojan" }.into(),
+    fn proxy(all: Option<&[&str]>, history: &[u16]) -> Proxy {
+        Proxy {
+            proxy_type: if all.is_some() {
+                ProxyType::Selector
+            } else {
+                ProxyType::Trojan
+            },
             all: all.map(|names| names.iter().map(|name| (*name).into()).collect()),
-            fixed: None,
-            hidden: None,
-            icon: None,
             now: all.map(|_| "香港 B".into()),
-            test_url: None,
-            id: None,
             history: history
                 .iter()
                 .map(|delay| DelayHistory {
-                    time: "".into(),
                     delay: *delay,
+                    ..Default::default()
                 })
                 .collect(),
-            capabilities: ProxyCapabilities {
-                udp: false,
-                xudp: false,
-                tfo: false,
-                mptcp: false,
-                smux: false,
-            },
+            ..Default::default()
         }
     }
 
@@ -1011,7 +894,7 @@ mod filter_tests {
         ProxyViewInput {
             runtime_group_order: vec!["Pick".into()],
             group_scopes: Default::default(),
-            proxies,
+            proxies: Proxies { proxies },
             providers: None,
         }
         .into_view()
@@ -1050,6 +933,30 @@ mod filter_tests {
         Ok(())
     }
 
+    #[test]
+    fn special_filters_take_priority_and_name_flags_compose() -> anyhow::Result<()> {
+        let view = view();
+        let group = find_group(&view, "Pick").ok_or_else(|| anyhow::anyhow!("missing group"))?;
+        let delays = DelayStore::default();
+        let rows = |text: &str, match_case, match_whole_word, use_regex| {
+            let head = GroupHeadState {
+                filter_text: text.into(),
+                match_case,
+                match_whole_word,
+                use_regex,
+                ..GroupHeadState::default()
+            };
+            filter_and_sort(members(&view, group), &head, &delays.group("Pick", 1500))
+        };
+        assert_eq!(rows("delay<200", false, false, true), Some(vec![5]));
+        assert_eq!(rows("type=TROJAN", true, true, false), Some(vec![0, 1, 2, 3, 4, 5]));
+        assert_eq!(rows("Tokyo", true, false, false), Some(vec![2]));
+        assert_eq!(rows("tok", false, true, false), Some(vec![]));
+        assert_eq!(rows("tokyo", false, true, false), Some(vec![0, 2]));
+        assert_eq!(rows("^Tok", true, true, true), Some(vec![2]));
+        assert_eq!(rows("[", false, false, true), None);
+        Ok(())
+    }
     #[test]
     fn accepts_multibyte_queries_crossing_the_type_prefix_boundary() {
         let head = GroupHeadState {

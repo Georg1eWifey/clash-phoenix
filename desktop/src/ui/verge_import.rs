@@ -11,11 +11,12 @@ use gpui_component::{
 };
 
 use crate::{
-    cmd,
-    feat::{ClashVergeImportOptions, ClashVergeImportReport, ClashVergeSummary},
+    feat::{self, ClashVergeImportOptions, ClashVergeImportReport, ClashVergeSummary},
     ui::{
-        caption,
-        kit::{self, tr},
+        caption, format,
+        kit::{self, Tone},
+        locale::t,
+        style,
     },
 };
 
@@ -42,7 +43,7 @@ pub(super) fn open(summary: ClashVergeSummary, first_run: bool, window: &mut Win
                 div()
                     .text_size(px(18.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr("settings.modals.vergeImport.title", "Import from Clash Verge")),
+                    .child(t!("settings.modals.vergeImport.title")),
             )
             .child(view.clone())
             // Enter would close the dialog otherwise, and that counts as declining for good.
@@ -100,7 +101,7 @@ impl VergeImportDialog {
         if self.first_run && !self.completed && !self.marker_written {
             self.marker_written = true;
             tokio::spawn(async {
-                let _ = cmd::dismiss_clash_verge_import().await;
+                let _ = feat::write_clash_verge_import_marker().await;
             });
         }
     }
@@ -125,12 +126,12 @@ impl VergeImportDialog {
         self.error = None;
         cx.notify();
 
-        let task = tokio::spawn(async move { cmd::import_from_clash_verge(options).await });
+        let task = tokio::spawn(feat::import_from_clash_verge(options));
         cx.spawn_in(window, async move |this, cx| {
             let outcome = task
                 .await
                 .map_err(|err| err.to_string())
-                .and_then(|res| res.map_err(|err| err.to_string()));
+                .and_then(|res| res.map_err(|err| format!("{err:#}")));
             let _ = this.update_in(cx, |view, window, cx| {
                 view.importing = false;
                 match outcome {
@@ -155,24 +156,12 @@ fn format_success_notice(report: &ClashVergeImportReport) -> String {
     let skipped = report.skipped_missing.len() + report.skipped_file_conflict.len();
     // Without the settings, the network switches keep whatever state they had.
     let text = match (report.imported_settings, skipped) {
-        (true, 0) => tr(
-            "settings.modals.vergeImport.messages.success",
-            "Imported from Clash Verge. System proxy and TUN are off.",
-        ),
-        (true, _) => tr(
-            "settings.modals.vergeImport.messages.successWithSkipped",
-            "Imported from Clash Verge ({{skipped}} skipped: file missing or already present). System proxy and TUN are off.",
-        ),
-        (false, 0) => tr(
-            "settings.modals.vergeImport.messages.profilesSuccess",
-            "Imported from Clash Verge.",
-        ),
-        (false, _) => tr(
-            "settings.modals.vergeImport.messages.profilesSuccessWithSkipped",
-            "Imported from Clash Verge ({{skipped}} skipped: file missing or already present).",
-        ),
+        (true, 0) => t!("settings.modals.vergeImport.messages.success"),
+        (true, _) => t!("settings.modals.vergeImport.messages.successWithSkipped"),
+        (false, 0) => t!("settings.modals.vergeImport.messages.profilesSuccess"),
+        (false, _) => t!("settings.modals.vergeImport.messages.profilesSuccessWithSkipped"),
     };
-    text.replace("{{skipped}}", &skipped.to_string())
+    format::template(&text, &[("{{skipped}}", &skipped.to_string())])
 }
 
 impl Render for VergeImportDialog {
@@ -183,25 +172,23 @@ impl Render for VergeImportDialog {
         let margins = caption::CLEARANCE.max(35.) * 2.;
         let body_max_h = (available.height - px(137. + margins)).max(px(120.));
 
-        let summary_text = tr(
-            "settings.modals.vergeImport.foundSummary",
-            "Subscriptions found: {{subscriptions}}. Local profiles found: {{local}}.",
-        )
-        .replace("{{subscriptions}}", &self.summary.remote_count.to_string())
-        .replace("{{local}}", &self.summary.local_count.to_string());
-
-        let profiles_label = tr(
-            "settings.modals.vergeImport.options.profiles",
-            "Subscriptions and profiles",
+        let summary_text = format::template(
+            &t!("settings.modals.vergeImport.foundSummary"),
+            &[
+                ("{{subscriptions}}", &self.summary.remote_count.to_string()),
+                ("{{local}}", &self.summary.local_count.to_string()),
+            ],
         );
-        let settings_label = tr("settings.modals.vergeImport.options.settings", "App settings");
-        let not_now_label = tr("settings.modals.vergeImport.actions.notNow", "Not now");
-        let import_label = tr("settings.modals.vergeImport.actions.import", "Import");
+
+        let profiles_label = t!("settings.modals.vergeImport.options.profiles");
+        let settings_label = t!("settings.modals.vergeImport.options.settings");
+        let not_now_label = t!("settings.modals.vergeImport.actions.notNow");
+        let import_label = t!("settings.modals.vergeImport.actions.import");
 
         let options_box = kit::column()
             .gap(px(8.))
             .p(px(12.))
-            .rounded(px(8.))
+            .rounded(px(style::RADIUS_MD))
             .bg(theme.muted.opacity(0.45))
             .border_1()
             .border_color(theme.border)
@@ -240,73 +227,25 @@ impl Render for VergeImportDialog {
                     .text_size(px(14.))
                     .line_height(px(20.))
                     .text_color(theme.foreground)
-                    .child(tr(
-                        "settings.modals.vergeImport.description",
-                        "Found an existing Clash Verge setup. Choose what to copy into Clash Phoenix. Your Clash Verge files will not be changed.",
-                    )),
+                    .child(t!("settings.modals.vergeImport.description")),
             )
-            .child(
-                kit::row()
-                    .gap(px(8.))
-                    .px(px(10.))
-                    .py(px(8.))
-                    .rounded(px(8.))
-                    .bg(theme.primary.opacity(0.10))
-                    .border_1()
-                    .border_color(theme.primary.opacity(0.24))
-                    .child(kit::material("InfoRounded", 18., theme.primary))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(13.))
-                            .line_height(px(18.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.foreground)
-                            .child(summary_text),
-                    ),
-            )
+            .child(kit::banner(Tone::Primary, None, summary_text, None, cx))
             .child(options_box)
             .when(self.import_settings, |col| {
                 col.child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(px(style::TEXT_SM))
                         .line_height(px(18.))
                         .text_color(theme.muted_foreground)
-                        .child(tr(
-                            "settings.modals.vergeImport.note",
-                            "System proxy, TUN mode, and auto launch stay off after the import, so the two apps don't conflict.",
-                        )),
+                        .child(t!("settings.modals.vergeImport.note")),
                 )
             })
             .when_some(self.error.as_ref(), |col, message| {
-                let text = tr("settings.modals.vergeImport.messages.failed", "Import failed: {{error}}")
-                    .replace("{{error}}", message);
-                col.child(
-                    kit::row()
-                        .items_start()
-                        .flex_shrink_0()
-                        .gap(px(8.))
-                        .px(px(12.))
-                        .py(px(8.))
-                        .rounded(px(8.))
-                        .bg(theme.danger.opacity(0.10))
-                        .border_1()
-                        .border_color(theme.danger.opacity(0.3))
-                        .child(kit::material("ErrorOutlineRounded", 18., theme.danger))
-                        .child(
-                            div()
-                                .id("verge-import-error")
-                                .flex_1()
-                                .min_w_0()
-                                .max_h(px(96.))
-                                .overflow_y_scroll()
-                                .text_size(px(13.))
-                                .line_height(px(19.))
-                                .text_color(theme.danger)
-                                .child(text),
-                        ),
-                )
+                let text = format::template(
+                    &t!("settings.modals.vergeImport.messages.failed"),
+                    &[("{{error}}", message)],
+                );
+                col.child(kit::banner(Tone::Error, None, text, None, cx))
             });
 
         let can_import = !self.importing && (self.import_profiles || self.import_settings);
@@ -341,8 +280,8 @@ impl Render for VergeImportDialog {
                     .h(px(34.))
                     .px(px(14.))
                     .rounded(px(8.))
-                    .loading(self.importing)
                     .disabled(!can_import)
+                    .when(self.importing, kit::loading_button)
                     .label(import_label)
                     .on_click(cx.listener(|this, _, window, cx| this.start_import(window, cx))),
             );

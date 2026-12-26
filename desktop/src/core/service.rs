@@ -1,75 +1,73 @@
-use crate::core::notify::NoticeStatus;
-use crate::utils::dirs;
 use crate::{
-    config::{Config, mihomo_yaml, runtime::IRuntime},
-    constants,
+    config::{Config, runtime::RuntimeSnapshot},
     core::{
-        CoreManager,
         handle::Handle,
-        manager::{CoreFailure, RunningMode},
+        notify::NoticeStatus,
         owner_identity::current_owner_credentials,
-        proxy_control,
         runstate::{
-            CORE_REJECTED_PREFIX, OwnerRecoveryReason, OwnerSample, OwnerStep, OwnerWatch, PendingAction, RUN_STATE,
-            ReadyWaitError, RunState, RunStateEnv, RunStateStore, ServiceHealth,
+            CORE_REJECTED_PREFIX, OwnerRecoveryReason, PendingAction, RUN_STATE, ReadyWaitError, RunStateEnv,
+            RunStateStore, ServiceHealth,
         },
         tray::Tray,
     },
-    process::AsyncHandler,
+    utils::dirs,
 };
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, bail};
 use clash_verge_service_ipc::{
     MacosProxyConfig, OwnerCredentials, OwnerIdentity, OwnerSessionProof, ProtocolInfo, ProxyApplyOutcome,
-    RemoteProvider, RuntimeAsset, RuntimeBundle, RuntimeFileOutcome, RuntimeFileRequest, ServiceErrorCode,
-    ServiceStatusSnapshot, StageRuntimeOutcome, StartClashRequest, WriterConfig,
+    RemoteProvider, RuntimeAsset, RuntimeBundle, ServiceErrorCode, StageRuntimeOutcome, StartClashRequest,
+    WriterConfig,
 };
 use parking_lot::Mutex;
-use phoenix_draft::Draft;
+use phoenix_config_render::runtime_bundle::collect_runtime_bundle;
 use phoenix_logging::{Type, logging};
-use phoenix_runtime_bundle::{
-    GEO_ASSETS, RemoteProviderRef, collect_runtime_bundle,
-    readback::{ChunkAction, FileIdentity, FileRead, ProviderLoadTimes},
-    remote_providers_of,
-};
-use phoenix_task::scheduled_task::{self, Mailbox, Next, ScheduledTask};
-use phoenix_task::watch_task;
 use std::{
-    future::Future,
-    path::{Path, PathBuf},
-    process::Command as StdCommand,
+    path::Path,
     sync::{
-        Arc, LazyLock,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc,
+        atomic::{AtomicBool, Ordering},
     },
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
-use tokio::{sync::watch, time::Instant};
 
 mod coexistence;
+mod geo;
+mod install;
+mod owner;
+mod providers;
+mod runtime_files;
+
 #[cfg(any(windows, test))]
 pub(super) use coexistence::SharedCoreInUse;
+pub(crate) use geo::sync_runtime_geo_by_service;
+#[cfg(target_os = "windows")]
+pub(super) use install::run_maybe_elevated;
+#[cfg(windows)]
+pub(crate) use install::service_stop_reason;
+pub(crate) use install::{
+    ensure_approved_core, is_not_auto_started, run_privileged_service_action, stage_approved_core,
+    trusted_service_evidence,
+};
+pub(crate) use owner::owner_monitor_generation;
+pub(crate) use providers::{request_runtime_provider_sync, sync_reloaded_providers};
 
-static OWNER_MONITOR_GENERATION: AtomicU64 = AtomicU64::new(0);
+use owner::{
+    OWNER_MONITOR_GENERATION, cancel_owner_monitors, capture_generation_before, recover_after_owner_loss,
+    recover_after_owner_loss_while_locked, start_owner_monitor,
+};
+use runtime_files::decode_hex;
+
 static ACTIVE_SERVICE_SESSION: Mutex<Option<ActiveServiceSession>> = Mutex::new(None);
 static PENDING_SERVICE_FALLBACK_NOTICE: Mutex<Option<String>> = Mutex::new(None);
 static PENDING_SERVICE_REPAIR_NOTICE: AtomicBool = AtomicBool::new(false);
 static PENDING_SERVICE_OWNER_NOTICE: Mutex<Option<String>> = Mutex::new(None);
 
 /// Why the Service was unavailable when the core fell back to Sidecar.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-#[serde(tag = "kind", content = "reason", rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServiceFallbackNotice {
     Unavailable,
     CoreRejected(String),
     NotAutoStarted,
-}
-
-/// The release installer registers AutoStart.
-const SERVICE_NOT_AUTO_STARTED: &str = "the Windows service is stopped and no longer starts with Windows";
-
-pub(crate) fn is_not_auto_started(reason: &str) -> bool {
-    // Detection prefixes its own context to the reason.
-    reason.contains(SERVICE_NOT_AUTO_STARTED)
 }
 
 #[cfg(target_os = "windows")]
@@ -106,14 +104,11 @@ fn app_data_owner_command(credentials: &OwnerCredentials) -> Option<String> {
     Some(format!("sudo chown -R {uid}:{gid} '{path}'"))
 }
 
-/// Capabilities of the service session that owns the running Core.
-/// They are discarded with that session rather than cached across service upgrades.
-#[derive(Clone)]
+/// The service session that owns the running Core.
 struct ActiveServiceSession {
     proof: Arc<OwnerSessionProof>,
-    supports_runtime_staging: bool,
-    supports_runtime_file_read: bool,
-    supports_runtime_geo_read: bool,
+    /// Discarded with the session rather than cached across service upgrades.
+    capabilities: ServiceCapabilities,
 }
 
 fn generate_service_session_token() -> Result<String> {
@@ -136,26 +131,12 @@ pub(crate) fn active_service_session() -> Result<Arc<OwnerSessionProof>> {
         .context("service owner session is not active")
 }
 
-/// Returns false unless the active service session explicitly supports in-place staging.
-pub(crate) fn active_service_supports_runtime_staging() -> bool {
+/// Nothing is supported without an active session that says so.
+pub(super) fn active_service_capabilities() -> ServiceCapabilities {
     ACTIVE_SERVICE_SESSION
         .lock()
         .as_ref()
-        .is_some_and(|session| session.supports_runtime_staging)
-}
-
-pub(crate) fn active_service_supports_runtime_file_read() -> bool {
-    ACTIVE_SERVICE_SESSION
-        .lock()
-        .as_ref()
-        .is_some_and(|session| session.supports_runtime_file_read)
-}
-
-fn active_service_supports_runtime_geo_read() -> bool {
-    ACTIVE_SERVICE_SESSION
-        .lock()
-        .as_ref()
-        .is_some_and(|session| session.supports_runtime_geo_read)
+        .map_or_default(|session| session.capabilities)
 }
 
 /// Every client of this account shares the Service's core endpoint, so requests must stop going
@@ -177,8 +158,8 @@ fn use_core_endpoint(path: &Path) -> Result<()> {
 }
 
 #[derive(Clone, Copy, Default)]
-struct ServiceCapabilities {
-    runtime_staging: bool,
+pub(super) struct ServiceCapabilities {
+    pub(super) runtime_staging: bool,
     runtime_file_read: bool,
     runtime_geo_read: bool,
 }
@@ -193,458 +174,16 @@ impl ServiceCapabilities {
     }
 }
 
-/// Failed capability probes must not block startup.
-#[tracing::instrument(skip_all, level = "info", fields(supported = tracing::field::Empty))]
-async fn probe_service_capabilities() -> ServiceCapabilities {
-    match clash_verge_service_ipc::get_version().await {
-        Ok(response) if response.code == 0 => {
-            let capabilities = response
-                .data
-                .as_ref()
-                .map_or_else(ServiceCapabilities::default, ServiceCapabilities::of);
-            tracing::Span::current().record("supported", capabilities.runtime_staging);
-            capabilities
-        }
-        Ok(response) => {
-            tracing::Span::current().record("supported", false);
-            logging!(
-                warn,
-                Type::Service,
-                "服务协议查询返回 {}: {}；配置变更将走重启路径",
-                response.code,
-                response.message
-            );
-            ServiceCapabilities::default()
-        }
-        Err(error) => {
-            tracing::Span::current().record("supported", false);
-            logging!(
-                warn,
-                Type::Service,
-                "无法查询服务协议版本: {error:#}；配置变更将走重启路径"
-            );
-            ServiceCapabilities::default()
-        }
-    }
-}
-
-fn session_matches_status(proof: &OwnerSessionProof, is_active: bool, active_generation: Option<u64>) -> bool {
-    is_active && active_generation == Some(proof.generation)
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ServiceStatus {
-    Checking,
-    Ready,
-    NotInstalled,
-    NeedsReinstall,
-    InstallRequired,
-    UninstallRequired,
-    ReinstallRequired,
-    ForceReinstallRequired,
-    SidecarAllowed,
-    Unavailable(String),
-}
-
-impl ServiceStatus {
-    /// Flattens Run State using legacy precedence: action, Sidecar allowance, then health.
-    fn from_run_state(state: &RunState) -> Self {
-        if let Some(action) = state.pending {
-            return match action {
-                PendingAction::Install => Self::InstallRequired,
-                PendingAction::Uninstall => Self::UninstallRequired,
-                PendingAction::Reinstall => Self::ReinstallRequired,
-                PendingAction::ForceReinstall => Self::ForceReinstallRequired,
-            };
-        }
-        if state.sidecar_allowed {
-            return Self::SidecarAllowed;
-        }
-        match &state.health {
-            ServiceHealth::Unknown => Self::Checking,
-            ServiceHealth::Ready => Self::Ready,
-            ServiceHealth::NotInstalled => Self::NotInstalled,
-            ServiceHealth::VersionMismatch => Self::NeedsReinstall,
-            ServiceHealth::Unavailable(reason) => Self::Unavailable(reason.clone()),
-        }
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn path_entry_exists_without_follow(path: &Path) -> std::io::Result<bool> {
-    match std::fs::symlink_metadata(path) {
-        Ok(_) => Ok(true),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error),
-    }
-}
-
-#[cfg(target_os = "macos")]
-static MACOS_SERVICE_INSTALL_MARKERS: LazyLock<Vec<String>> = LazyLock::new(|| {
-    vec![
-        format!(
-            "/Library/LaunchDaemons/{}.plist",
-            clash_verge_service_ipc::MACOS_SERVICE_ID
-        ),
-        format!(
-            "/Library/PrivilegedHelperTools/{}.bundle",
-            clash_verge_service_ipc::MACOS_SERVICE_ID
-        ),
-        "/Library/LaunchDaemons/io.github.clashverge.helper.plist".to_owned(),
-        "/Library/PrivilegedHelperTools/io.github.clashverge.helper".to_owned(),
-    ]
-});
-
-#[cfg(target_os = "macos")]
-fn macos_service_install_marker_exists() -> std::io::Result<bool> {
-    for marker in MACOS_SERVICE_INSTALL_MARKERS.iter() {
-        if path_entry_exists_without_follow(Path::new(&marker))? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-#[cfg(windows)]
-fn open_registered_service() -> Result<Option<windows_service::service::Service>> {
-    use windows_service::{
-        Error as WindowsServiceError,
-        service::ServiceAccess,
-        service_manager::{ServiceManager as WindowsServiceManager, ServiceManagerAccess},
-    };
-
-    const ERROR_SERVICE_DOES_NOT_EXIST: i32 = 1060;
-    let manager = WindowsServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
-    match manager.open_service(
-        clash_verge_service_ipc::WINDOWS_SERVICE_NAME,
-        ServiceAccess::QUERY_STATUS | ServiceAccess::QUERY_CONFIG,
-    ) {
-        Ok(service) => Ok(Some(service)),
-        Err(WindowsServiceError::Winapi(error)) if error.raw_os_error() == Some(ERROR_SERVICE_DOES_NOT_EXIST) => {
-            Ok(None)
-        }
-        Err(error) => Err(error).context("failed to inspect Windows service registration"),
-    }
-}
-
-#[cfg(windows)]
-pub(crate) fn trusted_service_evidence() -> Result<bool> {
-    Ok(open_registered_service()?.is_some())
-}
-
-/// Why IPC cannot succeed until the service is started again, if it cannot. A starting service,
-/// or an AutoStart one the SCM has yet to start this boot, is left to the IPC retries.
-#[cfg(windows)]
-pub(crate) fn service_stop_reason() -> Result<Option<&'static str>> {
-    use windows_service::service::{ServiceExitCode, ServiceStartType, ServiceState};
-
-    const ERROR_SERVICE_NEVER_STARTED: u32 = 1077;
-    const NOT_RUNNING: &str = "the Windows service is not running";
-    let Some(service) = open_registered_service()? else {
-        return Ok(Some(NOT_RUNNING));
-    };
-    let status = service
-        .query_status()
-        .context("failed to query Windows service status")?;
-    if status.current_state != ServiceState::Stopped {
-        return Ok(None);
-    }
-    if service
-        .query_config()
-        .context("failed to query Windows service configuration")?
-        .start_type
-        != ServiceStartType::AutoStart
-    {
-        return Ok(Some(SERVICE_NOT_AUTO_STARTED));
-    }
-    Ok((status.exit_code != ServiceExitCode::Win32(ERROR_SERVICE_NEVER_STARTED)).then_some(NOT_RUNNING))
-}
-
-#[cfg(target_os = "linux")]
-pub(crate) fn trusted_service_evidence() -> Result<bool> {
-    // Without systemd, the installer registers an OpenRC script instead of a unit.
-    if !Path::new("/run/systemd/system").exists() && Path::new("/run/openrc").exists() {
-        return Ok(Path::new("/etc/init.d")
-            .join(clash_verge_service_ipc::SERVICE_SLUG)
-            .exists());
-    }
-    let unit = format!("{}.service", clash_verge_service_ipc::SERVICE_SLUG);
-    let output = StdCommand::new("systemctl")
-        .args(["show", "--property=LoadState", "--value", &unit])
-        .output()
-        .context("failed to inspect systemd service registration")?;
-    if !output.status.success() {
-        bail!(
-            "systemd service registration probe failed with status {}",
-            output.status
-        );
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim() != "not-found")
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn trusted_service_evidence() -> Result<bool> {
-    macos_service_install_marker_exists().context("failed to inspect launchd service registration")
-}
-
-/// Stateless legacy façade over [`RUN_STATE`] retained for existing call sites.
-pub struct ServiceManager;
-
-#[cfg(target_os = "macos")]
-fn escape_osascript_double_quoted_string(value: &str) -> String {
-    value.replace('\\', "\\\\").replace('"', "\\\"")
-}
-
-#[cfg(target_os = "macos")]
-fn shell_single_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', r"'\''"))
-}
-
-fn uninstaller_tool_path(packaged_path: impl FnOnce() -> Result<PathBuf>) -> Result<PathBuf> {
-    let uninstall_path = packaged_path()?;
-    if !uninstall_path.exists() {
-        bail!(format!("uninstaller not found: {uninstall_path:?}"));
-    }
-    Ok(uninstall_path)
-}
-
-#[cfg(target_os = "windows")]
-pub(super) fn run_maybe_elevated(program: &Path, hide_window: bool) -> Result<std::process::ExitStatus> {
-    use deelevate::{PrivilegeLevel, Token};
-    use runas::Command as RunasCommand;
-    use std::os::windows::process::CommandExt as _;
-
-    let token = Token::with_current_process()?;
-    let level = token.privilege_level()?;
-    let status = match level {
-        PrivilegeLevel::NotPrivileged => {
-            let mut command = RunasCommand::new(program);
-            if hide_window {
-                command.show(false);
-            }
-            command.status()?
-        }
-        _ => {
-            let mut command = StdCommand::new(program);
-            if hide_window {
-                // 0x08000000 is CREATE_NO_WINDOW, the direct counterpart of runas's show(false).
-                command.creation_flags(0x08000000);
-            }
-            command.status()?
-        }
-    };
-    Ok(status)
-}
-
-fn ensure_uninstall_success(status: &std::process::ExitStatus) -> Result<()> {
-    if !status.success() {
-        bail!(
-            "failed to uninstall service with status {}",
-            status.code().unwrap_or(-1)
-        );
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "windows")]
-fn uninstall_service() -> Result<()> {
-    logging!(info, Type::Service, "uninstall service");
-
-    let uninstall_path =
-        uninstaller_tool_path(|| Ok(dirs::service_path()?.with_file_name("clash-verge-service-uninstall.exe")))?;
-
-    let status = run_maybe_elevated(&uninstall_path, true)?;
-    ensure_uninstall_success(&status)
-}
-
-#[cfg(target_os = "linux")]
-fn uninstall_service() -> Result<()> {
-    logging!(info, Type::Service, "uninstall service");
-
-    let uninstall_path =
-        uninstaller_tool_path(|| Ok(std::env::current_exe()?.with_file_name("clash-verge-service-uninstall")))?;
-
-    let elevator = crate::utils::help::linux_elevator();
-    let status = if linux_running_as_root() {
-        StdCommand::new(&uninstall_path).status()?
-    } else {
-        let result = StdCommand::new(&elevator)
-            .arg("--disable-internal-agent")
-            .arg(&uninstall_path)
-            .status()?;
-
-        // 如果 pkexec 执行失败，回退到 sudo
-        if !result.success() && elevator.contains("pkexec") {
-            logging!(
-                warn,
-                Type::Service,
-                "pkexec failed with code {}, falling back to sudo",
-                result.code().unwrap_or(-1)
-            );
-            StdCommand::new("sudo").arg(&uninstall_path).status()?
-        } else {
-            result
-        }
-    };
-    logging!(
-        info,
-        Type::Service,
-        "uninstall status code:{}",
-        status.code().unwrap_or(-1)
-    );
-
-    ensure_uninstall_success(&status)
-}
-
-#[cfg(target_os = "linux")]
-fn linux_running_as_root() -> bool {
-    // SAFETY: geteuid has no preconditions and always succeeds.
-    unsafe { libc::geteuid() == 0 }
-}
-
-#[cfg(target_os = "macos")]
-fn uninstall_service() -> Result<()> {
-    logging!(info, Type::Service, "uninstall service");
-
-    let uninstall_path =
-        uninstaller_tool_path(|| Ok(dirs::service_path()?.with_file_name("clash-verge-service-uninstall")))?;
-
-    let uninstall_shell: String = uninstall_path.to_string_lossy().into_owned();
-
-    // phoenix_i18n::sync_locale(Config::verge().await.latest_arc().language.as_deref());
-
-    let prompt = phoenix_i18n::t!("service.adminUninstallPrompt");
-    let uninstall_quoted = shell_single_quote(&uninstall_shell);
-    let shell = format!("cd /; {uninstall_quoted}");
-    let shell = escape_osascript_double_quoted_string(&shell);
-    let command = format!(r#"do shell script "{shell}" with administrator privileges with prompt "{prompt}""#);
-
-    // logging!(debug, Type::Service, "uninstall command: {}", command);
-
-    let status = StdCommand::new("osascript").args(["-e", command.as_str()]).status()?;
-
-    ensure_uninstall_success(&status)
-}
-
-fn install_service() -> Result<()> {
-    use crate::config::IVerge;
-
-    let mut cores = Vec::new();
-    for core in IVerge::VALID_CLASH_CORES {
-        let path = dirs::clash_core_path(core)?;
-        // A core that was never downloaded has nothing to approve.
-        if *core == IVerge::BUNDLED_CLASH_CORE || path.is_file() {
-            cores.push(clash_verge_service_ipc::management::CoreSource {
-                name: format!("{core}{}", std::env::consts::EXE_SUFFIX),
-                path,
-            });
-        }
-    }
-    invoke_service_install(&cores, false)
-}
-
-fn invoke_service_install(cores: &[clash_verge_service_ipc::management::CoreSource], core_only: bool) -> Result<()> {
-    let name = format!("clash-verge-service-install{}", std::env::consts::EXE_SUFFIX);
-    #[cfg(target_os = "linux")]
-    let installer = std::env::current_exe()?.with_file_name(&name);
-    #[cfg(not(target_os = "linux"))]
-    let installer = dirs::service_path()?.with_file_name(&name);
-    #[cfg(unix)]
-    // SAFETY: getgid has no preconditions and always succeeds.
-    let gid = Some(unsafe { libc::getgid() });
-    #[cfg(windows)]
-    let gid = None;
-    clash_verge_service_ipc::management::install(
-        &installer,
-        cores,
-        core_only,
-        gid,
-        &phoenix_i18n::t!("service.adminInstallPrompt"),
-    )
-}
-
-fn reinstall_service() -> Result<()> {
-    logging!(info, Type::Service, "reinstall service");
-    // The installer replaces an existing registration and its cores in one elevation.
-    install_service()
-}
-
-/// 强制重装服务（UI修复按钮）
-fn force_reinstall_service() -> Result<()> {
-    logging!(info, Type::Service, "用户请求强制重装服务");
-    install_service().map_err(|err| {
-        logging!(error, Type::Service, "强制重装服务失败: {}", err);
-        err
-    })
-}
-
-/// Publishes a core into the Service's approved directory through the elevated installer.
-///
-/// The Service only executes administrator-approved copies from its own directory, never the file
-/// beside the app, so a freshly replaced core has to be handed over before a service-mode restart
-/// asks for it. The digest pins the exact bytes being attested: it rides the elevated process's
-/// command line, which no other local account can alter, so a file swapped on disk after this
-/// hash was computed is refused by the installer instead of published.
-pub fn stage_approved_core(core_path: &Path) -> Result<()> {
-    tokio::task::block_in_place(|| {
-        invoke_service_install(
-            &[clash_verge_service_ipc::management::CoreSource {
-                name: core_path
-                    .file_name()
-                    .context("core has no filename")?
-                    .to_string_lossy()
-                    .into_owned(),
-                path: core_path.to_path_buf(),
-            }],
-            true,
-        )
-    })
-}
-
-/// Stages a downloaded core unless the Service already approved these exact bytes.
-pub async fn ensure_approved_core(core_path: &Path) -> Result<()> {
-    let name = core_path
-        .file_name()
-        .context("core has no filename")?
-        .to_string_lossy()
-        .into_owned();
-    let source = core_path.to_path_buf();
-    let sha256 =
-        tokio::task::spawn_blocking(move || clash_verge_service_ipc::management::sha256_file(&source)).await??;
-    let required = [clash_verge_service_ipc::CoreRequirement {
-        name,
-        sha256: Some(sha256),
-    }];
-    if clash_verge_service_ipc::inspect_installation(&required)
-        .await
-        .is_ok_and(|status| status.satisfies(&required))
-    {
-        return Ok(());
-    }
-    stage_approved_core(core_path)
-}
-
-/// Dispatches a privileged platform operation on a blocking thread.
-pub(crate) fn run_privileged_service_action(action: PendingAction) -> Result<()> {
-    let (operation, label): (fn() -> Result<()>, &'static str) = match action {
-        PendingAction::Install => (install_service, "install service"),
-        PendingAction::Uninstall => (uninstall_service, "uninstall service"),
-        PendingAction::Reinstall => (reinstall_service, "reinstall service"),
-        PendingAction::ForceReinstall => (force_reinstall_service, "force reinstall service"),
-    };
-    tokio::task::block_in_place(operation).with_context(|| format!("{label} failed"))
-}
-
 /// Builds the same runtime bundle description for both service start and staging.
-async fn collect_service_runtime_bundle(config_file: &Path) -> Result<RuntimeBundle> {
+async fn collect_service_runtime_bundle(runtime: &RuntimeSnapshot) -> Result<RuntimeBundle> {
     let verge_config = Config::verge().await;
     let clash_core = verge_config.latest_arc().get_valid_clash_core();
     drop(verge_config);
 
     let bin_path = dirs::clash_core_path(&clash_core)?;
-    let plan = collect_runtime_bundle(config_file).await?;
+    let plan = collect_runtime_bundle(runtime.config()?, Some(&runtime.yaml), &dirs::app_home_dir()?)?;
     Ok(RuntimeBundle {
-        yaml: mihomo_yaml::serialize(&plan.config).context("failed to serialize service runtime config")?,
+        yaml: plan.yaml.into_owned(),
         assets: plan
             .assets
             .into_iter()
@@ -679,10 +218,10 @@ impl StageRequest {
 }
 
 /// Requests in-place staging. `Err` means no answer; refusals are returned for caller policy.
-pub(super) async fn stage_runtime_by_service(config_file: &Path) -> Result<StageRequest> {
+pub(super) async fn stage_runtime_by_service(runtime: &RuntimeSnapshot) -> Result<StageRequest> {
     let session = active_service_session()?;
     let credentials = current_owner_credentials()?;
-    let runtime = collect_service_runtime_bundle(config_file).await?;
+    let runtime = collect_service_runtime_bundle(runtime).await?;
 
     let response = clash_verge_service_ipc::stage_runtime(&credentials, &session, &runtime)
         .await
@@ -740,12 +279,12 @@ pub(super) fn record_residual_service(error: &anyhow::Error) {
 
 /// 尝试使用服务启动core
 #[tracing::instrument(skip_all, level = "info", fields(generation = tracing::field::Empty, staging = tracing::field::Empty, code = tracing::field::Empty, outcome = tracing::field::Empty))]
-pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()> {
+async fn start_with_existing_service(runtime: &RuntimeSnapshot, capabilities: ServiceCapabilities) -> Result<()> {
     clear_active_service_session();
 
     let credentials = current_owner_credentials()?;
     let core_endpoint = dirs::ipc_path()?;
-    let runtime = collect_service_runtime_bundle(config_file).await?;
+    let runtime = collect_service_runtime_bundle(runtime).await?;
     let request = StartClashRequest {
         runtime,
         proposed_session_token: generate_service_session_token()?,
@@ -800,16 +339,13 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
 
     let result = response.data.context("Clash Phoenix Service 未返回会话信息")?;
     tracing::Span::current().record("generation", result.session.generation);
-    let capabilities = probe_service_capabilities().await;
     tracing::Span::current().record("staging", capabilities.runtime_staging);
     *ACTIVE_SERVICE_SESSION.lock() = Some(ActiveServiceSession {
         proof: Arc::new(OwnerSessionProof {
             generation: result.session.generation,
             token: request.proposed_session_token,
         }),
-        supports_runtime_staging: capabilities.runtime_staging,
-        supports_runtime_file_read: capabilities.runtime_file_read,
-        supports_runtime_geo_read: capabilities.runtime_geo_read,
+        capabilities,
     });
     use_core_endpoint(&core_endpoint)?;
 
@@ -829,25 +365,21 @@ pub(super) async fn start_with_existing_service(config_file: &Path) -> Result<()
 }
 
 // 以服务启动core
-pub(super) async fn run_core_by_service(config_file: &Path) -> Result<()> {
-    SERVICE_MANAGER.refresh().await?;
+pub(super) async fn run_core_by_service(runtime: &RuntimeSnapshot) -> Result<()> {
+    let capabilities = confirm_for_core_start().await?;
 
-    let status = SERVICE_MANAGER.current().await;
-    if !matches!(status, ServiceStatus::Ready) {
-        bail!("service is not ready after refresh: {status:?}");
+    let state = RUN_STATE.settled().await;
+    if state.deciding_health() != Some(&ServiceHealth::Ready) {
+        bail!("service is not ready after refresh: {}", state.describe_service());
     }
 
     logging!(info, Type::Service, "服务已运行且版本匹配，直接使用");
-    start_with_existing_service(config_file).await
-}
-
-async fn capture_generation_before<F, Fut, T>(generation: &AtomicU64, operation: F) -> (u64, T)
-where
-    F: FnOnce() -> Fut,
-    Fut: Future<Output = T>,
-{
-    let captured = generation.load(Ordering::Acquire);
-    (captured, operation().await)
+    let started = start_with_existing_service(runtime, capabilities).await;
+    if started.is_err() {
+        // No selection restore follows to redraw the menu for the new service state.
+        Tray::global().request_menu_update();
+    }
+    started
 }
 
 pub(super) async fn get_clash_logs_by_service() -> Result<Vec<String>> {
@@ -886,509 +418,6 @@ pub(crate) async fn get_clash_log_snapshot_by_service() -> Result<String> {
     let encoded = response.data.context("服务未返回核心日志快照")?;
     let content = decode_hex(&encoded).context("服务返回了无效的核心日志快照")?;
     Ok(String::from_utf8_lossy_owned(content))
-}
-
-fn decode_hex(encoded: &str) -> Result<Vec<u8>> {
-    if !encoded.len().is_multiple_of(2) {
-        bail!("hex payload has an odd length");
-    }
-    (0..encoded.len())
-        .step_by(2)
-        .map(|offset| u8::from_str_radix(&encoded[offset..offset + 2], 16).context("hex payload is malformed"))
-        .collect()
-}
-
-static PROVIDER_SYNC_REQUESTS: LazyLock<Arc<Mailbox<Option<Instant>>>> = LazyLock::new(|| {
-    AsyncHandler::start_driver(scheduled_task::new(ProviderSchedule::default(), |_| {
-        sync_runtime_providers_by_service()
-    }))
-});
-static SYNC_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
-const RUNTIME_PROVIDER_SYNC_ATTEMPTS: u32 = 4;
-const CONTENT_COMPARE_CHUNK: usize = 64 * 1024;
-
-pub(crate) fn request_runtime_provider_sync(delay: Duration) {
-    let due = Instant::now() + delay;
-    PROVIDER_SYNC_REQUESTS.update(|pending| {
-        if pending.is_some_and(|current| current <= due) {
-            return false;
-        }
-        *pending = Some(due);
-        true
-    });
-}
-
-#[derive(Default)]
-struct ProviderSchedule {
-    requested: Option<Instant>,
-    retry: Option<(Instant, u32)>,
-}
-
-impl ScheduledTask for ProviderSchedule {
-    type Input = Option<Instant>;
-    type Work = u32;
-    type Output = Result<ProviderSync>;
-
-    fn on_input(&mut self, requested: Self::Input, _: Instant) {
-        if let Some(requested) = requested {
-            self.requested = Some(self.requested.map_or(requested, |current| current.min(requested)));
-        }
-    }
-
-    fn next(&mut self, now: Instant) -> Next<u32> {
-        let Some(due) = self.requested.into_iter().chain(self.retry.map(|(due, _)| due)).min() else {
-            return Next::Idle;
-        };
-        if due > now {
-            return Next::At(due);
-        }
-
-        let retry_attempt = self
-            .retry
-            .take_if(|(due, _)| *due <= now)
-            .map_or(1, |(_, attempt)| attempt);
-        let fresh_request = self.requested.take_if(|due| *due <= now).is_some();
-        Next::Run(if fresh_request { 1 } else { retry_attempt })
-    }
-
-    fn finished(&mut self, attempt: u32, result: std::thread::Result<Self::Output>, now: Instant) {
-        match result {
-            Ok(Ok(ProviderSync { pending: 0, .. })) => self.retry = None,
-            Ok(Ok(ProviderSync { pending, .. })) if attempt < RUNTIME_PROVIDER_SYNC_ATTEMPTS => {
-                logging!(
-                    info,
-                    Type::Service,
-                    "{pending} provider caches are not ready yet; retrying"
-                );
-                self.retry = Some((now + constants::timing::RUNTIME_PROVIDER_SYNC_RETRY_DELAY, attempt + 1));
-            }
-            Ok(Ok(ProviderSync { pending, .. })) => {
-                logging!(warn, Type::Service, "{pending} provider caches were not synced");
-            }
-            Ok(Err(error)) => {
-                logging!(
-                    warn,
-                    Type::Service,
-                    "failed to sync provider caches from the service: {error:#}"
-                );
-            }
-            Err(_) => logging!(error, Type::Service, "provider cache sync panicked"),
-        }
-    }
-}
-
-#[derive(Debug, Default)]
-struct ProviderSync {
-    synced: usize,
-    pending: usize,
-}
-
-struct FetchedCache {
-    declared: RemoteProviderRef,
-    temp: PathBuf,
-    identity: FileIdentity,
-}
-
-#[tracing::instrument(level = "info", fields(synced = tracing::field::Empty, pending = tracing::field::Empty))]
-async fn sync_runtime_providers_by_service() -> Result<ProviderSync> {
-    if !active_service_supports_runtime_file_read() {
-        return Ok(ProviderSync::default());
-    }
-    let credentials = current_owner_credentials()?;
-    let session = active_service_session()?;
-    let app_dir = dirs::app_home_dir()?;
-    let runtime = Config::runtime().await;
-    let mut outcome = ProviderSync::default();
-
-    let loaded_before = provider_load_times().await;
-    let mut fetched = Vec::new();
-    for declared in applied_remote_providers(&runtime, &app_dir)? {
-        let (temp, file) = match create_sync_temp(&app_dir.join(declared.destination.as_str())).await {
-            Ok(created) => created,
-            Err(error) => {
-                logging!(warn, Type::Service, "{error:#}");
-                outcome.pending += 1;
-                continue;
-            }
-        };
-        match fetch_runtime_file(&credentials, &session, &declared.destination, file).await {
-            Ok(Fetch::Complete(identity)) => fetched.push(FetchedCache {
-                declared,
-                temp,
-                identity,
-            }),
-            Ok(Fetch::NotReady) => {
-                outcome.pending += 1;
-                remove_temp(&temp).await;
-            }
-            Ok(Fetch::SessionLost) => {
-                remove_temp(&temp).await;
-                discard_fetched(fetched).await;
-                bail!("the service session ended while provider caches were being read");
-            }
-            Err(error) => {
-                logging!(
-                    warn,
-                    Type::Service,
-                    "failed to read provider cache {} into {}: {error:#}",
-                    declared.destination,
-                    temp.display()
-                );
-                outcome.pending += 1;
-                remove_temp(&temp).await;
-            }
-        }
-    }
-
-    let (loaded_before, loaded_after) = match (loaded_before, provider_load_times().await) {
-        (Ok(before), Ok(after)) => (before, after),
-        (Err(error), _) | (_, Err(error)) => {
-            logging!(warn, Type::Service, "provider caches were not synced: {error:#}");
-            outcome.pending += fetched.len();
-            discard_fetched(fetched).await;
-            return Ok(outcome);
-        }
-    };
-    let mut ready = Vec::new();
-    for cache in fetched {
-        let complete = cache.identity.provider_loaded(
-            &cache.declared,
-            &loaded_before,
-            &loaded_after,
-            constants::timing::RUNTIME_PROVIDER_SETTLE,
-        ) && match recheck_identity(&credentials, &session, &cache).await {
-            Ok(Fetch::Complete(_)) => true,
-            Ok(Fetch::NotReady) | Err(_) => false,
-            Ok(Fetch::SessionLost) => {
-                remove_temp(&cache.temp).await;
-                discard_fetched(ready).await;
-                bail!("the service session ended while provider caches were being verified");
-            }
-        };
-        if complete {
-            ready.push(cache);
-        } else {
-            outcome.pending += 1;
-            remove_temp(&cache.temp).await;
-        }
-    }
-
-    outcome.synced = publish_fetched(&app_dir, &runtime, &session, ready).await?;
-    tracing::Span::current().record("synced", outcome.synced);
-    tracing::Span::current().record("pending", outcome.pending);
-    Ok(outcome)
-}
-
-/// Pulls geo databases the service core rewrote, because validation reads the app dir.
-pub(crate) async fn sync_runtime_geo_by_service() {
-    if !active_service_supports_runtime_geo_read() {
-        return;
-    }
-    let (Ok(credentials), Ok(session), Ok(app_dir)) = (
-        current_owner_credentials(),
-        active_service_session(),
-        dirs::app_home_dir(),
-    ) else {
-        return;
-    };
-    for asset in GEO_ASSETS {
-        if let Err(error) = sync_runtime_geo(&credentials, &session, asset, &app_dir.join(asset)).await {
-            logging!(warn, Type::Service, "failed to sync geo database {asset}: {error:#}");
-        }
-    }
-}
-
-async fn sync_runtime_geo(
-    credentials: &OwnerCredentials,
-    session: &OwnerSessionProof,
-    asset: &str,
-    target: &Path,
-) -> Result<()> {
-    let Ok(local) = tokio::fs::metadata(target).await else {
-        return Ok(());
-    };
-    let request = RuntimeFileRequest {
-        destination: asset.to_owned(),
-        offset: u64::MAX,
-    };
-    let Some(RuntimeFileOutcome::Chunk {
-        mtime_ns: Some(runtime_mtime_ns),
-        ..
-    }) = read_chunk(credentials, session, &request).await?
-    else {
-        return Ok(());
-    };
-    // A newer local file is a change the next staging still has to copy into the runtime.
-    if UNIX_EPOCH + Duration::from_nanos(runtime_mtime_ns) <= local.modified()? {
-        return Ok(());
-    }
-    let (temp, file) = create_sync_temp(target).await?;
-    let result = async {
-        if let Fetch::Complete(FileIdentity {
-            mtime_ns: Some(mtime_ns),
-            ..
-        }) = fetch_runtime_file(credentials, session, asset, file).await?
-        {
-            // Matching the runtime copy's time lets the service skip copying these bytes straight back.
-            std::fs::File::options()
-                .write(true)
-                .open(&temp)?
-                .set_modified(UNIX_EPOCH + Duration::from_nanos(mtime_ns))?;
-            tokio::fs::rename(&temp, target).await?;
-        }
-        anyhow::Ok(())
-    }
-    .await;
-    remove_temp(&temp).await;
-    result
-}
-
-// The on-disk YAML may describe a rejected apply; use the committed runtime.
-fn applied_remote_providers(runtime: &Draft<IRuntime>, app_dir: &Path) -> Result<Vec<RemoteProviderRef>> {
-    let applied = runtime.data_arc();
-    match applied.config.as_ref() {
-        Some(config) => remote_providers_of(config, app_dir).map_err(Into::into),
-        None => Ok(Vec::new()),
-    }
-}
-
-// Hold the lifecycle lock through publication to exclude mode and config switches.
-async fn publish_fetched(
-    app_dir: &Path,
-    runtime: &Draft<IRuntime>,
-    session: &OwnerSessionProof,
-    fetched: Vec<FetchedCache>,
-) -> Result<usize> {
-    let manager = CoreManager::global();
-    let _lifecycle = manager.lifecycle_lock.lock().await;
-    let unchanged = matches!(*manager.get_running_mode(), RunningMode::Service)
-        && active_service_session().is_ok_and(|current| *current == *session);
-    let declared = if unchanged {
-        match applied_remote_providers(runtime, app_dir) {
-            Ok(declared) => declared,
-            Err(error) => {
-                discard_fetched(fetched).await;
-                return Err(error);
-            }
-        }
-    } else {
-        Vec::new()
-    };
-    let mut synced = 0;
-    for cache in fetched {
-        let target = app_dir.join(cache.declared.destination.as_str());
-        if !declared.contains(&cache.declared) || same_contents(&cache.temp, &target).await {
-            remove_temp(&cache.temp).await;
-            continue;
-        }
-        match tokio::fs::rename(&cache.temp, &target).await {
-            Ok(()) => synced += 1,
-            Err(error) => {
-                logging!(
-                    warn,
-                    Type::Service,
-                    "failed to rename provider cache {} to {}: {error}",
-                    cache.temp.display(),
-                    target.display()
-                );
-                remove_temp(&cache.temp).await;
-            }
-        }
-    }
-    Ok(synced)
-}
-
-enum Fetch {
-    Complete(FileIdentity),
-    NotReady,
-    SessionLost,
-}
-
-// mihomo rewrites caches in place; reject changing or recently modified files.
-async fn fetch_runtime_file(
-    credentials: &OwnerCredentials,
-    session: &OwnerSessionProof,
-    destination: &str,
-    mut file: tokio::fs::File,
-) -> Result<Fetch> {
-    use tokio::io::AsyncWriteExt as _;
-
-    let mut read = FileRead::default();
-    let mut request = RuntimeFileRequest {
-        destination: destination.to_owned(),
-        offset: 0,
-    };
-    loop {
-        request.offset = read.offset();
-        let Some(chunk) = read_chunk(credentials, session, &request).await? else {
-            return Ok(Fetch::SessionLost);
-        };
-        let RuntimeFileOutcome::Chunk { hex, len, mtime_ns } = chunk else {
-            return Ok(Fetch::NotReady);
-        };
-        let identity = FileIdentity { len, mtime_ns };
-        match read.observe(identity, constants::timing::RUNTIME_PROVIDER_SETTLE, now_ns) {
-            ChunkAction::NotReady => return Ok(Fetch::NotReady),
-            ChunkAction::Complete => {
-                file.flush().await?;
-                return Ok(Fetch::Complete(identity));
-            }
-            ChunkAction::Write => {}
-        }
-        let chunk = decode_hex(&hex).context("服务返回了无效的运行时文件")?;
-        if chunk.is_empty() {
-            bail!("the service returned an empty chunk before the end of the file");
-        }
-        file.write_all(&chunk).await?;
-        if !read.record_write(chunk.len()) {
-            return Ok(Fetch::NotReady);
-        }
-    }
-}
-
-async fn recheck_identity(
-    credentials: &OwnerCredentials,
-    session: &OwnerSessionProof,
-    cache: &FetchedCache,
-) -> Result<Fetch> {
-    let request = RuntimeFileRequest {
-        destination: cache.declared.destination.as_str().to_owned(),
-        offset: cache.identity.len,
-    };
-    Ok(match read_chunk(credentials, session, &request).await? {
-        None => Fetch::SessionLost,
-        Some(RuntimeFileOutcome::Chunk { hex, len, mtime_ns })
-            if cache
-                .identity
-                .matches_eof(FileIdentity { len, mtime_ns }, hex.is_empty()) =>
-        {
-            Fetch::Complete(cache.identity)
-        }
-        Some(_) => Fetch::NotReady,
-    })
-}
-
-/// `None` means session loss, not an absent file.
-async fn read_chunk(
-    credentials: &OwnerCredentials,
-    session: &OwnerSessionProof,
-    request: &RuntimeFileRequest,
-) -> Result<Option<RuntimeFileOutcome>> {
-    let response = clash_verge_service_ipc::read_runtime_file(credentials, session, request)
-        .await
-        .context("无法连接到Clash Phoenix Service")?;
-    if response.code == ServiceErrorCode::NotActive as u16
-        || response.code == ServiceErrorCode::StaleOwnerSession as u16
-    {
-        return Ok(None);
-    }
-    if response.code > 0 {
-        bail!(response.message);
-    }
-    Ok(Some(response.data.context("服务未返回运行时文件")?))
-}
-
-// updatedAt changes after cache writes; compare it before and after readback.
-async fn provider_load_times() -> Result<ProviderLoadTimes> {
-    let mihomo = Handle::mihomo();
-    let (rules, proxies) = tokio::join!(mihomo.get_rule_providers(), mihomo.get_proxy_providers());
-    let rules = rules.map_err(|error| anyhow!("failed to query rule providers: {error}"))?;
-    let proxies = proxies.map_err(|error| anyhow!("failed to query proxy providers: {error}"))?;
-    let mut loaded = ProviderLoadTimes::new();
-    for (name, provider) in rules.providers {
-        loaded.insert(("rule-providers", name), epoch_nanos(&provider.updated_at));
-    }
-    for (name, provider) in proxies.providers {
-        loaded.insert(
-            ("proxy-providers", name),
-            provider.updated_at.as_deref().and_then(epoch_nanos),
-        );
-    }
-    Ok(loaded)
-}
-
-fn epoch_nanos(rfc3339: &str) -> Option<u64> {
-    let parsed = chrono::DateTime::parse_from_rfc3339(rfc3339).ok()?;
-    u64::try_from(parsed.timestamp_nanos_opt()?).ok()
-}
-
-fn now_ns() -> u128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since_epoch| since_epoch.as_nanos())
-}
-
-// Exclusive creation protects existing files from truncation and cleanup.
-async fn create_sync_temp(target: &Path) -> Result<(PathBuf, tokio::fs::File)> {
-    if let Some(parent) = target.parent() {
-        tokio::fs::create_dir_all(parent)
-            .await
-            .with_context(|| format!("failed to create provider cache directory {}", parent.display()))?;
-    }
-    let name = target.file_name().map_or_default(|name| name.to_string_lossy());
-    use phoenix_task::retry::{RetryError, RetryPolicy, retry};
-    retry(
-        RetryPolicy::fixed(std::num::NonZeroUsize::MIN.saturating_add(7), std::time::Duration::ZERO),
-        |_| async {
-            let sequence = SYNC_TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-            let temp = target.with_file_name(format!(".{name}.sync-{}-{sequence}.tmp", std::process::id()));
-            match tokio::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temp)
-                .await
-            {
-                Ok(file) => Ok((temp, file)),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Err(RetryError::Retry(
-                    anyhow::anyhow!("no free temporary name beside {}", target.display()),
-                )),
-                Err(error) => Err(RetryError::Stop(
-                    anyhow::anyhow!(error).context(format!("failed to create {}", temp.display())),
-                )),
-            }
-        },
-    )
-    .await
-}
-
-async fn same_contents(temp: &Path, target: &Path) -> bool {
-    use tokio::io::AsyncReadExt as _;
-
-    let (Ok(mut left), Ok(mut right)) = (tokio::fs::File::open(temp).await, tokio::fs::File::open(target).await) else {
-        return false;
-    };
-    let (Ok(left_meta), Ok(right_meta)) = (left.metadata().await, right.metadata().await) else {
-        return false;
-    };
-    if left_meta.len() != right_meta.len() {
-        return false;
-    }
-    let mut remaining = left_meta.len();
-    let mut left_buf = vec![0_u8; CONTENT_COMPARE_CHUNK];
-    let mut right_buf = vec![0_u8; CONTENT_COMPARE_CHUNK];
-    while remaining > 0 {
-        let take = usize::try_from(remaining).map_or(CONTENT_COMPARE_CHUNK, |rest| rest.min(CONTENT_COMPARE_CHUNK));
-        if left.read_exact(&mut left_buf[..take]).await.is_err()
-            || right.read_exact(&mut right_buf[..take]).await.is_err()
-        {
-            return false;
-        }
-        if left_buf[..take] != right_buf[..take] {
-            return false;
-        }
-        remaining -= take as u64;
-    }
-    true
-}
-
-async fn remove_temp(temp: &Path) {
-    let _ = tokio::fs::remove_file(temp).await;
-}
-
-async fn discard_fetched(fetched: Vec<FetchedCache>) {
-    for cache in fetched {
-        remove_temp(&cache.temp).await;
-    }
 }
 
 /// 通过服务停止core
@@ -1493,313 +522,6 @@ pub(super) async fn set_system_proxy_by_service_with_session(
     response.data.context("Clash Phoenix Service 未返回系统代理结果")
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct OwnerRecoveryPolicy {
-    reset_system_proxy: bool,
-}
-
-/// The macOS proxy is machine-wide and only the helper may write it, for the session it still
-/// honours; a displaced or unreachable owner must leave it alone. Elsewhere the proxy belongs to
-/// the account, so a client that took over within it has already written the state it wants.
-const fn owner_recovery_policy(
-    reason: OwnerRecoveryReason,
-    is_macos: bool,
-    account_was_taken_over: bool,
-) -> OwnerRecoveryPolicy {
-    OwnerRecoveryPolicy {
-        reset_system_proxy: if is_macos {
-            matches!(reason, OwnerRecoveryReason::SameOwnerFailure)
-        } else {
-            !account_was_taken_over
-        },
-    }
-}
-
-fn mark_service_unavailable_after_owner_loss<E: RunStateEnv>(store: &RunStateStore<E>, reason: OwnerRecoveryReason) {
-    if matches!(reason, OwnerRecoveryReason::TransportFailure) {
-        store.observe(ServiceHealth::Unavailable(
-            "service control IPC unavailable after sustained transport failure".to_owned(),
-        ));
-    }
-}
-
-/// How often the owner monitor samples Service status.
-const OWNER_MONITOR_INTERVAL: Duration = Duration::from_secs(5);
-/// Mirrors `OwnerWatch`'s tolerance, for the log line only.
-const SUSTAINED_OWNER_SAMPLES: u8 = 3;
-
-static OWNER_MONITOR: LazyLock<watch::Sender<Option<u64>>> = LazyLock::new(|| {
-    let (sender, receiver) = watch::channel(None);
-    AsyncHandler::spawn(move || {
-        watch_task::run(receiver, monitor_owner, |generation| {
-            logging!(error, Type::Service, "owner monitor panicked (generation {generation})");
-        })
-    });
-    sender
-});
-
-fn start_owner_monitor() {
-    OWNER_MONITOR.send_modify(|active| {
-        *active = Some(OWNER_MONITOR_GENERATION.fetch_add(1, Ordering::AcqRel).wrapping_add(1));
-    });
-}
-
-async fn monitor_owner(generation: u64, mut updates: watch::Receiver<Option<u64>>) {
-    logging!(debug, Type::Service, "owner monitor started (generation {generation})");
-    let mut watch = OwnerWatch::new();
-    let mut core_restarts = None;
-    loop {
-        let (step, status) = tokio::select! {
-            biased;
-            _ = updates.changed() => return,
-            result = async {
-                tokio::time::sleep(OWNER_MONITOR_INTERVAL).await;
-                if owner_monitor_generation() != generation
-                    || !matches!(*CoreManager::global().get_running_mode(), RunningMode::Service)
-                {
-                    return None;
-                }
-                Some(probe_owner(generation, &mut watch, &mut core_restarts).await)
-            } => match result {
-                Some(observation) => observation,
-                None => return,
-            }
-        };
-
-        if let OwnerStep::Recover(reason) = step {
-            recover_after_owner_loss(generation, reason, status.as_ref()).await;
-            return;
-        }
-    }
-}
-
-async fn probe_owner(
-    generation: u64,
-    watch: &mut OwnerWatch,
-    core_restarts: &mut Option<u32>,
-) -> (OwnerStep, Option<ServiceStatusSnapshot>) {
-    let (sample, status) = read_owner_sample().await;
-    if let Some(status) = &status {
-        log_core_restarts(core_restarts, status);
-    }
-    let mut step = watch.observe(sample);
-    if matches!(step, OwnerStep::VerifyTransport) {
-        if watch.just_became_sustained() {
-            logging!(
-                warn,
-                Type::Service,
-                "service owner status unavailable for {SUSTAINED_OWNER_SAMPLES} samples (generation {generation}); \
-                 preserving local proxy state while the core endpoint still answers"
-            );
-        }
-        let owner_endpoint_available = Handle::mihomo().get_version().await.is_ok();
-        step = watch.resolve_transport(owner_endpoint_available);
-    }
-    (step, status)
-}
-
-/// The Service logs its watchdog restarts where the app cannot read them.
-fn log_core_restarts(seen: &mut Option<u32>, status: &ServiceStatusSnapshot) {
-    if seen.is_some_and(|seen| status.restart_count > seen) {
-        logging!(
-            warn,
-            Type::Service,
-            "service restarted the core ({} restarts so far); last exit: {}",
-            status.restart_count,
-            status.last_core_exit_reason.as_deref().unwrap_or("unknown")
-        );
-    }
-    *seen = Some(status.restart_count);
-}
-
-fn report_service_core_stopped(status: &ServiceStatusSnapshot) {
-    let detail = format!(
-        "service state {:?}, {} restarts, last exit: {}",
-        status.service_state,
-        status.restart_count,
-        status.last_core_exit_reason.as_deref().unwrap_or("none reported")
-    );
-    logging!(error, Type::Service, "service core stopped: {detail}");
-    CoreManager::global().record_startup_error(CoreFailure::ServiceCoreStopped(detail));
-    Handle::notice(NoticeStatus::CoreStartError, "");
-}
-
-/// Samples ownership, treating every unusable reply as unreadable.
-async fn read_owner_sample() -> (OwnerSample, Option<ServiceStatusSnapshot>) {
-    let response = match current_owner_credentials() {
-        Ok(credentials) => clash_verge_service_ipc::get_status(&credentials).await,
-        Err(error) => Err(error),
-    };
-
-    let response = match response {
-        Ok(response) => response,
-        Err(error) => {
-            logging!(debug, Type::Service, "service owner status was unreadable: {error:#}");
-            return (OwnerSample::Unreadable, None);
-        }
-    };
-
-    if response.code == clash_verge_service_ipc::ServiceErrorCode::NotActive as u16 {
-        return (OwnerSample::NotActive, None);
-    }
-    if response.code != 0 {
-        logging!(
-            debug,
-            Type::Service,
-            "service owner status returned error {}: {}",
-            response.code,
-            response.message
-        );
-        return (OwnerSample::Unreadable, None);
-    }
-    let Some(status) = response.data else {
-        logging!(debug, Type::Service, "service owner status omitted data");
-        return (OwnerSample::Unreadable, None);
-    };
-
-    // A session that no longer matches is another owner's, whatever the flags say.
-    if !session_matches_active_status(status.is_active, status.active_generation) {
-        return (OwnerSample::NotActive, None);
-    }
-
-    let sample = OwnerSample::Status {
-        is_active: status.is_active,
-        desired_core_should_be_running: status.desired_core_should_be_running,
-        service_state: status.service_state,
-        core_pid: status.core_pid,
-    };
-    (sample, Some(status))
-}
-
-fn session_matches_active_status(is_active: bool, active_generation: Option<u64>) -> bool {
-    ACTIVE_SERVICE_SESSION
-        .lock()
-        .as_ref()
-        .is_some_and(|session| session_matches_status(&session.proof, is_active, active_generation))
-}
-
-fn cancel_owner_monitors() {
-    OWNER_MONITOR.send_modify(|active| {
-        OWNER_MONITOR_GENERATION.fetch_add(1, Ordering::AcqRel);
-        *active = None;
-    });
-}
-
-pub(crate) fn owner_monitor_generation() -> u64 {
-    OWNER_MONITOR_GENERATION.load(Ordering::Acquire)
-}
-
-/// `status` is the sample that led to the recovery, if any; a failed core is reported from it.
-async fn recover_after_owner_loss(
-    generation: u64,
-    reason: OwnerRecoveryReason,
-    status: Option<&ServiceStatusSnapshot>,
-) {
-    let manager = CoreManager::global();
-    if !matches!(*manager.get_running_mode(), RunningMode::Service) {
-        return;
-    }
-    let Some(recovery_generation) = claim_owner_recovery_generation(&OWNER_MONITOR_GENERATION, generation) else {
-        return;
-    };
-    manager.invalidate_core_readiness();
-    let _lifecycle = manager.lifecycle_lock.lock().await;
-    if OWNER_MONITOR_GENERATION.load(Ordering::Acquire) != recovery_generation
-        || !matches!(*manager.get_running_mode(), RunningMode::Service)
-    {
-        return;
-    }
-    recover_after_owner_loss_while_locked(reason).await;
-    // Still under the lifecycle lock, so a later start is the one that clears it.
-    if let (OwnerRecoveryReason::SameOwnerFailure, Some(status)) = (reason, status) {
-        report_service_core_stopped(status);
-    }
-}
-
-fn claim_owner_recovery_generation(generation: &AtomicU64, captured_generation: u64) -> Option<u64> {
-    let recovery_generation = captured_generation.wrapping_add(1);
-    generation
-        .compare_exchange(
-            captured_generation,
-            recovery_generation,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        )
-        .ok()
-        .map(|_| recovery_generation)
-}
-
-#[tracing::instrument(skip_all, level = "info", fields(reason = ?reason))]
-async fn recover_after_owner_loss_while_locked(reason: OwnerRecoveryReason) {
-    logging!(
-        warn,
-        Type::Service,
-        "service owner recovery ({reason:?}); clearing local proxy and PAC state"
-    );
-    mark_service_unavailable_after_owner_loss(&RUN_STATE, reason);
-    proxy_control::stop_guard().await;
-    let displaced = matches!(reason, OwnerRecoveryReason::Displaced);
-    let taken_over = displaced && coexistence::account_was_taken_over().await;
-    let policy = owner_recovery_policy(reason, cfg!(target_os = "macos"), taken_over);
-    // Clear while still in Service mode with the session: on macOS it routes through the helper.
-    if policy.reset_system_proxy {
-        clear_proxy_after_owner_loss().await;
-    }
-    clear_active_service_session();
-    // After any other loss the Service may still be running our core.
-    if displaced {
-        coexistence::forget_session().await;
-    }
-    CoreManager::global().core_stopped();
-    // Nothing else tells the user, who has to start the core again once the other client is done.
-    if displaced {
-        let detail = if taken_over {
-            format!("{:#}", coexistence::in_use())
-        } else {
-            "the service no longer runs the core that Clash Phoenix started".to_owned()
-        };
-        CoreManager::global().record_startup_error(CoreFailure::ServiceCoreStopped(detail));
-        Handle::notice(NoticeStatus::CoreStartError, "");
-        Handle::refresh_clash();
-    }
-    // A displaced Service may still run TUN for its new owner, and DNS settings are system-wide.
-    #[cfg(target_os = "macos")]
-    if policy.reset_system_proxy {
-        crate::utils::resolve::dns::sync_public_dns().await;
-    }
-}
-
-async fn clear_proxy_after_owner_loss() {
-    use phoenix_task::retry::{RetryError, RetryPolicy, retry};
-    let result = retry(
-        RetryPolicy::fixed(
-            std::num::NonZeroUsize::MIN.saturating_add(2),
-            Duration::from_millis(100),
-        ),
-        |index| async move {
-            let attempt = index + 1;
-            proxy_control::clear().await.map_err(|error| {
-                logging!(
-                    warn,
-                    Type::Service,
-                    "proxy clear attempt {attempt}/3 after owner loss failed: {error:#}"
-                );
-                RetryError::Retry(error)
-            })
-        },
-    )
-    .await;
-    if let Err(error) = result {
-        // The existing recovery path also waits after its final failed clear.
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        logging!(
-            error,
-            Type::Service,
-            "failed to clear local proxy after owner loss: {error:#}"
-        );
-    }
-}
-
 /// Waits for a repaired service, preserving readable rejection details but classifying sustained
 /// silence as unavailable.
 #[tracing::instrument(skip_all, level = "info", fields(attempts = tracing::field::Empty, interval_ms = tracing::field::Empty, outcome = tracing::field::Empty))]
@@ -1828,78 +550,45 @@ async fn wait_for_service_ipc() -> Result<()> {
     }
 }
 
-impl ServiceManager {
-    pub const fn config() -> clash_verge_service_ipc::IpcConfig {
-        clash_verge_service_ipc::IpcConfig {
-            default_timeout: Duration::from_millis(1000),
-            retry_delay: Duration::from_millis(500),
-            max_retries: 20,
+pub(crate) const fn ipc_config() -> clash_verge_service_ipc::IpcConfig {
+    clash_verge_service_ipc::IpcConfig {
+        default_timeout: Duration::from_millis(1000),
+        retry_delay: Duration::from_millis(500),
+        max_retries: 20,
+    }
+}
+
+/// Lets callers refuse before they stop a core for an uninstall that will not happen.
+pub(super) async fn ensure_uninstall_allowed() -> Result<()> {
+    coexistence::ensure_change_allowed(PendingAction::Uninstall).await
+}
+
+/// Returns what the Service said it supports, so that its session need not ask again.
+/// Leaves the tray menu alone: the selection restore after a start redraws it with its groups.
+async fn confirm_for_core_start() -> Result<ServiceCapabilities> {
+    let confirm = async {
+        let reply = RUN_STATE.probe_reply().await?;
+        Ok(reply
+            .protocol
+            .as_ref()
+            .map_or_else(ServiceCapabilities::default, ServiceCapabilities::of))
+    };
+    run_operation_and_then(&RUN_STATE, confirm, async || {
+        if let Err(error) = Tray::global().update_indicators().await {
+            logging!(
+                warn,
+                Type::Service,
+                "failed to refresh tray after confirming the service: {error:#}"
+            );
         }
-    }
+    })
+    .await
+}
 
-    pub async fn confirm_ready(&self) -> Result<()> {
-        RUN_STATE.probe().await.map(|_| ())
-    }
-
-    pub async fn current(&self) -> ServiceStatus {
-        ServiceStatus::from_run_state(&RUN_STATE.settled().await)
-    }
-
-    pub fn allow_sidecar_for_session(&self) -> Result<()> {
-        RUN_STATE.allow_sidecar_for_session()
-    }
-
-    pub fn require_install_for_session(&self) -> Result<()> {
-        RUN_STATE.require_install_for_session()
-    }
-
-    pub(crate) fn withdraw_sidecar_allowance(&self) -> bool {
-        RUN_STATE.withdraw_sidecar_allowance()
-    }
-
-    pub async fn detect_startup_status(&self) {
-        RUN_STATE.observe_current_health().await;
-    }
-
-    fn set_status(&self, status: ServiceStatus) {
-        record_status(&RUN_STATE, status);
-    }
-
-    async fn run_operation(&self, operation: impl Future<Output = Result<()>>) -> Result<()> {
-        run_operation_and_then(&RUN_STATE, operation, || async {
-            if let Err(error) = Tray::global().update_part().await {
-                logging!(
-                    warn,
-                    Type::Service,
-                    "failed to refresh tray after service operation: {error:#}"
-                );
-            }
-            Ok(())
-        })
-        .await
-    }
-
-    /// Lets callers refuse before they stop a core for an uninstall that will not happen.
-    pub(super) async fn ensure_uninstall_allowed(&self) -> Result<()> {
-        coexistence::ensure_change_allowed(PendingAction::Uninstall).await
-    }
-
-    pub async fn refresh(&self) -> Result<()> {
-        self.run_operation(async { self.confirm_ready().await }).await
-    }
-
-    pub async fn handle_service_status(&self, status: ServiceStatus) -> Result<()> {
-        // Box the large operation future once instead of carrying it in every calling command.
-        self.run_operation(Box::pin(self.apply_service_status(status))).await
-    }
-
-    async fn apply_service_status(&self, status: ServiceStatus) -> Result<()> {
-        // Use the caller's action; a racing observation may clear the stored pending action.
-        let Some(action) = requested_action(&status) else {
-            let reported = report_non_actionable_status(&status);
-            self.set_status(status);
-            return reported;
-        };
+/// Runs a privileged change of the Service and waits until it answers again.
+pub(crate) async fn change_service(action: PendingAction) -> Result<()> {
+    // Box the large operation future once instead of carrying it in every caller.
+    let change = Box::pin(async move {
         coexistence::ensure_change_allowed(action).await?;
         // Atomically record the request and capture the Sidecar allowance it clears.
         let sidecar_allowed_before = RUN_STATE.request_action(action);
@@ -1913,7 +602,17 @@ impl ServiceManager {
             Ok(())
         })
         .await
-    }
+    });
+    run_operation_and_then(&RUN_STATE, change, async || {
+        if let Err(error) = Tray::global().update_part().await {
+            logging!(
+                warn,
+                Type::Service,
+                "failed to refresh tray after service operation: {error:#}"
+            );
+        }
+    })
+    .await
 }
 
 /// Runs through readiness and restores a displaced Sidecar allowance on failure.
@@ -1933,154 +632,31 @@ async fn run_action_restoring_sidecar<E: RunStateEnv>(
     outcome
 }
 
-/// Explain a status that asks for no privileged action, refusing the ones we cannot act on.
-fn report_non_actionable_status(status: &ServiceStatus) -> Result<()> {
-    match status {
-        ServiceStatus::Checking => bail!("service status is still being checked"),
-        ServiceStatus::Ready => logging!(info, Type::Service, "服务就绪，直接启动"),
-        ServiceStatus::NotInstalled => {
-            logging!(info, Type::Service, "service is not installed; Sidecar is available");
-        }
-        ServiceStatus::NeedsReinstall => {
-            bail!("service needs reinstall; explicit authorization is required");
-        }
-        ServiceStatus::Unavailable(reason) => {
-            logging!(info, Type::Service, "服务不可用: {}，将使用Sidecar模式", reason);
-            bail!("服务不可用: {}", reason);
-        }
-        ServiceStatus::SidecarAllowed => {
-            logging!(
-                info,
-                Type::Service,
-                "Sidecar was explicitly allowed for this app session"
-            );
-        }
-        ServiceStatus::InstallRequired
-        | ServiceStatus::UninstallRequired
-        | ServiceStatus::ReinstallRequired
-        | ServiceStatus::ForceReinstallRequired => {
-            bail!("a requested action should have been handled as a privileged operation")
-        }
-    }
-    Ok(())
-}
-
 /// Releases the Run State operation slot before post-operation observers refresh.
-async fn run_operation_and_then<E, Post, PostFuture>(
+async fn run_operation_and_then<E: RunStateEnv, T>(
     store: &RunStateStore<E>,
-    operation: impl Future<Output = Result<()>>,
-    post_operation: Post,
-) -> Result<()>
-where
-    E: RunStateEnv,
-    Post: FnOnce() -> PostFuture,
-    PostFuture: Future<Output = Result<()>>,
-{
+    operation: impl Future<Output = Result<T>>,
+    post_operation: impl AsyncFnOnce(),
+) -> Result<T> {
     let result = {
         let _operation = store.begin_operation()?;
         operation.await
     };
-    result?;
-    post_operation().await
+    let value = result?;
+    post_operation().await;
+    Ok(value)
 }
-
-/// Maps a legacy status to its requested action without racing a store reread.
-const fn requested_action(status: &ServiceStatus) -> Option<PendingAction> {
-    match status {
-        ServiceStatus::InstallRequired => Some(PendingAction::Install),
-        ServiceStatus::UninstallRequired => Some(PendingAction::Uninstall),
-        ServiceStatus::ReinstallRequired => Some(PendingAction::Reinstall),
-        ServiceStatus::ForceReinstallRequired => Some(PendingAction::ForceReinstall),
-        ServiceStatus::Checking
-        | ServiceStatus::Ready
-        | ServiceStatus::NotInstalled
-        | ServiceStatus::NeedsReinstall
-        | ServiceStatus::SidecarAllowed
-        | ServiceStatus::Unavailable(_) => None,
-    }
-}
-
-fn record_status<E: RunStateEnv>(store: &RunStateStore<E>, status: ServiceStatus) {
-    if let Some(action) = requested_action(&status) {
-        store.request_action(action);
-        return;
-    }
-
-    match status {
-        ServiceStatus::SidecarAllowed => store.accept_sidecar(),
-        ServiceStatus::Checking => store.observe(ServiceHealth::Unknown),
-        ServiceStatus::Ready => store.observe(ServiceHealth::Ready),
-        ServiceStatus::NotInstalled => store.observe(ServiceHealth::NotInstalled),
-        ServiceStatus::NeedsReinstall => store.observe(ServiceHealth::VersionMismatch),
-        ServiceStatus::Unavailable(reason) => store.observe(ServiceHealth::Unavailable(reason)),
-        ServiceStatus::InstallRequired
-        | ServiceStatus::UninstallRequired
-        | ServiceStatus::ReinstallRequired
-        | ServiceStatus::ForceReinstallRequired => {
-            // Recorded by the early return above; listed so a new variant still fails to
-            // compile here rather than falling through a catch-all.
-        }
-    }
-}
-
-pub static SERVICE_MANAGER: ServiceManager = ServiceManager;
 
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::panic, reason = "tests assert by panicking")]
 mod tests {
-    use super::{
-        ServiceHealth, ServiceStatus, capture_generation_before, claim_owner_recovery_generation,
-        generate_service_session_token, mark_service_unavailable_after_owner_loss, owner_recovery_policy,
-        session_matches_status,
-    };
-    use crate::core::runstate::{FakeEnv, OwnerRecoveryReason, PendingAction, RunStateStore};
+    use super::{ServiceHealth, generate_service_session_token};
+    use crate::core::runstate::{FakeEnv, PendingAction, RunStateStore};
     use anyhow::bail;
-    use clash_verge_service_ipc::OwnerSessionProof;
-    use std::sync::atomic::{AtomicU64, Ordering};
 
     /// A Run State backed by a scripted environment, so these tests never touch the global.
     fn fake_store() -> RunStateStore<FakeEnv> {
         RunStateStore::new(FakeEnv::new())
-    }
-
-    /// The legacy single-slot view of a store, for assertions carried over from before the split.
-    fn status_of(store: &RunStateStore<FakeEnv>) -> ServiceStatus {
-        ServiceStatus::from_run_state(&store.state())
-    }
-
-    async fn status_of_settled(store: &RunStateStore<FakeEnv>) -> ServiceStatus {
-        ServiceStatus::from_run_state(&store.settled().await)
-    }
-
-    #[test]
-    fn mismatched_active_generation_displaces_local_session() {
-        let proof = OwnerSessionProof {
-            generation: 7,
-            token: "11".repeat(32),
-        };
-        assert!(session_matches_status(&proof, true, Some(7)));
-        assert!(!session_matches_status(&proof, true, Some(8)));
-        assert!(!session_matches_status(&proof, false, Some(7)));
-    }
-
-    #[test]
-    fn a_stale_monitor_cannot_displace_a_newer_session() {
-        // Sample classification now lives in `core::runstate::owner`; what stays here is the
-        // guard that stops a monitor from a previous Core from tearing down the current one.
-        let generation = AtomicU64::new(8);
-        let newer_proof = OwnerSessionProof {
-            generation: 8,
-            token: "22".repeat(32),
-        };
-        let session = parking_lot::Mutex::new(Some(newer_proof.clone()));
-
-        // A monitor started at generation 7 decides it has been displaced and tries to recover.
-        if claim_owner_recovery_generation(&generation, 7).is_some() {
-            session.lock().take();
-        }
-
-        assert_eq!(generation.load(Ordering::Acquire), 8, "the newer generation stands");
-        assert_eq!(session.lock().as_ref(), Some(&newer_proof));
     }
 
     #[test]
@@ -2096,40 +672,18 @@ mod tests {
     }
 
     #[test]
-    fn macos_recovery_resets_machine_wide_proxy_only_for_its_own_failed_core() {
-        for reason in [
-            OwnerRecoveryReason::Displaced,
-            OwnerRecoveryReason::SameOwnerFailure,
-            OwnerRecoveryReason::TransportFailure,
-        ] {
-            assert_eq!(
-                owner_recovery_policy(reason, true, false).reset_system_proxy,
-                reason == OwnerRecoveryReason::SameOwnerFailure
-            );
-            assert!(owner_recovery_policy(reason, false, false).reset_system_proxy);
-        }
-        // Clash Verge under the same account has already written its own proxy.
-        assert!(!owner_recovery_policy(OwnerRecoveryReason::Displaced, false, true).reset_system_proxy);
-
-        let generation = AtomicU64::new(7);
-        assert_eq!(claim_owner_recovery_generation(&generation, 7), Some(8));
-        assert_eq!(generation.load(Ordering::Acquire), 8);
-        assert_eq!(claim_owner_recovery_generation(&generation, 7), None);
-    }
-
-    #[test]
     fn cached_readiness_reflects_confirmed_state_without_mutating_it() {
         let store = fake_store();
         store.observe(ServiceHealth::Ready);
         let generation = store.generation_count();
 
         assert!(store.state().service_usable());
-        assert_eq!(status_of(&store), ServiceStatus::Ready);
+        assert_eq!(store.state().deciding_health(), Some(&ServiceHealth::Ready));
         assert_eq!(store.generation_count(), generation, "reading must not change state");
 
         store.observe(ServiceHealth::NotInstalled);
         assert!(!store.state().service_usable());
-        assert_eq!(status_of(&store), ServiceStatus::NotInstalled);
+        assert_eq!(store.state().deciding_health(), Some(&ServiceHealth::NotInstalled));
         assert_eq!(store.generation_count(), generation + 1);
     }
 
@@ -2157,9 +711,9 @@ mod tests {
             assert_eq!(state.mode, crate::core::manager::RunningMode::NotRunning);
             assert!(state.service_needs_attention());
             assert!(!state.service_usable());
-            assert!(matches!(status_of(&store), ServiceStatus::Unavailable(_)));
+            assert!(matches!(store.state().health, ServiceHealth::Unavailable(_)));
             store.allow_sidecar_for_session()?;
-            assert_eq!(status_of(&store), ServiceStatus::SidecarAllowed);
+            assert!(store.state().sidecar_allowed);
             assert!(store.state().tun_should_be_disabled(true));
         }
         Ok(())
@@ -2190,7 +744,7 @@ mod tests {
 
         assert!(!store.state().service_usable());
         // The confirmed observation survives — only usability is withheld.
-        assert_eq!(status_of(&store), ServiceStatus::Ready);
+        assert_eq!(store.state().deciding_health(), Some(&ServiceHealth::Ready));
     }
 
     #[tokio::test]
@@ -2203,10 +757,9 @@ mod tests {
                 store.observe(ServiceHealth::Ready);
                 Ok(())
             },
-            || async {
+            async || {
                 assert!(!store.operation_in_flight());
-                assert_eq!(status_of_settled(&store).await, ServiceStatus::Ready);
-                Ok(())
+                assert_eq!(store.settled().await.deciding_health(), Some(&ServiceHealth::Ready));
             },
         )
         .await;
@@ -2214,98 +767,17 @@ mod tests {
         assert!(result.is_ok());
     }
 
-    #[tokio::test]
-    async fn owner_generation_is_captured_before_async_request_runs() {
-        let generation = AtomicU64::new(7);
-        let (captured, response) = capture_generation_before(&generation, || async {
-            generation.store(8, Ordering::Release);
-            "not-active"
-        })
-        .await;
-
-        assert_eq!(captured, 7);
-        assert_eq!(response, "not-active");
-        assert_eq!(generation.load(Ordering::Acquire), 8);
-    }
-
-    #[test]
-    fn only_transport_owner_loss_marks_cached_readiness_unavailable() {
-        for reason in [OwnerRecoveryReason::Displaced, OwnerRecoveryReason::SameOwnerFailure] {
-            let store = fake_store();
-            store.observe(ServiceHealth::Ready);
-            let generation = store.generation_count();
-
-            mark_service_unavailable_after_owner_loss(&store, reason);
-
-            assert!(store.state().service_usable(), "{reason:?} must not affect readiness");
-            assert_eq!(status_of(&store), ServiceStatus::Ready);
-            assert_eq!(store.generation_count(), generation);
-        }
-
-        let store = fake_store();
-        store.observe(ServiceHealth::Ready);
-
-        mark_service_unavailable_after_owner_loss(&store, OwnerRecoveryReason::TransportFailure);
-
-        assert!(!store.state().service_usable());
-        assert!(matches!(
-            status_of(&store),
-            ServiceStatus::Unavailable(reason) if reason.contains("service control IPC unavailable")
-        ));
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn legacy_socket_alone_is_not_install_evidence() {
-        assert!(
-            !super::MACOS_SERVICE_INSTALL_MARKERS
-                .iter()
-                .any(|marker| marker == "/tmp/verge/clash-verge-service.sock")
-        );
-    }
-
     #[test]
     fn failed_install_status_can_be_replaced_with_sidecar_allowance() {
         let store = fake_store();
-        store.request_action(super::PendingAction::Install);
-        assert_eq!(status_of(&store), ServiceStatus::InstallRequired);
+        store.request_action(PendingAction::Install);
+        assert_eq!(store.state().pending, Some(PendingAction::Install));
         let generation = store.generation_count();
 
         assert!(store.allow_sidecar_for_session().is_ok());
 
-        assert_eq!(status_of(&store), ServiceStatus::SidecarAllowed);
+        assert!(store.state().sidecar_allowed);
         assert_eq!(store.generation_count(), generation + 1);
-    }
-
-    #[test]
-    fn only_explicit_action_states_ask_for_a_privileged_operation() {
-        for status in [
-            ServiceStatus::Checking,
-            ServiceStatus::Ready,
-            ServiceStatus::NotInstalled,
-            ServiceStatus::NeedsReinstall,
-            ServiceStatus::SidecarAllowed,
-            ServiceStatus::Unavailable("offline".into()),
-        ] {
-            let store = fake_store();
-            super::record_status(&store, status.clone());
-            assert_eq!(
-                store.state().pending,
-                None,
-                "{status:?} is an observation, not a request"
-            );
-        }
-
-        for (status, expected) in [
-            (ServiceStatus::InstallRequired, PendingAction::Install),
-            (ServiceStatus::UninstallRequired, PendingAction::Uninstall),
-            (ServiceStatus::ReinstallRequired, PendingAction::Reinstall),
-            (ServiceStatus::ForceReinstallRequired, PendingAction::ForceReinstall),
-        ] {
-            let store = fake_store();
-            super::record_status(&store, status.clone());
-            assert_eq!(store.state().pending, Some(expected), "{status:?}");
-        }
     }
 
     #[tokio::test]
@@ -2324,7 +796,7 @@ mod tests {
             .expect_err("an unauthorized uninstall should fail");
 
         assert!(error.to_string().contains("no authorization"));
-        assert_eq!(status_of(&store), ServiceStatus::Ready);
+        assert_eq!(store.state().deciding_health(), Some(&ServiceHealth::Ready));
         assert!(!store.state().service_needs_attention());
     }
 
@@ -2343,7 +815,7 @@ mod tests {
             .await
             .expect_err("a broken uninstall should fail");
 
-        assert!(matches!(status_of(&store), ServiceStatus::Unavailable(_)));
+        assert!(matches!(store.state().health, ServiceHealth::Unavailable(_)));
         assert!(store.state().service_needs_attention());
     }
 
@@ -2357,7 +829,7 @@ mod tests {
             .await
             .expect("uninstall should succeed");
 
-        assert_eq!(status_of(&store), ServiceStatus::NotInstalled);
+        assert_eq!(store.state().deciding_health(), Some(&ServiceHealth::NotInstalled));
         assert_eq!(store.env().privileged_actions(), vec![PendingAction::Uninstall]);
     }
 
@@ -2366,14 +838,14 @@ mod tests {
         // A cancelled action must retire its request or the attention dialog reopens.
         let store = RunStateStore::new(FakeEnv::new().privileged_operations_fail("User canceled. (-128)"));
         store.observe(ServiceHealth::NotInstalled);
-        super::record_status(&store, ServiceStatus::InstallRequired);
+        store.request_action(PendingAction::Install);
 
         store
             .perform(PendingAction::Install)
             .await
             .expect_err("a cancelled install should fail");
 
-        assert_eq!(status_of(&store), ServiceStatus::NotInstalled);
+        assert_eq!(store.state().deciding_health(), Some(&ServiceHealth::NotInstalled));
         assert!(
             !store.state().service_needs_attention(),
             "a service that is merely absent asks the user nothing"
@@ -2388,14 +860,14 @@ mod tests {
                 .service_unreachable()
                 .privileged_operations_fail("installer exited with 1"),
         );
-        super::record_status(&store, ServiceStatus::ForceReinstallRequired);
+        store.request_action(PendingAction::ForceReinstall);
 
         store
             .perform(PendingAction::ForceReinstall)
             .await
             .expect_err("a broken repair should fail");
 
-        assert!(matches!(status_of(&store), ServiceStatus::Unavailable(_)));
+        assert!(matches!(store.state().health, ServiceHealth::Unavailable(_)));
         assert!(store.state().service_needs_attention());
     }
 
@@ -2403,7 +875,9 @@ mod tests {
     fn store_settled_on_sidecar(env: FakeEnv) -> RunStateStore<FakeEnv> {
         let store = RunStateStore::new(env);
         store.observe(ServiceHealth::VersionMismatch);
-        store.accept_sidecar();
+        store
+            .allow_sidecar_for_session()
+            .expect("the Service cannot take the core");
         assert!(!store.state().service_needs_attention(), "the question was answered");
         store
     }
@@ -2468,7 +942,7 @@ mod tests {
             !store.state().sidecar_allowed,
             "no fallback is owed to a working Service"
         );
-        assert_eq!(status_of(&store), ServiceStatus::Ready);
+        assert_eq!(store.state().deciding_health(), Some(&ServiceHealth::Ready));
     }
 
     #[tokio::test]
@@ -2492,6 +966,6 @@ mod tests {
 
         assert!(!store.restore_sidecar_allowance());
         assert!(!store.state().sidecar_allowed);
-        assert_eq!(status_of(&store), ServiceStatus::Ready);
+        assert_eq!(store.state().deciding_health(), Some(&ServiceHealth::Ready));
     }
 }

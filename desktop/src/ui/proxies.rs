@@ -1,3 +1,5 @@
+use crate::ui::locale::t;
+use crate::ui::style;
 mod chain_view;
 mod data;
 pub(super) mod delay;
@@ -13,20 +15,15 @@ use self::model::{
     ProxyEmptyReason, build_chain_overview, calculate_columns, chain_available_groups, chain_candidates,
     current_profile_chains, current_profile_uid, effective_latency_timeout, effective_test_url, filter_and_sort,
     find_group, find_member, has_dialer_chain, is_chain_active, is_chain_editable_group_type, member_at, members,
-    resolve_empty_list_reason, resolve_profile_empty_reason, resolve_visible_groups, rows_follow_delays, tr_message,
-    tr_name, tr_name_message,
+    resolve_empty_list_reason, resolve_profile_empty_reason, resolve_visible_groups, rows_follow_delays,
 };
-use crate::cmd;
 use crate::config::{IProfiles, IVerge};
 use crate::core::manager::RunningMode;
 use crate::feat::{
-    ChainAction,
+    self, ChainAction,
     latency::{self, BatchControl},
 };
-use crate::ui::{
-    kit::{self, tr},
-    state::Preference,
-};
+use crate::ui::{kit, pane::Pane, state::Preference};
 use gpui::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, ScrollStrategy, Styled as _,
     Subscription, Task, UniformListScrollHandle, Window, prelude::FluentBuilder as _, px,
@@ -36,8 +33,8 @@ use gpui_component::{
     input::{InputEvent, InputState},
     v_flex,
 };
+use phoenix_mihomo::proxy_view::{ProxyGroupView, ProxyMemberRef, ProxyViewV1, RecordId};
 use phoenix_profile::ProxyChain;
-use phoenix_proxy_view::{ProxyGroupView, ProxyMemberRef, ProxyViewV1, RecordId};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -51,18 +48,31 @@ const CHAIN_DRAFTS: Preference<HashMap<String, Vec<String>>> = Preference::new("
 const DEFAULT_AUTO_DELAY_INTERVAL_MINUTES: u64 = 5;
 const LOCATE_HIGHLIGHT_DURATION: Duration = Duration::from_millis(1600);
 
+struct PendingChainClear {
+    profile_uid: String,
+    groups: Vec<String>,
+}
+
+impl PendingChainClear {
+    fn for_profile(self, active: Option<&str>) -> Option<Self> {
+        (Some(self.profile_uid.as_str()) == active).then_some(self)
+    }
+}
+
 pub(crate) struct ProxiesPage {
+    proxy_source: super::ProxySource,
+    compact: bool,
+    header: Pane<Self>,
+    rail: Pane<Self>,
+    toolbar: Pane<Self>,
+    nodes: Pane<Self>,
     // Lifecycle and stale-reply sequencing
     active: bool,
     loaded_once: bool,
-    refreshing: bool,
-    refresh_seq: u64,
     fetch: Option<tokio::task::AbortHandle>,
-    mode_seq: u64,
-    switch_seq: HashMap<String, u64>,
-    switch_run: u64,
-    delay_run_seq: u64,
-    pending_delays: HashMap<(String, latency::Target), u64>,
+    mode_job: kit::AsyncJob,
+    switches: HashMap<String, tokio::task::Id>,
+    pending_delays: HashMap<(String, latency::Target), kit::AsyncJob>,
     /// The hovered rail row and the timer that will open its group.
     group_hover: Option<(usize, Task<()>)>,
 
@@ -71,8 +81,8 @@ pub(crate) struct ProxiesPage {
     proxy_view_error: Option<String>,
     mode: Option<ClashModeKind>,
     pending_mode: Option<ClashModeKind>,
-    profiles: Option<phoenix_draft::SharedDraft<IProfiles>>,
-    verge: Option<phoenix_draft::SharedDraft<IVerge>>,
+    profiles: Option<phoenix_task::draft::SharedDraft<IProfiles>>,
+    verge: Option<phoenix_task::draft::SharedDraft<IVerge>>,
     running_mode: RunningMode,
     chainable: HashSet<RecordId>,
 
@@ -105,7 +115,6 @@ pub(crate) struct ProxiesPage {
 
     // Download speed of nodes the user tested
     speeds: HashMap<latency::Target, speed::Speed>,
-    speed_run: u64,
 
     // Chain-mode state
     chain_mode: bool,
@@ -113,22 +122,23 @@ pub(crate) struct ProxiesPage {
     chain_selected_group: Option<String>,
     chain_drafts: HashMap<String, Vec<String>>,
     chain_candidates: Vec<(RecordId, usize)>,
-    chain_pending: bool,
+    chain_job: kit::AsyncJob,
     chain_replacing_index: Option<usize>,
     /// Member positions offered as a replacement. Cleared when the draft, candidates or search change.
     chain_replace_options: Option<Vec<usize>>,
     chain_confirm_enable_open: bool,
     chain_overview_open: bool,
-    chain_clear_unused_confirm: Option<Vec<String>>,
+    chain_clear_unused_confirm: Option<PendingChainClear>,
 
     // Providers modal state
+    modal_focus: gpui::FocusHandle,
     providers_open: bool,
     updating_providers: HashSet<String>,
-    updating_all_providers: bool,
+    providers_job: kit::AsyncJob,
     healthchecking_providers: HashSet<String>,
 
     // Core restart state
-    restarting_core: bool,
+    restart_job: kit::AsyncJob,
 
     // Scroll handles and controlled inputs
     group_scroll: UniformListScrollHandle,
@@ -142,6 +152,7 @@ pub(crate) struct ProxiesPage {
     pending_input_sync: bool,
 
     // Background timers and input subscriptions
+    save_heads_task: Option<Task<()>>,
     auto_delay_task: Option<Task<()>>,
     locate_highlight_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -154,23 +165,31 @@ impl ProxiesPage {
         }
     }
 
-    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(proxy_source: super::ProxySource, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(tr("shared.placeholders.filter", "Filter conditions"))
+                .placeholder(t!("shared.placeholders.filter"))
                 .clean_on_escape()
         });
         let url_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(tr("proxies.page.placeholders.delayCheckUrl", "Delay check URL"))
+                .placeholder(t!("proxies.page.placeholders.delayCheckUrl"))
                 .clean_on_escape()
         });
         let chain_replace_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(tr("shared.placeholders.filter", "Filter conditions"))
+                .placeholder(t!("shared.placeholders.filter"))
                 .clean_on_escape()
         });
 
+        cx.on_release(|page, cx| page.flush_heads(cx)).detach();
+        cx.observe_self(|page, cx| {
+            page.header.repaint(cx);
+            page.rail.invalidate(cx);
+            page.toolbar.invalidate(cx);
+            page.nodes.repaint(cx);
+        })
+        .detach();
         let search_sub = cx.subscribe_in(
             &search_input,
             window,
@@ -183,9 +202,9 @@ impl ProxiesPage {
                             return;
                         }
                         head.filter_text = text;
-                        this.save_heads(cx);
+                        this.schedule_save_heads(cx);
                         this.rebuild_rows();
-                        cx.notify();
+                        this.redraw_group(cx);
                     }
                 }
             },
@@ -203,8 +222,8 @@ impl ProxiesPage {
                             return;
                         }
                         head.test_url = text;
-                        this.save_heads(cx);
-                        cx.notify();
+                        this.schedule_save_heads(cx);
+                        this.redraw_group(cx);
                     }
                 }
                 InputEvent::PressEnter { .. } => {
@@ -228,15 +247,20 @@ impl ProxiesPage {
         );
 
         Self {
+            proxy_source,
+            compact: false,
+            header: Pane::new(cx, |page, window, cx| {
+                let width = page.viewport_width(window) - super::caption::WIDTH;
+                kit::page_header(page.render_title(cx), page.render_top_bar(width, cx), cx)
+            }),
+            rail: Pane::new(cx, |page, _, cx| page.render_rail(cx)),
+            toolbar: Pane::new(cx, |page, _, cx| page.render_toolbar(cx)),
+            nodes: Pane::new(cx, |page, _, cx| page.render_nodes(cx)),
             active: false,
             loaded_once: false,
-            refreshing: false,
-            refresh_seq: 0,
             fetch: None,
-            mode_seq: 0,
-            switch_seq: HashMap::new(),
-            switch_run: 0,
-            delay_run_seq: 0,
+            mode_job: Default::default(),
+            switches: HashMap::new(),
             pending_delays: HashMap::new(),
             group_hover: None,
             proxy_view: None,
@@ -263,23 +287,23 @@ impl ProxiesPage {
             delays: DelayStore::default(),
             active_batches: HashMap::new(),
             speeds: HashMap::new(),
-            speed_run: 0,
             chain_mode: CHAIN_MODE.get(cx).unwrap_or_default(),
             chain_target_mode: None,
             chain_selected_group: None,
             chain_drafts: HashMap::new(),
             chain_candidates: Vec::new(),
-            chain_pending: false,
+            chain_job: Default::default(),
             chain_replacing_index: None,
             chain_replace_options: None,
             chain_confirm_enable_open: false,
             chain_overview_open: false,
             chain_clear_unused_confirm: None,
+            modal_focus: cx.focus_handle(),
             providers_open: false,
             updating_providers: HashSet::new(),
-            updating_all_providers: false,
+            providers_job: Default::default(),
             healthchecking_providers: HashSet::new(),
-            restarting_core: false,
+            restart_job: Default::default(),
             group_scroll: UniformListScrollHandle::new(),
             group_wheel: Default::default(),
             node_scroll: UniformListScrollHandle::new(),
@@ -289,6 +313,7 @@ impl ProxiesPage {
             url_input,
             chain_replace_input,
             pending_input_sync: false,
+            save_heads_task: None,
             auto_delay_task: None,
             locate_highlight_task: None,
             _subscriptions: vec![search_sub, url_sub, replace_sub],
@@ -297,31 +322,38 @@ impl ProxiesPage {
 
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         self.active = true;
-        self.refresh_snapshot(cx);
+        self.load_snapshot(cx);
     }
 
     fn refresh_snapshot(&mut self, cx: &mut Context<Self>) {
+        self.proxy_source.invalidate();
+        self.load_snapshot(cx);
+    }
+
+    fn load_snapshot(&mut self, cx: &mut Context<Self>) {
         if !self.active {
             return;
         }
-        self.refreshing = true;
-        self.refresh_seq = self.refresh_seq.wrapping_add(1);
-        let seq = self.refresh_seq;
-        // Only the empty state shows that a refresh is running.
+        // Only an empty page paints a loading state at the start of a refresh.
         if self.empty_reason().is_some() {
             cx.notify();
         }
-
-        let fetch = tokio::spawn(data::fetch_snapshot());
+        let generation = self.proxy_source.read();
+        let fetch = tokio::spawn(data::fetch_snapshot(generation.clone()));
         // The older reply would be dropped as stale. Stop it before it resolves every node.
         if let Some(superseded) = self.fetch.replace(fetch.abort_handle()) {
             superseded.abort();
         }
+        let request = fetch.id();
         kit::run(cx, async move { Ok(fetch.await?) }, move |this, result, cx| {
-            if seq != this.refresh_seq {
+            if !this.fetch.as_ref().is_some_and(|current| current.id() == request) {
                 return;
             }
-            this.refreshing = false;
+            this.fetch = None;
+            if !this.proxy_source.accepts(&generation) {
+                this.load_snapshot(cx);
+                return;
+            }
             match result {
                 Ok(snapshot) => this.apply_snapshot(snapshot, cx),
                 Err(err) => {
@@ -333,9 +365,9 @@ impl ProxiesPage {
     }
 
     pub(crate) fn deactivate(&mut self, cx: &mut Context<Self>) {
+        self.flush_heads(cx);
         self.active = false;
-        self.refresh_seq = self.refresh_seq.wrapping_add(1);
-        self.refreshing = false;
+        self.proxy_view = None;
         if let Some(fetch) = self.fetch.take() {
             fetch.abort();
         }
@@ -351,12 +383,12 @@ impl ProxiesPage {
 
     fn apply_snapshot(&mut self, snapshot: ProxiesSnapshot, cx: &Context<Self>) {
         let prev_profile_uid = current_profile_uid(self.profiles.as_deref().map(Box::as_ref));
+        let new_profile_uid = current_profile_uid(Some(&snapshot.profiles));
         let prev_toolbar_group = self.current_toolbar_group_name();
 
         self.loaded_once = true;
         self.running_mode = snapshot.running_mode;
-        self.profiles = snapshot.profiles;
-        self.verge = snapshot.verge;
+        self.verge = Some(snapshot.verge);
         if let Some(mode) = snapshot.mode {
             self.mode = Some(mode);
         }
@@ -367,7 +399,7 @@ impl ProxiesPage {
                 self.chainable = chainable;
                 self.proxy_view_error = None;
                 self.optimistic_selections
-                    .retain(|group, _| self.switch_seq.contains_key(group));
+                    .retain(|group, _| self.switches.contains_key(group));
             }
             Err(err) => {
                 self.proxy_view_error = Some(err);
@@ -377,8 +409,8 @@ impl ProxiesPage {
             }
         }
 
-        let new_profile_uid = current_profile_uid(self.profiles.as_deref().map(Box::as_ref));
         if prev_profile_uid != new_profile_uid {
+            self.flush_heads(cx);
             let uid = new_profile_uid.as_deref().unwrap_or_default();
             self.active_group = ACTIVE_GROUP.for_profile(uid).get(cx);
             self.chain_selected_group = CHAIN_GROUP.for_profile(uid).get(cx);
@@ -390,12 +422,17 @@ impl ProxiesPage {
             self.delays = DelayStore::default();
             self.cancel_speed_tests();
             self.speeds.clear();
-            self.switch_seq.clear();
+            self.switches.clear();
             self.group_hover = None;
             self.chain_target_mode = None;
             self.chain_replacing_index = None;
+            self.chain_confirm_enable_open = false;
+            self.chain_overview_open = false;
+            self.chain_clear_unused_confirm = None;
             self.pending_input_sync = true;
         }
+
+        self.profiles = Some(snapshot.profiles);
 
         if let Some(reveal_group) = self.pending_global_reveal.take()
             && self.effective_mode() == Some(ClashModeKind::Global)
@@ -501,6 +538,14 @@ impl ProxiesPage {
             .unwrap_or(AUTO_LAYOUT_COLUMN)
     }
 
+    fn viewport_width(&self, window: &Window) -> f32 {
+        let size = window.viewport_size();
+        let collapsed = self.verge.as_ref().is_some_and(|v| v.collapse_navbar == Some(true))
+            || size.width < px(760.)
+            || size.height < px(570.);
+        f32::from(size.width) - if collapsed { 92. } else { 220. }
+    }
+
     pub(super) fn effective_columns(&self, viewport_width: f32, has_side_pane: bool) -> usize {
         calculate_columns(viewport_width, Some(self.configured_layout_column()), has_side_pane)
     }
@@ -589,7 +634,21 @@ impl ProxiesPage {
         self.profiles.as_ref()?.current.as_deref()
     }
 
-    fn save_heads(&self, cx: &mut Context<Self>) {
+    fn schedule_save_heads(&mut self, cx: &Context<Self>) {
+        self.save_heads_task = Some(cx.spawn(async move |page, cx| {
+            cx.background_executor().timer(Duration::from_millis(400)).await;
+            let _ = page.update(cx, |page, cx| page.flush_heads(cx));
+        }));
+    }
+
+    fn flush_heads(&mut self, cx: &App) {
+        if self.save_heads_task.is_some() {
+            self.save_heads(cx);
+        }
+    }
+
+    fn save_heads(&mut self, cx: &App) {
+        self.save_heads_task = None;
         if let Some(uid) = self.profile_uid() {
             HEADS.for_profile(uid).set(&self.head_states, cx);
         }
@@ -656,20 +715,20 @@ impl ProxiesPage {
         let Some((view, group)) = self.group_view(&group_name) else {
             return;
         };
-        let needle = self.chain_replace_input.read(cx).value().trim().to_lowercase();
+        let filter = super::search::Filter::plain(self.chain_replace_input.read(cx).value().trim(), false);
         let draft = self.chain_draft_nodes(&group_name);
         let options = self
             .chain_candidates
             .iter()
             .filter_map(|(_, index)| member_at(view, group, *index))
             .filter(|member| !draft.iter().any(|name| name == member.name.as_str()))
-            .filter(|member| needle.is_empty() || member.name.to_lowercase().contains(&needle))
+            .filter(|member| filter.matches(member.name))
             .map(|member| member.index)
             .collect();
         self.chain_replace_options = Some(options);
     }
 
-    fn set_chain_draft(&mut self, group_name: &str, next: Vec<String>, cx: &mut Context<Self>) {
+    fn set_chain_draft(&mut self, group_name: &str, next: Vec<String>, cx: &Context<Self>) {
         self.chain_replace_options = None;
         if self.chain_draft_changed(group_name, &next) {
             self.chain_drafts.insert(group_name.to_owned(), next);
@@ -786,7 +845,7 @@ impl ProxiesPage {
         edit(entry);
         self.save_heads(cx);
         self.rebuild_rows();
-        cx.notify();
+        self.redraw_group(cx);
     }
 
     pub(super) fn toggle_url_bar(&mut self, group_name: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -797,7 +856,7 @@ impl ProxiesPage {
         if focus_url {
             self.url_input.update(cx, |state, cx| state.focus(window, cx));
         }
-        cx.notify();
+        self.redraw_group(cx);
     }
 
     pub(super) fn clear_custom_test_url(&mut self, group_name: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -805,7 +864,16 @@ impl ProxiesPage {
         entry.test_url.clear();
         self.save_heads(cx);
         self.url_input.update(cx, |state, cx| state.set_value("", window, cx));
-        cx.notify();
+        self.redraw_group(cx);
+    }
+
+    fn redraw_group(&self, cx: &mut Context<Self>) {
+        if self.chain_mode {
+            cx.notify();
+        } else {
+            self.toolbar.invalidate(cx);
+            self.nodes.repaint(cx);
+        }
     }
 
     pub(super) fn change_mode(&mut self, mode: ClashModeKind, cx: &mut Context<Self>) {
@@ -814,23 +882,14 @@ impl ProxiesPage {
         }
         self.chain_target_mode = None;
         self.pending_mode = Some(mode);
-        self.mode_seq = self.mode_seq.wrapping_add(1);
-        let seq = self.mode_seq;
         self.rebuild_derived();
         self.pending_input_sync = true;
-        cx.notify();
 
         let mode_str = mode.as_str().to_owned();
-        kit::run(
+        self.mode_job.start(
             cx,
-            async move {
-                cmd::patch_clash_mode(mode_str).await?;
-                Ok(())
-            },
+            async move { feat::change_clash_mode(mode_str.into()).await },
             move |this, result, cx| {
-                if seq != this.mode_seq {
-                    return;
-                }
                 this.pending_mode = None;
                 match result {
                     Ok(()) => {
@@ -868,10 +927,6 @@ impl ProxiesPage {
     }
 
     pub(super) fn switch_node(&mut self, group_name: String, proxy_name: String, unfix: bool, cx: &mut Context<Self>) {
-        self.switch_run = self.switch_run.wrapping_add(1);
-        let next_seq = self.switch_run;
-        self.switch_seq.insert(group_name.clone(), next_seq);
-
         if unfix {
             self.optimistic_selections.remove(&group_name);
         } else {
@@ -883,7 +938,10 @@ impl ProxiesPage {
         }
         cx.notify();
 
-        let request = tokio::spawn(cmd::switch_proxy_node(group_name.clone(), proxy_name, unfix));
+        let group = group_name.clone();
+        let request = tokio::spawn(async move { feat::switch_proxy_node(&group, &proxy_name, unfix).await });
+        let request_id = request.id();
+        self.switches.insert(group_name.clone(), request_id);
         // `kit::run` would redraw the page after a success, which changes nothing on it.
         cx.spawn(async move |this, cx| {
             let failure = match request.await {
@@ -892,10 +950,10 @@ impl ProxiesPage {
                 Err(err) => Some(err.to_string()),
             };
             let _ = this.update(cx, |this, cx| {
-                if this.switch_seq.get(&group_name).copied() != Some(next_seq) {
+                if this.switches.get(&group_name).copied() != Some(request_id) {
                     return;
                 }
-                this.switch_seq.remove(&group_name);
+                this.switches.remove(&group_name);
                 // The backend announces a success. Until that snapshot arrives, the old one still names the previous node.
                 if let Some(err) = failure {
                     this.optimistic_selections.remove(&group_name);
@@ -935,20 +993,17 @@ impl ProxiesPage {
             let _ = this.update(cx, |view, cx| {
                 view.located_member = None;
                 view.locate_highlight_task = None;
-                cx.notify();
+                view.nodes.repaint(cx);
             });
         }));
-        cx.notify();
+        self.nodes.repaint(cx);
     }
 
     fn resolve_group_test_url(&self, group_name: &str) -> Result<String, ()> {
         let head = self.head_state_for(group_name);
         let custom = head.test_url.trim();
         if !custom.is_empty() && !latency::is_valid_url(custom) {
-            kit::error(tr(
-                "proxies.feedback.warnings.invalidTestUrl",
-                "Test URL must start with http:// or https://",
-            ));
+            kit::error(t!("proxies.feedback.warnings.invalidTestUrl"));
             return Err(());
         }
         let group_url = self
@@ -989,19 +1044,12 @@ impl ProxiesPage {
         }
         let timeout_ms = effective_latency_timeout(self.verge.as_deref().map(Box::as_ref));
         self.delays.set(&group_name, &target, DelayValue::Testing);
-        cx.notify();
 
         let key = (group_name.clone(), target.clone());
-        self.delay_run_seq = self.delay_run_seq.wrapping_add(1);
-        let request = self.delay_run_seq;
-        self.pending_delays.insert(key.clone(), request);
-        kit::run(
+        self.pending_delays.entry(key.clone()).or_default().start(
             cx,
             async move { Ok(latency::measure(&target, &test_url, timeout_ms).await) },
             move |this, result, _cx| {
-                if this.pending_delays.get(&key) != Some(&request) {
-                    return;
-                }
                 this.pending_delays.remove(&key);
                 let value = result.map_or(DelayValue::Error, DelayValue::from_probe);
                 this.delays.set(&key.0, &key.1, value);
@@ -1066,15 +1114,12 @@ impl ProxiesPage {
         self.pending_delays
             .retain(|(group, node), _| group != &group_name || !retested.contains(node));
 
-        self.delay_run_seq = self.delay_run_seq.wrapping_add(1);
-        let run_id = self.delay_run_seq;
         let control = Arc::new(BatchControl::default());
         let total = targets.len();
         self.delays.mark_testing(&group_name, tested.into_iter());
         self.active_batches.insert(
             group_name.clone(),
             ActiveBatch {
-                run_id,
                 completed: 0,
                 total,
                 control: Arc::clone(&control),
@@ -1098,7 +1143,7 @@ impl ProxiesPage {
                         let Some(batch) = view.active_batches.get_mut(&group_name) else {
                             return false;
                         };
-                        if batch.run_id != run_id {
+                        if !Arc::ptr_eq(&batch.control, &control) {
                             return false;
                         }
                         for (node, probe) in std::iter::once(first).chain(std::iter::from_fn(|| rx.try_recv().ok())) {
@@ -1108,7 +1153,9 @@ impl ProxiesPage {
                                 view.delays.set(&group_name, &node, DelayValue::from_probe(probe));
                             }
                         }
-                        cx.notify();
+                        if view.current_toolbar_group_name().as_deref() == Some(group_name.as_str()) {
+                            view.redraw_group(cx);
+                        }
                         true
                     })
                     .unwrap_or(false);
@@ -1122,7 +1169,7 @@ impl ProxiesPage {
                 let is_current = view
                     .active_batches
                     .get(&group_name)
-                    .is_some_and(|batch| batch.run_id == run_id);
+                    .is_some_and(|batch| Arc::ptr_eq(&batch.control, &control));
                 if !is_current {
                     return;
                 }
@@ -1202,15 +1249,12 @@ impl ProxiesPage {
     }
 
     pub(super) fn chain_append_node(&mut self, group_name: &str, node_name: String, cx: &mut Context<Self>) {
-        if self.chain_pending {
+        if self.chain_job.busy() {
             return;
         }
         let mut nodes = self.chain_draft_nodes(group_name);
         if nodes.contains(&node_name) {
-            kit::notice(tr(
-                "proxies.page.chain.duplicateNode",
-                "Proxy node already exists in chain",
-            ));
+            kit::notice(t!("proxies.page.chain.duplicateNode").to_string());
             return;
         }
         nodes.push(node_name);
@@ -1219,7 +1263,7 @@ impl ProxiesPage {
     }
 
     pub(super) fn chain_move_hop(&mut self, group_name: &str, from: usize, to: usize, cx: &mut Context<Self>) {
-        if self.chain_pending || from == to {
+        if self.chain_job.busy() || from == to {
             return;
         }
         let mut nodes = self.chain_draft_nodes(group_name);
@@ -1234,7 +1278,7 @@ impl ProxiesPage {
     }
 
     pub(super) fn chain_remove_hop(&mut self, group_name: &str, index: usize, cx: &mut Context<Self>) {
-        if self.chain_pending {
+        if self.chain_job.busy() {
             return;
         }
         let mut nodes = self.chain_draft_nodes(group_name);
@@ -1268,7 +1312,7 @@ impl ProxiesPage {
         replacement: String,
         cx: &mut Context<Self>,
     ) {
-        if self.chain_pending {
+        if self.chain_job.busy() {
             return;
         }
         let mut nodes = self.chain_draft_nodes(group_name);
@@ -1294,12 +1338,22 @@ impl ProxiesPage {
     }
 
     pub(super) fn apply_chain_action(&mut self, groups: Vec<String>, action: ChainAction, cx: &mut Context<Self>) {
-        if self.chain_pending || groups.is_empty() {
-            return;
-        }
         let Some(profile_uid) = current_profile_uid(self.profiles.as_deref().map(Box::as_ref)) else {
             return;
         };
+        self.apply_profile_chain_action(profile_uid, groups, action, cx);
+    }
+
+    fn apply_profile_chain_action(
+        &mut self,
+        profile_uid: String,
+        groups: Vec<String>,
+        action: ChainAction,
+        cx: &mut Context<Self>,
+    ) {
+        if self.chain_job.busy() || groups.is_empty() {
+            return;
+        }
 
         // Deleting an unsaved local draft requires no backend call.
         if matches!(action, ChainAction::Delete) && groups.len() == 1 && self.saved_chain_for(&groups[0]).is_none() {
@@ -1314,42 +1368,33 @@ impl ProxiesPage {
         let clear_draft_groups = groups.clone();
         let uid_clone = profile_uid.clone();
         let group_args: Vec<tristr::alias::String> = groups.into_iter().map(Into::into).collect();
-        self.chain_pending = true;
-        cx.notify();
-
-        kit::run(
+        self.chain_job.start(
             cx,
-            async move {
-                let deleted = cmd::set_proxy_chain(profile_uid, group_args, action).await?;
-                Ok(deleted)
-            },
-            move |this, result, cx| {
-                this.chain_pending = false;
-                match result {
-                    Ok(deleted) => {
-                        if !is_disconnect {
-                            let key = CHAIN_DRAFTS.for_profile(&uid_clone);
-                            let mut drafts = key.get(cx).unwrap_or_default();
-                            for name in clear_draft_groups {
-                                drafts.remove(&name);
-                            }
-                            for name in deleted {
-                                drafts.remove(name.as_str());
-                            }
-                            key.set(&drafts, cx);
-                            if this.profile_uid() == Some(uid_clone.as_str()) {
-                                this.chain_drafts = drafts;
-                                this.chain_replace_options = None;
-                            }
+            async move { feat::set_proxy_chain(&profile_uid, &group_args, action).await },
+            move |this, result, cx| match result {
+                Ok(deleted) => {
+                    if !is_disconnect {
+                        let key = CHAIN_DRAFTS.for_profile(&uid_clone);
+                        let mut drafts = key.get(cx).unwrap_or_default();
+                        for name in clear_draft_groups {
+                            drafts.remove(&name);
                         }
-                        if this.chain_overview_entries().is_empty() {
-                            this.chain_overview_open = false;
+                        for name in deleted {
+                            drafts.remove(name.as_str());
                         }
-                        this.refresh_snapshot(cx);
+                        key.set(&drafts, cx);
+                        if this.profile_uid() == Some(uid_clone.as_str()) {
+                            this.chain_drafts = drafts;
+                            this.chain_replace_options = None;
+                        }
                     }
-                    Err(err) => {
-                        kit::error(err);
+                    if this.chain_overview_entries().is_empty() {
+                        this.chain_overview_open = false;
                     }
+                    this.refresh_snapshot(cx);
+                }
+                Err(err) => {
+                    kit::error(err);
                 }
             },
         );
@@ -1358,7 +1403,7 @@ impl ProxiesPage {
     // ---- Proxy Provider Actions ----
 
     pub(super) fn update_provider(&mut self, name: String, cx: &mut Context<Self>) {
-        if self.updating_all_providers || !self.updating_providers.insert(name.clone()) {
+        if self.providers_job.busy() || !self.updating_providers.insert(name.clone()) {
             return;
         }
         cx.notify();
@@ -1371,19 +1416,15 @@ impl ProxiesPage {
                 this.updating_providers.remove(&name);
                 match result {
                     Ok(()) => {
-                        kit::notice(tr_name(
-                            "proxies.feedback.notifications.provider.updateSuccess",
-                            "{{name}} updated successfully",
-                            &name,
-                        ));
+                        kit::notice(
+                            t!("proxies.feedback.notifications.provider.updateSuccess").replace("{{name}}", &name),
+                        );
                         this.refresh_snapshot(cx);
                     }
                     Err(err) => {
-                        kit::error(tr_name_message(
-                            "proxies.feedback.notifications.provider.updateFailed",
-                            "Failed to update {{name}}: {{message}}",
-                            &name,
-                            &err.to_string(),
+                        kit::error(crate::ui::format::template(
+                            &t!("proxies.feedback.notifications.provider.updateFailed"),
+                            &[("{{name}}", &name), ("{{message}}", &err.to_string())],
                         ));
                     }
                 }
@@ -1391,59 +1432,44 @@ impl ProxiesPage {
         );
     }
 
-    pub(super) fn update_all_providers(&mut self, cx: &mut Context<Self>) {
-        if self.updating_all_providers {
+    pub(super) fn update_all_providers(&self, cx: &mut Context<Self>) {
+        if self.providers_job.busy() {
             return;
         }
         let names: Vec<String> = self.proxy_view.as_ref().map_or_else(Vec::new, |view| {
             view.providers.iter().map(|p| p.name.as_str().to_owned()).collect()
         });
         if names.is_empty() {
-            kit::notice(tr(
-                "proxies.feedback.notifications.provider.none",
-                "No providers available to update",
-            ));
+            kit::notice(t!("proxies.feedback.notifications.provider.none").to_string());
             return;
         }
-        self.updating_all_providers = true;
-        cx.notify();
-
-        kit::run(
+        self.providers_job.start(
             cx,
             async move { Ok(data::update_all_providers(names).await) },
-            move |this, result, cx| {
-                this.updating_all_providers = false;
-                match result {
-                    Ok(batch) => {
-                        if !batch.succeeded.is_empty() {
-                            this.refresh_snapshot(cx);
-                        }
-                        if batch.failed.is_empty() {
-                            kit::notice(tr(
-                                "proxies.feedback.notifications.provider.allUpdated",
-                                "All providers updated successfully",
-                            ));
-                        } else {
-                            let details = batch
-                                .failed
-                                .iter()
-                                .map(|(name, msg)| format!("{name}: {msg}"))
-                                .collect::<Vec<_>>()
-                                .join("; ");
-                            kit::error(tr_message(
-                                "proxies.feedback.notifications.provider.genericError",
-                                "Update failed: {{message}}",
-                                &details,
-                            ));
-                        }
+            move |this, result, cx| match result {
+                Ok(batch) => {
+                    if !batch.succeeded.is_empty() {
+                        this.refresh_snapshot(cx);
                     }
-                    Err(err) => {
-                        kit::error(tr_message(
-                            "proxies.feedback.notifications.provider.genericError",
-                            "Update failed: {{message}}",
-                            &err.to_string(),
-                        ));
+                    if batch.failed.is_empty() {
+                        kit::notice(t!("proxies.feedback.notifications.provider.allUpdated").to_string());
+                    } else {
+                        let details = batch
+                            .failed
+                            .iter()
+                            .map(|(name, msg)| format!("{name}: {msg}"))
+                            .collect::<Vec<_>>()
+                            .join("; ");
+                        kit::error(
+                            t!("proxies.feedback.notifications.provider.genericError").replace("{{message}}", &details),
+                        );
                     }
+                }
+                Err(err) => {
+                    kit::error(
+                        t!("proxies.feedback.notifications.provider.genericError")
+                            .replace("{{message}}", &err.to_string()),
+                    );
                 }
             },
         );
@@ -1471,21 +1497,17 @@ impl ProxiesPage {
 
     // ---- Empty-state Recovery Actions ----
 
-    pub(super) fn restart_core(&mut self, cx: &mut Context<Self>) {
-        if self.restarting_core {
+    pub(super) fn restart_core(&self, cx: &mut Context<Self>) {
+        if self.restart_job.busy() {
             return;
         }
-        self.restarting_core = true;
-        cx.notify();
-
-        kit::run(
+        self.restart_job.start(
             cx,
             async {
-                cmd::restart_core().await?;
+                feat::restart_core().await?;
                 Ok(())
             },
             |this, result, cx| {
-                this.restarting_core = false;
                 if let Err(err) = result {
                     kit::error(err);
                 }
@@ -1495,18 +1517,11 @@ impl ProxiesPage {
     }
 
     pub(super) fn open_logs_dir(&self, cx: &Context<Self>) {
-        kit::run(
-            cx,
-            async {
-                cmd::open_logs_dir()?;
-                Ok(())
-            },
-            |_this, result, _cx| {
-                if let Err(err) = result {
-                    kit::error(err);
-                }
-            },
-        );
+        kit::run(cx, async { feat::open_logs_dir() }, |_this, result, _cx| {
+            if let Err(err) = result {
+                kit::error(err);
+            }
+        });
     }
 }
 
@@ -1517,12 +1532,9 @@ impl Render for ProxiesPage {
         }
         self.resolve_replace_options(cx);
 
-        let size = window.viewport_size();
-        let collapsed = self.verge.as_ref().is_some_and(|v| v.collapse_navbar == Some(true))
-            || size.width < px(760.)
-            || size.height < px(570.);
-        let viewport_width = f32::from(size.width) - if collapsed { 92. } else { 220. };
-        let compact = viewport_width < 700.0;
+        let viewport_width = self.viewport_width(window);
+        let compact = viewport_width < views::COMPACT_BREAKPOINT_PX;
+        self.compact = compact;
         self.last_columns = self.effective_columns(viewport_width, !compact);
         self.last_width = if compact { viewport_width } else { viewport_width - 260. };
 
@@ -1535,7 +1547,7 @@ impl Render for ProxiesPage {
         } else if self.chain_mode {
             self.render_chain_workspace(viewport_width, cx)
         } else {
-            self.render_normal_workspace(viewport_width, cx)
+            self.render_normal_workspace(window, cx)
         };
 
         let content = v_flex()
@@ -1545,7 +1557,7 @@ impl Render for ProxiesPage {
             .overflow_hidden()
             .px(px(10.))
             .pb(px(10.))
-            .text_size(px(13.))
+            .text_size(px(style::TEXT_MD))
             .text_color(cx.theme().foreground)
             .child(body);
         v_flex()
@@ -1554,18 +1566,35 @@ impl Render for ProxiesPage {
             .min_h_0()
             .min_w_0()
             .overflow_hidden()
-            .child(kit::page(
-                self.render_title(cx),
-                self.render_top_bar(viewport_width - super::caption::WIDTH, cx),
-                content,
-                cx,
-            ))
-            .when(self.providers_open, |this| this.child(self.render_providers_modal(cx)))
+            .child(kit::page_with_header(self.header.header(), content, cx))
+            .when(self.providers_open, |this| {
+                this.child(self.render_providers_modal(window, cx))
+            })
             .when(self.chain_confirm_enable_open, |this| {
-                this.child(self.render_chain_confirm_modal(cx))
+                this.child(self.render_chain_confirm_modal(window, cx))
             })
             .when(self.chain_overview_open, |this| {
-                this.child(self.render_chain_overview_modal(cx))
+                this.child(self.render_chain_overview_modal(window, cx))
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PendingChainClear;
+
+    #[test]
+    fn clear_unused_is_bound_to_the_profile_that_opened_it() {
+        let pending = || PendingChainClear {
+            profile_uid: "A".into(),
+            groups: vec!["shared".into()],
+        };
+        assert!(pending().for_profile(Some("B")).is_none());
+        assert!(pending().for_profile(None).is_none());
+        assert!(
+            pending()
+                .for_profile(Some("A"))
+                .is_some_and(|clear| clear.groups == ["shared"])
+        );
     }
 }

@@ -9,7 +9,6 @@
     },
     "batch": {
       "actions": {
-        "delete": "Delete Selected Profiles",
         "selectAll": "Select All",
         "deselectAll": "Deselect All",
         "done": "Done"
@@ -45,8 +44,6 @@
       "notifications": {
         "importRetry": "Import failed, retrying with Clash proxy...",
         "importFail": "Import failed even with Clash proxy",
-        "importNeedsRefresh": "Profile imported but may need manual refresh",
-        "importSuccess": "Profile imported successfully, please restart if not visible",
         "profileSwitched": "تم التبديل إلى الملف الشخصي",
         "profileReactivated": "تم إعادة تنشيط الملف الشخصي",
         "switchBusy": "Profile switch is already in progress",
@@ -56,9 +53,7 @@
         "updateAllSuccess": "تم تحديث الملفات التعريفية: {{count}}"
       },
       "notices": {
-        "forceRefreshCompleted": "Force refresh completed",
         "discardedKeys": "كتبت الإضافات الحقول {{keys}} التي تديرها الإعدادات، لذلك تم تجاهل هذه القيم",
-        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}",
         "savedWhileOff": "تم الحفظ. يسري التغيير عند تشغيله.",
         "retiredKeys": "{{keys}} في إضافاتك لم يعد له أي تأثير. استخدم «تعديل القواعد» أو «تعديل الوكلاء» أو «تعديل مجموعات الوكلاء» في الملف الشخصي بدلًا منه."
       },
@@ -143,7 +138,6 @@
         "local": "محلي"
       },
       "errors": {
-        "typeRequired": "اختر نوع الملف الشخصي",
         "urlRequired": "أدخل رابط الاشتراك",
         "uidMissing": "مُعرّف الملف الشخصي مفقود",
         "saveFailed": "تعذّر حفظ الملف الشخصي",
@@ -216,9 +210,6 @@
     "editor": {
       "actions": {
         "format": "تنسيق المستند"
-      },
-      "messages": {
-        "readOnly": "لا يمكن التعديل في محرر القراءة فقط"
       },
       "enhance": {
         "globalMerge": "يُطبّق على جميع الملفات بعد إعدادات التطبيق. يمكن للسكربت العام وإعدادات الملف وسكربت الملف تعديل النتيجة لاحقًا.",

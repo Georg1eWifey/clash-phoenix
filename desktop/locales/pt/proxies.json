@@ -20,11 +20,9 @@
       }
     },
     "rules": {
-      "title": "Regras de proxy",
-      "select": "Selecionar regras"
+      "title": "Regras de proxy"
     },
     "labels": {
-      "proxyCount": "Quantidade de proxies",
       "nodeCount": "{{count}} nós",
       "pinned": "Fixado",
       "pinnedTo": "Fixado: {{name}}"
@@ -38,7 +36,6 @@
       "delayCheckUrl": "URL do teste de latência",
       "showBasic": "Proxy básico",
       "showDetail": "Proxy detalhado",
-      "filter": "Filtro",
       "unpin": "Você fixou este grupo em um nó. Clique para que ele volte a escolher sozinho.",
       "checkNow": "Testar este nó agora",
       "delayCheckShown": "Teste de latência (somente os nós exibidos)",
@@ -68,7 +65,6 @@
         "description": "Não há grupos de proxy nem nós para exibir. Verifique se a assinatura ativa contém grupos e nós de proxy válidos, ou reinicie o núcleo e revise os logs."
       },
       "actions": {
-        "openProfiles": "Ir para Perfis",
         "restartCore": "Reiniciar núcleo",
         "openLogs": "Abrir pasta de logs"
       }
@@ -85,7 +81,6 @@
       "keepDisabled": "Manter desativado",
       "empty": "O proxy em cadeia reduz significativamente a velocidade da rede. Se você não tem uma necessidade clara ou não entende esta configuração, mantenha-o desativado.",
       "instruction": "Clique nos nós em ordem para adicioná-los à cadeia de proxy",
-      "minimumNodes": "O proxy em cadeia requer pelo menos 2 nós",
       "minimumNodesHint": "O proxy em cadeia requer pelo menos 2 nós. Adicione mais um nó.",
       "unavailable": "Cadeia indisponível. Substitua os nós em falta.",
       "duplicateNode": "O nó de proxy já existe na cadeia",

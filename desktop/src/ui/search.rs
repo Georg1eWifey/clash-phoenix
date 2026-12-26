@@ -1,4 +1,4 @@
-use super::kit::{row, tr};
+use super::{kit::row, locale::t, style};
 use gpui::{
     AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px, svg,
@@ -8,6 +8,7 @@ use gpui_component::{
     input::{Input, InputEvent, InputState},
 };
 use regex::{Regex, RegexBuilder};
+use std::sync::OnceLock;
 
 #[derive(Default, Clone)]
 pub(super) enum Filter {
@@ -16,6 +17,7 @@ pub(super) enum Filter {
     Plain {
         query: String,
         case_sensitive: bool,
+        highlight: OnceLock<Option<Regex>>,
     },
     Pattern(Regex),
     Invalid,
@@ -27,10 +29,7 @@ impl Filter {
             return Self::All;
         }
         if !word && !regex {
-            return Self::Plain {
-                query: if case { query.to_owned() } else { query.to_lowercase() },
-                case_sensitive: case,
-            };
+            return Self::plain(query, case);
         }
         let pattern = if regex {
             query.to_owned()
@@ -41,6 +40,38 @@ impl Filter {
             .case_insensitive(!case)
             .build()
             .map_or(Self::Invalid, Self::Pattern)
+    }
+
+    pub(super) fn plain(query: &str, case_sensitive: bool) -> Self {
+        Self::Plain {
+            query: if case_sensitive {
+                query.to_owned()
+            } else {
+                query.to_lowercase()
+            },
+            case_sensitive,
+            highlight: OnceLock::new(),
+        }
+    }
+
+    // Only Logs needs highlighted byte offsets. Searches in the other views stay literal.
+    pub(super) fn highlight_pattern(&self) -> Option<&Regex> {
+        match self {
+            Self::Plain {
+                query,
+                case_sensitive: false,
+                highlight,
+            } => highlight
+                .get_or_init(|| {
+                    RegexBuilder::new(&regex::escape(query))
+                        .case_insensitive(true)
+                        .build()
+                        .ok()
+                })
+                .as_ref(),
+            Self::Pattern(pattern) => Some(pattern),
+            _ => None,
+        }
     }
 
     pub(super) const fn is_active(&self) -> bool {
@@ -58,6 +89,7 @@ impl Filter {
             Self::Plain {
                 query,
                 case_sensitive: true,
+                ..
             } => text
                 .match_indices(query)
                 .map(|(start, matched)| start..start + matched.len())
@@ -65,6 +97,7 @@ impl Filter {
             Self::Plain {
                 query,
                 case_sensitive: false,
+                ..
             } if text.is_ascii() && query.is_ascii() => {
                 let needle = query.as_bytes();
                 let hay = text.as_bytes();
@@ -80,21 +113,13 @@ impl Filter {
                 }
                 ranges
             }
-            Self::Plain { query, .. } => RegexBuilder::new(&regex::escape(query))
-                .case_insensitive(true)
-                .build()
-                .map_or_default(|pattern| {
-                    pattern
-                        .find_iter(text)
-                        .filter(|m| !m.is_empty())
-                        .map(|m| m.range())
-                        .collect()
-                }),
-            Self::Pattern(pattern) => pattern
-                .find_iter(text)
-                .filter(|m| !m.is_empty())
-                .map(|m| m.range())
-                .collect(),
+            Self::Plain { .. } | Self::Pattern(_) => self.highlight_pattern().map_or_default(|pattern| {
+                pattern
+                    .find_iter(text)
+                    .filter(|m| !m.is_empty())
+                    .map(|m| m.range())
+                    .collect()
+            }),
         }
     }
 
@@ -105,10 +130,12 @@ impl Filter {
             Self::Plain {
                 query,
                 case_sensitive: true,
+                ..
             } => text.contains(query),
             Self::Plain {
                 query,
                 case_sensitive: false,
+                ..
             } if text.is_ascii() && query.is_ascii() => text
                 .as_bytes()
                 .windows(query.len())
@@ -132,7 +159,7 @@ impl Search {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(tr("shared.placeholders.filter", "Filter"))
+                .placeholder(t!("shared.placeholders.filter"))
                 .clean_on_escape()
         });
         cx.subscribe(&input, |this, _, event: &InputEvent, cx| {
@@ -173,15 +200,9 @@ impl Search {
 impl Render for Search {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let labels = [
-            ("match_case", tr("shared.placeholders.matchCase", "Match case")),
-            (
-                "match_whole_word",
-                tr("shared.placeholders.matchWholeWord", "Whole word"),
-            ),
-            (
-                "use_regular_expression",
-                tr("shared.placeholders.useRegex", "Regular expression"),
-            ),
+            ("match_case", t!("shared.placeholders.matchCase")),
+            ("match_whole_word", t!("shared.placeholders.matchWholeWord")),
+            ("use_regular_expression", t!("shared.placeholders.useRegex")),
         ];
         let active = cx.theme().primary;
         let actions = row()
@@ -242,9 +263,9 @@ impl Render for Search {
             .when(self.invalid, |bar| {
                 bar.child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(px(style::TEXT_SM))
                         .text_color(cx.theme().danger)
-                        .child(tr("shared.validation.invalidRegex", "Invalid pattern")),
+                        .child(t!("shared.validation.invalidRegex")),
                 )
             })
             .child(actions)
@@ -262,6 +283,26 @@ mod tests {
         assert!(!Filter::compile("x.y", false, false, false).matches("x-y"));
         assert!(Filter::compile("x.y", false, false, true).matches("x-y"));
         assert!(matches!(Filter::compile("[", false, false, true), Filter::Invalid));
+    }
+
+    #[test]
+    fn unicode_highlights_reuse_one_pattern_across_rows() -> anyhow::Result<()> {
+        let filter = Filter::compile("É.Σ", false, false, false);
+        let pattern = filter
+            .highlight_pattern()
+            .ok_or_else(|| anyhow::anyhow!("missing literal pattern"))?;
+        for _ in 0..3 {
+            assert_eq!(filter.match_ranges("🙂é.ς É.σ éXΣ"), [4..9, 10..15]);
+            assert_eq!(filter.match_ranges("É.Σé.σ"), [0..5, 5..10]);
+            assert!(
+                filter
+                    .highlight_pattern()
+                    .is_some_and(|next| std::ptr::eq(pattern, next))
+            );
+        }
+        let ascii = Filter::compile("k", false, false, false);
+        assert_eq!(ascii.match_ranges("K k K"), [0..3, 4..5, 6..7]);
+        Ok(())
     }
 
     #[test]

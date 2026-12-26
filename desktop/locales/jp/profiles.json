@@ -9,7 +9,6 @@
     },
     "batch": {
       "actions": {
-        "delete": "選択したプロファイルを削除",
         "selectAll": "すべて選択",
         "deselectAll": "すべての選択を解除",
         "done": "完了"
@@ -45,8 +44,6 @@
       "notifications": {
         "importRetry": "インポートに失敗しました。Clashプロキシを使用して再試行します...",
         "importFail": "Clashプロキシを使用してもインポートに失敗しました。",
-        "importNeedsRefresh": "Profile imported but may need manual refresh",
-        "importSuccess": "Profile imported successfully, please restart if not visible",
         "profileSwitched": "プロファイルが切り替えられました。",
         "profileReactivated": "プロファイルが再アクティブ化されました。",
         "switchBusy": "Profile switch is already in progress",
@@ -56,9 +53,7 @@
         "updateAllSuccess": "更新したプロファイル: {{count}}"
       },
       "notices": {
-        "forceRefreshCompleted": "Force refresh completed",
         "discardedKeys": "拡張設定またはスクリプトが、アプリ設定で管理される {{keys}} を書き込んだため、その値は破棄されました",
-        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}",
         "savedWhileOff": "保存しました。オンにすると反映されます。",
         "retiredKeys": "拡張設定の {{keys}} は機能しなくなりました。代わりにプロファイルの「ルールを編集」「ノードを編集」「プロキシグループを編集」を使ってください。"
       },
@@ -143,7 +138,6 @@
         "local": "ローカル"
       },
       "errors": {
-        "typeRequired": "プロファイルの種類を選択してください",
         "urlRequired": "サブスクリプションURLを入力してください",
         "uidMissing": "プロファイル識別子がありません",
         "saveFailed": "プロファイルの保存に失敗しました",
@@ -216,9 +210,6 @@
     "editor": {
       "actions": {
         "format": "文書を整形する"
-      },
-      "messages": {
-        "readOnly": "読み取り専用モードでは編集できません。"
       },
       "enhance": {
         "globalMerge": "すべてのプロファイルに適用され、アプリ設定の後にマージされます。後続のグローバルスクリプト、プロファイル拡張設定・スクリプトで結果を変更できます。",

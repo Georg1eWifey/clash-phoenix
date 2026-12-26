@@ -85,9 +85,7 @@
         "unknown": "Bilinmiyor"
       },
       "errors": {
-        "load": "IP bilgisi alınamadı",
-        "loadWithDetails": "IP bilgisi alınamadı: {{message}}",
-        "noServices": "Kullanılabilir IP algılama hizmeti yok"
+        "load": "IP bilgisi alınamadı"
       }
     },
     "currentProxy": {
@@ -135,12 +133,10 @@
       "patterns": {
         "minutes": "{{time}} Dakika"
       },
-      "unknownTime": "Bilinmeyen zaman",
       "chartStyles": {
         "smooth": "Yumuşak",
         "linear": "Doğrusal"
-      },
-      "diagnostics": "Nokta: {{points}} | Sıkıştırılmış: {{compressed}} | FPS: {{fps}}"
+      }
     },
     "clashMode": {
       "errors": {

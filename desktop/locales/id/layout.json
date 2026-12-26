@@ -23,8 +23,6 @@
       }
     },
     "serviceMigration": {
-      "locationRefusedMessage": "Layanan tidak dapat memulai inti karena jalur instalasi atau izin direktori tidak lolos pemeriksaan keamanan. Pasang ulang layanan untuk memulihkan berkas dan izinnya, lalu coba lagi. Windows mungkin meminta persetujuan administrator.",
-      "notAutoStartedMessage": "Jenis startup layanan Clash Phoenix diubah menjadi Manual atau Nonaktif (sering oleh alat pengoptimal), sehingga tidak lagi berjalan saat Windows dimulai; sesi ini menggunakan Sidecar. Pasang ulang layanan untuk memulihkan startup otomatis. Windows mungkin meminta persetujuan administrator.",
       "title": "Pembaruan layanan diperlukan",
       "message": "Versi layanan Clash Phoenix tidak sesuai dengan versi yang dibutuhkan aplikasi ini. Pilih Pasang ulang layanan untuk menghapus layanan yang ada dan memasang versi yang dibutuhkan, atau lanjutkan dengan Sidecar untuk sesi ini.",
       "checkingMessage": "Memeriksa status layanan sistem dan mode berjalan saat ini. Mohon tunggu…",
@@ -32,24 +30,9 @@
       "reinstall": "Pasang ulang layanan",
       "repair": "Perbaiki layanan",
       "continueSidecar": "Lanjutkan dengan Sidecar",
-      "success": "Layanan Clash Phoenix berhasil diperbarui",
-      "errors": {
-        "actionFailed": "Operasi layanan gagal",
-        "stateRefreshFailed": "Gagal menyegarkan status layanan",
-        "restartFailed": "Gagal memulai ulang core",
-        "revalidationFailed": "Gagal menyegarkan status berjalan",
-        "sidecarFailed": "Gagal melanjutkan dengan Sidecar"
-      }
+      "success": "Layanan Clash Phoenix berhasil diperbarui"
     },
     "sysproxyPrivilege": {
-      "title": "Tidak dapat mengatur proxy sistem",
-      "message": "macOS menolak perubahan ini karena izin tidak cukup. Setelah layanan Clash Phoenix dipasang, layanan akan menerapkan pengaturan proxy sebagai administrator dan pesan ini tidak akan muncul lagi.",
-      "serviceReadyMessage": "Layanan Clash Phoenix sudah siap, tetapi core masih berjalan sebagai sidecar sehingga pengaturan proxy sistem ditolak. Beralih ke mode layanan mengatasinya tanpa pemasangan ulang.",
-      "alternative": "Alternatif: matikan opsi yang mewajibkan kata sandi administrator untuk mengakses pengaturan seluruh sistem di Pengaturan Sistem → Privasi & Keamanan → Lanjutan.",
-      "later": "Nanti",
-      "installing": "Memasang layanan sistem. Kata sandi administrator mungkin diminta.",
-      "restarting": "Layanan terpasang. Memulai ulang core melaluinya…",
-      "applying": "Menerapkan perubahan proxy sistem Anda…",
       "tunTitle": "Mode TUN memerlukan layanan sistem",
       "tunMessage": "Mode TUN memerlukan layanan sistem Clash Phoenix untuk mengambil alih lalu lintas jaringan. Setelah terpasang, mode TUN akan diaktifkan untuk Anda."
     }

@@ -9,7 +9,6 @@
     },
     "batch": {
       "actions": {
-        "delete": "Delete Selected Profiles",
         "selectAll": "Select All",
         "deselectAll": "Deselect All",
         "done": "Done"
@@ -45,8 +44,6 @@
       "notifications": {
         "importRetry": "Import failed, retrying with Clash proxy...",
         "importFail": "Import failed even with Clash proxy",
-        "importNeedsRefresh": "Profile imported but may need manual refresh",
-        "importSuccess": "Profile imported successfully, please restart if not visible",
         "profileSwitched": "Профиль алмаштырылды",
         "profileReactivated": "Профиль яңадан активлаштырылды",
         "switchBusy": "Profile switch is already in progress",
@@ -56,9 +53,7 @@
         "updateAllSuccess": "Яңартылган профильләр: {{count}}"
       },
       "notices": {
-        "forceRefreshCompleted": "Force refresh completed",
         "discardedKeys": "Киңәйтмәләр Көйләүләр белән идарә ителә торган {{keys}} кырларын язды, шуңа күрә бу кыйммәтләр кире кагылды",
-        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}",
         "savedWhileOff": "Сакланды. Кабызгач гамәлгә керә.",
         "retiredKeys": "Киңәйтмәләрегездәге {{keys}} инде эшләми. Аның урынына профильдә кагыйдәләрне, проксины яки прокси төркемнәрен үзгәртүне кулланыгыз."
       },
@@ -143,7 +138,6 @@
         "local": "Җирле"
       },
       "errors": {
-        "typeRequired": "Профиль төрен сайлагыз",
         "urlRequired": "Язылу сылтамасын кертегез",
         "uidMissing": "Профиль билгесе юк",
         "saveFailed": "Профильне саклап булмады",
@@ -216,9 +210,6 @@
     "editor": {
       "actions": {
         "format": "Документны форматлау"
-      },
-      "messages": {
-        "readOnly": "Уку режимында үзгәртү мөмкин түгел"
       },
       "enhance": {
         "globalMerge": "Кушымта көйләүләреннән соң барлык профильләргә кулланыла. Глобаль скрипт, профиль конфигурациясе һәм профиль скрипты нәтиҗәне әле үзгәртә ала.",

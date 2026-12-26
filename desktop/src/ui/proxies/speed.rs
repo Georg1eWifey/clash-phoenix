@@ -1,12 +1,11 @@
 //! The download speed test on a node card.
+use crate::ui::locale::t;
+use crate::ui::style;
 
-use super::{ProxiesPage, model::Member, views::spinner};
+use super::{ProxiesPage, model::Member};
 use crate::{
     feat::{latency::Target, speed_test},
-    ui::{
-        kit::{self, tr},
-        streams::bytes,
-    },
+    ui::{format::speed as rate, kit},
 };
 use gpui::{
     Context, Div, InteractiveElement as _, MouseButton, ParentElement as _, Stateful, StatefulInteractiveElement as _,
@@ -21,7 +20,6 @@ const ROOM_FOR_RATE: f32 = 190.;
 pub(super) enum Speed {
     /// `None` until the first bytes arrive, also while another node's test has to end first.
     Running {
-        run: u64,
         so_far: Option<u64>,
         task: AbortHandle,
     },
@@ -30,8 +28,8 @@ pub(super) enum Speed {
 }
 
 impl Speed {
-    const fn is_run(&self, id: u64) -> bool {
-        matches!(self, Self::Running { run, .. } if *run == id)
+    fn is_run(&self, id: tokio::task::Id) -> bool {
+        matches!(self, Self::Running { task, .. } if task.id() == id)
     }
 }
 
@@ -48,14 +46,12 @@ impl ProxiesPage {
 
     /// Starts a test of this node, or stops the one that is running.
     fn toggle_speed_test(&mut self, node: &Target, cx: &mut Context<Self>) {
-        cx.notify();
+        self.nodes.repaint(cx);
         if let Some(Speed::Running { task, .. }) = self.speeds.get(node) {
             task.abort();
             self.speeds.remove(node);
             return;
         }
-        self.speed_run = self.speed_run.wrapping_add(1);
-        let run = self.speed_run;
         let node = node.clone();
         let (tx, rx) = async_channel::unbounded();
         let request = tokio::spawn({
@@ -67,10 +63,10 @@ impl ProxiesPage {
                 .await
             }
         });
+        let run = request.id();
         self.speeds.insert(
             node.clone(),
             Speed::Running {
-                run,
                 so_far: None,
                 task: request.abort_handle(),
             },
@@ -78,11 +74,11 @@ impl ProxiesPage {
         cx.spawn(async move |this, cx| {
             while let Ok(speed) = rx.recv().await {
                 let shown = this.update(cx, |view, cx| {
-                    if let Some(Speed::Running { run: id, so_far, .. }) = view.speeds.get_mut(&node)
-                        && *id == run
+                    if let Some(Speed::Running { task, so_far }) = view.speeds.get_mut(&node)
+                        && task.id() == run
                     {
                         *so_far = Some(speed);
-                        cx.notify();
+                        view.nodes.repaint(cx);
                     }
                 });
                 if shown.is_err() {
@@ -104,7 +100,7 @@ impl ProxiesPage {
                     Err(error) => Speed::Failed(error.to_string()),
                 };
                 view.speeds.insert(node, speed);
-                cx.notify();
+                view.nodes.repaint(cx);
             });
         })
         .detach();
@@ -118,29 +114,20 @@ impl ProxiesPage {
         let node = Target::of(member)?;
         let theme = cx.theme();
         let speed = self.speeds.get(&node);
-        let rate = |speed: u64| format!("{}/s", bytes(speed));
         let (text, color, tip) = match speed {
-            None => (
-                None,
-                theme.muted_foreground,
-                tr("proxies.page.tooltips.speedTest", "Test download speed"),
-            ),
+            None => (None, theme.muted_foreground, t!("proxies.page.tooltips.speedTest")),
             Some(Speed::Running { so_far, .. }) => (
                 so_far.map(rate),
                 theme.primary,
-                tr("proxies.page.tooltips.stopSpeedTest", "Stop the speed test"),
+                t!("proxies.page.tooltips.stopSpeedTest"),
             ),
-            Some(Speed::Measured(speed)) => (
-                Some(rate(*speed)),
-                theme.success,
-                tr("proxies.page.tooltips.speedTest", "Test download speed"),
-            ),
-            Some(Speed::Failed(reason)) => (None, theme.danger, reason.clone()),
+            Some(Speed::Measured(speed)) => (Some(rate(*speed)), theme.success, t!("proxies.page.tooltips.speedTest")),
+            Some(Speed::Failed(reason)) => (None, theme.danger, reason.clone().into()),
         };
         // Beside the latency, the speed would push the name out of a narrow card.
         let (text, tip) = match text {
             Some(rate) if self.last_width / (columns.max(1) as f32) < ROOM_FOR_RATE => {
-                (None, format!("{rate} · {tip}"))
+                (None, format!("{rate} · {tip}").into())
             }
             text => (text, tip),
         };
@@ -154,12 +141,12 @@ impl ProxiesPage {
                 .px(px(5.))
                 .py(px(3.))
                 .rounded(px(5.))
-                .text_size(px(11.))
+                .text_size(px(style::TEXT_XS))
                 .text_color(color)
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.primary.opacity(0.16)))
                 .child(if running {
-                    spinner(12., color)
+                    kit::spinner(color).size(px(12.))
                 } else {
                     kit::material("SpeedOutlined", 14., color)
                 })

@@ -7,13 +7,11 @@
     "delete": "حذف",
     "edit": "ویرایش",
     "new": "جدید",
-    "enable": "فعال کردن",
     "upgrade": "ارتقاء",
     "restart": "راه‌اندازی مجدد",
     "resetToDefault": "بازنشانی به پیش‌فرض",
     "refresh": "بازنشانی",
     "retry": "Retry",
-    "refreshPage": "Refresh Page",
     "showDetails": "Show Details",
     "hideDetails": "Hide Details",
     "listView": "نمای لیستی",
@@ -32,7 +30,6 @@
   "labels": {
     "updateAt": "به‌روزرسانی در",
     "timeout": "Timeout",
-    "icon": "آیکون",
     "name": "نام",
     "readOnly": "فقط خواندنی",
     "expireTime": "زمان انقضا",
@@ -40,7 +37,6 @@
     "usedTotal": "استفاده‌شده / کل",
     "from": "از",
     "password": "رمز عبور",
-    "retryAttempts": "Retry attempts",
     "downloaded": "دانلود شده",
     "uploaded": "بارگذاری شده",
     "unsaved": "ذخیره‌نشده"
@@ -48,7 +44,6 @@
   "statuses": {
     "enabled": "توانایی فعال شد",
     "disabled": "غیرفعال شد",
-    "saving": "Saving...",
     "empty": "خالی خالی",
     "loading": "در حال بارگذاری...",
     "unsaved": "تغییرات ذخیره‌نشده",
@@ -86,19 +81,7 @@
   },
   "feedback": {
     "errors": {
-      "unexpected": "مشکلی پیش آمد",
-      "label": "خطا",
-      "unknown": "خطای نامشخص",
-      "details": "جزئیات خطا",
-      "stack": "پشته خطا",
-      "trafficUnavailable": "داده‌های ترافیک در دسترس نیست",
-      "operationFailed": "عملیات ناموفق بود",
-      "trafficStats": "Traffic Statistics Error",
-      "trafficStatsDescription": "The traffic statistics component encountered an error and has been disabled to prevent crashes."
-    },
-    "notices": {
-      "raw": "{{message}}",
-      "prefixedRaw": "{{prefix}} {{message}}"
+      "label": "خطا"
     },
     "notifications": {
       "importSuccess": "پروفایل با موفقیت وارد شد",
@@ -110,8 +93,7 @@
       "common": {
         "copySuccess": "کپی با موفقیت انجام شد",
         "saveSuccess": "Configuration saved successfully",
-        "saveFailed": "Failed to save configuration",
-        "refreshFailed": "به‌روزرسانی ناموفق بود"
+        "saveFailed": "Failed to save configuration"
       }
     },
     "validation": {
@@ -140,7 +122,6 @@
   "filters": {
     "logLevels": {
       "all": "ALL",
-      "debug": "DEBUG",
       "info": "INFO",
       "warn": "WARN",
       "error": "ERROR"

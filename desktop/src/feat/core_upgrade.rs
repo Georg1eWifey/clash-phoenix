@@ -8,7 +8,12 @@
 
 use crate::{
     config::{Config, IVerge},
-    core::{CoreManager, manager::RunningMode, updater::DownloadEvent},
+    core::{
+        CoreManager,
+        manager::RunningMode,
+        notify::{Refresh, announce},
+        updater::DownloadEvent,
+    },
     utils::{
         dirs,
         network::{NetworkManager, ProxyType},
@@ -38,7 +43,7 @@ static STAGING_GENERATION: AtomicU64 = AtomicU64::new(0);
 static UPGRADE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static DOWNLOAD_CANCEL: parking_lot::Mutex<Option<CancellationToken>> = parking_lot::Mutex::new(None);
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug)]
 pub struct CoreUpgradeReport {
     /// False when the managed core was already at the latest version.
     pub upgraded: bool,
@@ -148,6 +153,7 @@ pub async fn upgrade_core(force: bool) -> Result<CoreUpgradeReport> {
     #[cfg(windows)]
     let _ = std::fs::remove_file(target.with_extension("old"));
 
+    announce(Refresh::Clash);
     Ok(CoreUpgradeReport { upgraded: true })
 }
 
@@ -163,6 +169,10 @@ enum ServiceStaging {
     NotAttempted,
     Succeeded,
     Refused,
+}
+
+pub fn is_core_installed(core: &str) -> Result<bool> {
+    Ok(IVerge::VALID_CLASH_CORES.contains(&core) && dirs::clash_core_path(core)?.is_file())
 }
 
 /// Installs a core that is not bundled with the app; returns false when cancelled.

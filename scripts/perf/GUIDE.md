@@ -16,7 +16,7 @@ The original WebView adapter is retained only outside the product source for his
 
 ## Frame pacing
 
-GPUI normally throttles inactive windows. A preview benchmark can opt into display-paced drawing with CVR_UI_TEST_DISPLAY_PACING=1. This diagnoses input lag and is not a production setting. Record draw and submission time separately from present intervals.
+The main window sets `inactive_frame_interval: None` so hover and chart inspection work without activating the window while GPUI still draws on demand and applies power and thermal limits. Build with `--features frame-metrics` (which enables `ui-test` and `gpui/profiler`) to record GPUI frame timings in preview mode without requesting extra frames. On exit, the profiler stops and writes `frames.csv` (`present_us,draw_us,submit_us,invalidations`) inside the test app home directory so disk I/O does not add latency to the render loop. Record draw and submission time separately from present intervals.
 
 ## Cleanup and safety
 

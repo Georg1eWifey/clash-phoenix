@@ -5,22 +5,23 @@ use gpui::{
 use gpui_component::{
     ActiveTheme as _, Sizable as _,
     button::{Button, ButtonVariants as _},
-    spinner::Spinner,
 };
 
-use super::{Backup, Core, Network, Panel, Preference, Settings, kit, tr};
+use super::{Backup, Core, Network, Panel, Preference, Settings, kit};
 use crate::ui::{
     core_settings::{Action, CoreSettings},
+    locale::{t, tr_dynamic},
     preferences::interaction::focus_ring,
+    style,
 };
 
-fn card(key: &str, fallback: &str, cx: &App) -> Div {
+fn card(key: &str, cx: &App) -> Div {
     kit::column()
         .gap_0()
         .w_full()
         .flex_shrink_0()
         .py(px(8.))
-        .rounded(px(8.))
+        .rounded(px(style::RADIUS_MD))
         .bg(cx.theme().background)
         .child(
             kit::row()
@@ -29,7 +30,7 @@ fn card(key: &str, fallback: &str, cx: &App) -> Div {
                 .text_size(px(16.))
                 .line_height(px(24.))
                 .font_weight(FontWeight::BOLD)
-                .child(tr(key, fallback)),
+                .child(tr_dynamic(key)),
         )
 }
 
@@ -37,26 +38,26 @@ fn space() -> Div {
     div().min_w_0().flex_1()
 }
 
-fn icon(id: &'static str, name: &str, label: String, cx: &App) -> Button {
+fn icon(id: &'static str, name: &str, label: gpui::SharedString, cx: &App) -> Button {
     Button::new(id)
         .ghost()
         .small()
         .size(px(28.))
         .p_0()
-        .rounded_full()
+        .rounded(px(style::RADIUS_PILL))
         .accessibility_label(label.clone())
         .tooltip(label)
         .child(kit::material(name, 18., cx.theme().foreground.opacity(0.75)))
 }
 
 fn info(key: &'static str, cx: &App) -> Button {
-    icon(key, "InfoRounded", tr(key, ""), cx).opacity(0.7)
+    icon(key, "InfoRounded", tr_dynamic(key), cx).opacity(0.7)
 }
 
 fn arrow(busy: bool, cx: &App) -> impl IntoElement {
     div().flex().size(px(24.)).items_center().justify_center().when_else(
         busy,
-        |d| d.child(Spinner::new().small()),
+        |d| d.child(kit::spinner(cx.theme().foreground).size_3p5()),
         |d| d.child(kit::material("ChevronRightRounded", 24., cx.theme().foreground)),
     )
 }
@@ -65,12 +66,11 @@ impl Settings {
     pub(super) fn cards(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let controls = self.preferences.update(cx, |view, cx| view.controls(window, cx));
         let network = self.network.update(cx, |view, cx| view.controls(window, cx));
-        let system = card("settings.sections.system.title", "System Setting", cx)
+        let system = card("settings.sections.system.title", cx)
             .child(self.system_row(true, cx))
             .child(self.system_row(false, cx))
             .child(self.link(
                 "settings.sections.system.fields.directApps",
-                "Apps Without Proxy",
                 Panel::Network(Network::DirectApps),
                 None,
                 cx,
@@ -78,41 +78,32 @@ impl Settings {
             .when(cfg!(any(windows, target_os = "linux")), |card| {
                 card.child(self.link(
                     "settings.modals.networkRules.title",
-                    "Network Rules",
                     Panel::Network(Network::Rules),
                     None,
                     cx,
                 ))
             })
             .child(
-                self.item("settings.sections.system.fields.autoLaunch", "Auto Launch", 39., cx)
+                self.item("settings.sections.system.fields.autoLaunch", 39., cx)
                     .child(space())
                     .child(controls.auto_launch),
             )
             .child(
-                self.item("settings.sections.system.fields.silentStart", "Silent Start", 46., cx)
+                self.item("settings.sections.system.fields.silentStart", 46., cx)
                     .child(info("settings.sections.system.tooltips.silentStart", cx))
                     .child(space())
                     .child(controls.silent_start),
             )
             .child(
-                self.item(
-                    "settings.sections.system.fields.startWithoutProxy",
-                    "Start With System Proxy Off",
-                    46.,
-                    cx,
-                )
-                .child(space())
-                .child(controls.start_without_proxy),
+                self.item("settings.sections.system.fields.startWithoutProxy", 46., cx)
+                    .child(space())
+                    .child(controls.start_without_proxy),
             );
 
         let lan = icon(
             "interfaces",
             "LanRounded",
-            tr(
-                "settings.sections.clash.form.tooltips.networkInterface",
-                "Network Interface",
-            ),
+            t!("settings.sections.clash.form.tooltips.networkInterface"),
             cx,
         )
         .on_click(cx.listener(|this, _, window, cx| this.open(Panel::Network(Network::Interfaces), window, cx)));
@@ -134,63 +125,53 @@ impl Settings {
             .child(network.port)
             .on_click(cx.listener(|this, _, window, cx| this.open(Panel::Network(Network::Ports), window, cx)));
         let core = self.core.read(cx);
-        let clash = card("settings.sections.clash.title", "Clash Setting", cx)
+        let clash = card("settings.sections.clash.title", cx)
             .child(
-                self.item("settings.sections.clash.form.fields.allowLan", "Allow LAN", 46., cx)
+                self.item("settings.sections.clash.form.fields.allowLan", 46., cx)
                     .child(lan)
                     .child(space())
                     .child(network.lan),
             )
             .child(
-                self.item(
-                    "settings.sections.clash.form.fields.dnsOverwrite",
-                    "DNS Overwrite",
-                    46.,
-                    cx,
-                )
-                .child(Self::gear(
-                    "dns-settings",
-                    Panel::Network(Network::Dns),
-                    Network::Dns.title(),
-                    cx,
-                ))
-                .child(info("settings.modals.dns.dialog.profileScope", cx))
-                .child(space())
-                .child(network.dns),
+                self.item("settings.sections.clash.form.fields.dnsOverwrite", 46., cx)
+                    .child(Self::gear(
+                        "dns-settings",
+                        Panel::Network(Network::Dns),
+                        Network::Dns.title().into(),
+                        cx,
+                    ))
+                    .child(info("settings.modals.dns.dialog.profileScope", cx))
+                    .child(space())
+                    .child(network.dns),
             )
             .child(
-                self.item("settings.sections.clash.form.fields.ipv6", "IPv6", 39., cx)
+                self.item("settings.sections.clash.form.fields.ipv6", 39., cx)
                     .child(space())
                     .child(network.ipv6),
             )
             .child(
-                self.item(
-                    "settings.sections.clash.form.fields.unifiedDelay",
-                    "Unified Delay",
-                    46.,
-                    cx,
-                )
-                .child(info("settings.sections.clash.form.tooltips.unifiedDelay", cx))
-                .child(space())
-                .child(network.unified_delay),
+                self.item("settings.sections.clash.form.fields.unifiedDelay", 46., cx)
+                    .child(info("settings.sections.clash.form.tooltips.unifiedDelay", cx))
+                    .child(space())
+                    .child(network.unified_delay),
             )
             .child(
-                self.item("settings.sections.clash.form.fields.logLevel", "Log Level", 48., cx)
+                self.item("settings.sections.clash.form.fields.logLevel", 48., cx)
                     .child(info("settings.sections.clash.form.tooltips.logLevel", cx))
                     .child(space())
                     .child(network.log_level),
             )
             .child(
-                self.item("settings.sections.clash.form.fields.portConfig", "Port Config", 48., cx)
+                self.item("settings.sections.clash.form.fields.portConfig", 48., cx)
                     .child(space())
                     .child(port),
             )
             .child(
-                self.item("settings.sections.clash.form.fields.external", "External", 52., cx)
+                self.item("settings.sections.clash.form.fields.external", 52., cx)
                     .child(Self::gear(
                         "cors-settings",
                         Panel::Network(Network::Cors),
-                        tr("settings.sections.externalCors.tooltips.open", "External Cors Settings"),
+                        t!("settings.sections.externalCors.tooltips.open"),
                         cx,
                     ))
                     .child(space())
@@ -204,13 +185,12 @@ impl Settings {
             )
             .child(self.link(
                 "settings.sections.clash.form.fields.webUI",
-                "Web UI",
                 Panel::Preference(Preference::WebUi),
                 None,
                 cx,
             ))
             .child(
-                self.item("settings.sections.clash.form.fields.clashCore", "Clash Core", 48., cx)
+                self.item("settings.sections.clash.form.fields.clashCore", 48., cx)
                     .child(Self::gear(
                         "core-settings",
                         Panel::Core(Core::Core),
@@ -223,29 +203,22 @@ impl Settings {
             .when(cfg!(windows), |card| {
                 card.child(self.action(
                     "settings.sections.clash.form.fields.openUwpTool",
-                    "Open UWP Tool",
                     Action::Uwp,
                     Some("settings.sections.clash.form.tooltips.openUwpTool"),
                     cx,
                 ))
             })
             .child(
-                self.item(
-                    "settings.sections.clash.form.fields.updateGeoData",
-                    "Update GeoData",
-                    45.,
-                    cx,
-                )
-                .child(space())
-                .child(arrow(network.updating_geo, cx))
-                .cursor_pointer()
-                .focusable()
-                .tab_stop(true)
-                .on_click(cx.listener(|this, _, _, cx| this.network.update(cx, |view, cx| view.update_geo(cx)))),
+                self.item("settings.sections.clash.form.fields.updateGeoData", 45., cx)
+                    .child(space())
+                    .child(arrow(network.updating_geo, cx))
+                    .cursor_pointer()
+                    .focusable()
+                    .tab_stop(true)
+                    .on_click(cx.listener(|this, _, _, cx| this.network.update(cx, |view, cx| view.update_geo(cx)))),
             )
             .child(self.link(
                 "settings.sections.clash.form.fields.tunnels.title",
-                "Tunnels",
                 Panel::Network(Network::Tunnels),
                 None,
                 cx,
@@ -267,7 +240,7 @@ impl Settings {
             .role(gpui::Role::Button)
             .aria_label(format!(
                 "{}: {}",
-                tr("settings.components.verge.basic.fields.themeMode", "Color Scheme"),
+                t!("settings.components.verge.basic.fields.themeMode"),
                 controls.theme
             ))
             .focusable()
@@ -290,101 +263,67 @@ impl Settings {
             .child(kit::material("ArrowDropDown", 22., theme.muted_foreground))
             .on_click(cx.listener(|this, _, window, cx| this.open(Panel::Preference(Preference::Theme), window, cx)));
 
-        let basic = card("settings.components.verge.basic.title", "Phoenix Basics", cx)
+        let basic = card("settings.components.verge.basic.title", cx)
             .child(
-                self.item("settings.components.verge.basic.fields.language", "Language", 48., cx)
+                self.item("settings.components.verge.basic.fields.language", 48., cx)
                     .child(space())
                     .child(controls.language),
             )
             .child(
-                self.item(
-                    "settings.components.verge.basic.fields.themeMode",
-                    "Color Scheme",
-                    49.,
-                    cx,
-                )
-                .child(space())
-                .child(scheme),
+                self.item("settings.components.verge.basic.fields.themeMode", 49., cx)
+                    .child(space())
+                    .child(scheme),
             )
             .when_some(controls.tray, |card, tray| {
                 card.child(
-                    self.item(
-                        "settings.components.verge.basic.fields.trayClickEvent",
-                        "Tray Click Event",
-                        48.,
-                        cx,
-                    )
-                    .child(space())
-                    .child(tray),
+                    self.item("settings.components.verge.basic.fields.trayClickEvent", 48., cx)
+                        .child(space())
+                        .child(tray),
                 )
             })
             .child(
-                self.item(
-                    "settings.components.verge.basic.fields.copyEnvType",
-                    "Copy Env Type",
-                    48.,
-                    cx,
-                )
-                .child(controls.copy)
-                .child(space())
-                .child(controls.env),
+                self.item("settings.components.verge.basic.fields.copyEnvType", 48., cx)
+                    .child(controls.copy)
+                    .child(space())
+                    .child(controls.env),
             )
             .child(
-                self.item(
-                    "settings.components.verge.basic.fields.startPage",
-                    "Start Page",
-                    48.,
-                    cx,
-                )
-                .child(space())
-                .child(controls.start_page),
+                self.item("settings.components.verge.basic.fields.startPage", 48., cx)
+                    .child(space())
+                    .child(controls.start_page),
             )
             .child(
-                self.item(
-                    "settings.components.verge.basic.fields.logoAction",
-                    "Logo Click",
-                    48.,
-                    cx,
-                )
-                .child(space())
-                .child(controls.logo),
+                self.item("settings.components.verge.basic.fields.logoAction", 48., cx)
+                    .child(space())
+                    .child(controls.logo),
             )
             .child(
-                self.item(
-                    "settings.components.verge.basic.fields.startupScript",
-                    "Startup Script",
-                    46.,
-                    cx,
-                )
-                .child(space())
-                .child(controls.script),
+                self.item("settings.components.verge.basic.fields.startupScript", 46., cx)
+                    .child(space())
+                    .child(controls.script),
             )
             .child(self.link(
                 "settings.components.verge.basic.fields.layoutSetting",
-                "Layout Setting",
                 Panel::Preference(Preference::Layout),
                 None,
                 cx,
             ))
             .child(self.link(
                 "settings.components.verge.basic.fields.misc",
-                "Miscellaneous",
                 Panel::Preference(Preference::Misc),
                 None,
                 cx,
             ))
             .child(self.link(
                 "settings.components.verge.basic.fields.hotkeySetting",
-                "Hotkey Setting",
                 Panel::Preference(Preference::Hotkey),
                 None,
                 cx,
             ));
 
-        let advanced = card("settings.components.verge.advanced.title", "Advanced Settings", cx)
+        let advanced = card("settings.components.verge.advanced.title", cx)
             .child(self.link(
                 "settings.components.verge.advanced.fields.backupSetting",
-                "Backup Setting",
                 Panel::Backup(Backup::Main),
                 Some("settings.components.verge.advanced.tooltips.backupInfo"),
                 cx,
@@ -393,7 +332,6 @@ impl Settings {
                 card.child(
                     self.item(
                         "settings.components.verge.advanced.fields.importFromClashVerge",
-                        "Import from Clash Verge",
                         45.,
                         cx,
                     )
@@ -409,100 +347,73 @@ impl Settings {
             })
             .child(self.link(
                 "settings.components.verge.advanced.fields.runtimeConfig",
-                "Runtime Config",
                 Panel::Runtime,
                 None,
                 cx,
             ))
             .child(self.action(
                 "settings.components.verge.advanced.fields.openConfDir",
-                "Open Conf Dir",
                 Action::Conf,
                 Some("settings.components.verge.advanced.tooltips.openConfDir"),
                 cx,
             ))
             .child(self.action(
                 "settings.components.verge.advanced.fields.openCoreDir",
-                "Open Core Dir",
                 Action::CoreDir,
                 None,
                 cx,
             ))
             .child(self.action(
                 "settings.components.verge.advanced.fields.openLogsDir",
-                "Open Logs Dir",
                 Action::Logs,
                 None,
                 cx,
             ))
             .child(self.action(
                 "settings.components.verge.advanced.fields.checkUpdates",
-                "Check for Updates",
                 Action::Update,
                 None,
                 cx,
             ))
             .child(self.link(
                 "settings.components.verge.advanced.fields.graphics",
-                "Graphics & display",
                 Panel::Core(Core::Graphics),
                 None,
                 cx,
             ))
             .child(self.link(
                 "settings.components.verge.advanced.fields.liteModeSettings",
-                "LightWeight Mode Settings",
                 Panel::Preference(Preference::Lite),
                 Some("settings.components.verge.advanced.tooltips.liteMode"),
                 cx,
             ))
-            .child(self.action(
-                "settings.components.verge.advanced.fields.exit",
-                "Exit",
-                Action::Exit,
-                None,
-                cx,
-            ))
+            .child(self.action("settings.components.verge.advanced.fields.exit", Action::Exit, None, cx))
             .child(
-                self.item(
-                    "settings.components.verge.advanced.fields.exportDiagnostics",
-                    "Export Diagnostic Info",
-                    46.,
-                    cx,
-                )
-                .child(
-                    icon(
-                        "copy-diagnostic",
-                        "ContentCopyRounded",
-                        tr("shared.actions.copy", "Copy"),
-                        cx,
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.core
-                            .update(cx, |view, cx| view.act(Action::Diagnostics, window, cx))
-                    })),
-                ),
+                self.item("settings.components.verge.advanced.fields.exportDiagnostics", 46., cx)
+                    .child(
+                        icon("copy-diagnostic", "ContentCopyRounded", t!("shared.actions.copy"), cx).on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.core
+                                    .update(cx, |view, cx| view.act(Action::Diagnostics, window, cx))
+                            }),
+                        ),
+                    ),
             )
             .child(
-                self.item(
-                    "settings.components.verge.advanced.fields.vergeVersion",
-                    "Phoenix Version",
-                    48.,
-                    cx,
-                )
-                .child(
-                    icon(
-                        "copy-version",
-                        "ContentCopyRounded",
-                        tr("settings.components.verge.advanced.actions.copyVersion", "Copy Version"),
-                        cx,
+                self.item("settings.components.verge.advanced.fields.vergeVersion", 48., cx)
+                    .child(
+                        icon(
+                            "copy-version",
+                            "ContentCopyRounded",
+                            t!("settings.components.verge.advanced.actions.copyVersion"),
+                            cx,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.core.update(cx, |view, cx| view.act(Action::Version, window, cx))
+                        })),
                     )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.core.update(cx, |view, cx| view.act(Action::Version, window, cx))
-                    })),
-                )
-                .child(space())
-                .child(div().text_size(px(16.)).pr(px(8.)).child(CoreSettings::app_version())),
+                    .child(space())
+                    .child(div().text_size(px(16.)).pr(px(8.)).child(CoreSettings::app_version())),
             );
 
         let wide = window.viewport_size().width >= px(900.);
@@ -548,20 +459,13 @@ impl Settings {
             })
     }
 
-    fn item(&self, key: &'static str, fallback: &'static str, height: f32, cx: &App) -> Stateful<Div> {
+    fn item(&self, key: &'static str, height: f32, cx: &App) -> Stateful<Div> {
         self.base(key, height, cx)
-            .child(div().min_w_0().truncate().child(tr(key, fallback)))
+            .child(div().min_w_0().truncate().child(tr_dynamic(key)))
     }
 
-    fn link(
-        &self,
-        key: &'static str,
-        label: &'static str,
-        panel: Panel,
-        tip: Option<&'static str>,
-        cx: &Context<Self>,
-    ) -> Stateful<Div> {
-        self.item(key, label, if tip.is_some() { 52. } else { 45. }, cx)
+    fn link(&self, key: &'static str, panel: Panel, tip: Option<&'static str>, cx: &Context<Self>) -> Stateful<Div> {
+        self.item(key, if tip.is_some() { 52. } else { 45. }, cx)
             .when_some(tip, |row, key| row.child(info(key, cx)))
             .child(space())
             .child(arrow(false, cx))
@@ -574,13 +478,12 @@ impl Settings {
     fn action(
         &self,
         key: &'static str,
-        label: &'static str,
         action: Action,
         tip: Option<&'static str>,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let busy = self.core.read(cx).action_busy(action);
-        self.item(key, label, if tip.is_some() { 52. } else { 45. }, cx)
+        self.item(key, if tip.is_some() { 52. } else { 45. }, cx)
             .when_some(tip, |row, key| row.child(info(key, cx)))
             .child(space())
             .child(arrow(busy, cx))
@@ -594,7 +497,7 @@ impl Settings {
             })
     }
 
-    fn gear(id: &'static str, panel: Panel, label: String, cx: &Context<Self>) -> Button {
+    fn gear(id: &'static str, panel: Panel, label: gpui::SharedString, cx: &Context<Self>) -> Button {
         icon(id, "SettingsRounded", label, cx).on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();
             this.open(panel, window, cx);
@@ -602,21 +505,19 @@ impl Settings {
     }
 
     fn system_row(&self, tun: bool, cx: &Context<Self>) -> Stateful<Div> {
-        let (key, field, hint, panel, label) = if tun {
+        let (key, field, hint, panel) = if tun {
             (
                 "settings.sections.system.toggles.tunMode",
-                "settings.sections.proxyControl.fields.tunMode",
-                "settings.sections.proxyControl.tooltips.tunMode",
+                t!("settings.sections.proxyControl.fields.tunMode"),
+                t!("settings.sections.proxyControl.tooltips.tunMode"),
                 Network::Tun,
-                "Tun Mode",
             )
         } else {
             (
                 "settings.sections.system.toggles.systemProxy",
-                "settings.sections.proxyControl.fields.systemProxy",
-                "settings.sections.proxyControl.tooltips.systemProxy",
+                t!("settings.sections.proxyControl.fields.systemProxy"),
+                t!("settings.sections.proxyControl.tooltips.systemProxy"),
                 Network::Sysproxy,
-                "System Proxy",
             )
         };
         let status = self.network.read(cx).system_status(tun);
@@ -633,22 +534,22 @@ impl Settings {
         let warning = cx.theme().warning;
         self.base(key, 44., cx)
             .pl(px(8.))
-            .rounded(px(6.))
+            .rounded(px(style::RADIUS_SM))
             .when(status.active, |r| r.bg(success.opacity(0.07)))
             .child(kit::material(glyph, 24., color))
             .child(
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(15.))
+                    .text_size(px(style::TEXT_LG))
                     .font_weight(FontWeight::MEDIUM)
                     .mx(px(8.))
-                    .child(tr(field, label)),
+                    .child(field),
             )
             .child(Self::gear(
                 if tun { "tun-gear" } else { "proxy-gear" },
                 Panel::Network(panel),
-                tr(hint, label),
+                hint,
                 cx,
             ))
             .when(tun && !status.capable, |row| {
@@ -657,13 +558,10 @@ impl Settings {
                         .ghost()
                         .small()
                         .size(px(28.))
-                        .rounded_full()
+                        .rounded(px(style::RADIUS_PILL))
                         .p_0()
                         .ml(px(8.))
-                        .tooltip(tr(
-                            "settings.sections.proxyControl.tooltips.tunUnavailable",
-                            "TUN requires Service Mode or Admin Mode",
-                        ))
+                        .tooltip(t!("settings.sections.proxyControl.tooltips.tunUnavailable"))
                         .child(kit::material("WarningRounded", 18., warning))
                         .on_click(cx.listener(|this, _, window, cx| this.open(Panel::Core(Core::Service), window, cx))),
                 )
@@ -673,10 +571,7 @@ impl Settings {
                     icon(
                         "remove-service",
                         "DeleteForeverRounded",
-                        tr(
-                            "settings.sections.proxyControl.actions.uninstallService",
-                            "Uninstall Service",
-                        ),
+                        t!("settings.sections.proxyControl.actions.uninstallService"),
                         cx,
                     )
                     .ml(px(8.))

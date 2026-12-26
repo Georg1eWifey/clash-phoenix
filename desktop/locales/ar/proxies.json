@@ -20,11 +20,9 @@
       }
     },
     "rules": {
-      "title": "Proxy Rules",
-      "select": "Select Rules"
+      "title": "Proxy Rules"
     },
     "labels": {
-      "proxyCount": "Proxy Count",
       "nodeCount": "{{count}} عقدة",
       "pinned": "مثبّت",
       "pinnedTo": "مثبّت: {{name}}"
@@ -38,7 +36,6 @@
       "delayCheckUrl": "رابط فحص التأخير",
       "showBasic": "إعدادات الوكيل الأساسية",
       "showDetail": "تفاصيل الوكيل",
-      "filter": "تصفية",
       "unpin": "ثبّت هذه المجموعة على عقدة واحدة. انقر لتعود للاختيار تلقائيًا.",
       "checkNow": "افحص هذه العقدة الآن",
       "delayCheckShown": "فحص التأخير (العقد المعروضة فقط)",
@@ -68,7 +65,6 @@
         "description": "لا توجد مجموعات أو عقد وكلاء لعرضها. تحقق من أن الاشتراك المفعّل يحتوي على مجموعات وعقد صالحة، أو أعد تشغيل النواة وراجع السجلات."
       },
       "actions": {
-        "openProfiles": "الانتقال إلى الملفات الشخصية",
         "restartCore": "إعادة تشغيل النواة",
         "openLogs": "فتح مجلد السجلات"
       }
@@ -85,7 +81,6 @@
       "keepDisabled": "إبقاء الميزة معطّلة",
       "empty": "Chain proxy will significantly reduce network speed. If you do not have a clear business need, or do not understand this configuration, keep it disabled.",
       "instruction": "Click nodes in order to add to proxy chain",
-      "minimumNodes": "Chain proxy requires at least 2 nodes",
       "minimumNodesHint": "Chain proxy requires at least 2 nodes. Please add one more node.",
       "unavailable": "السلسلة غير متاحة. استبدل العُقد المفقودة.",
       "duplicateNode": "Proxy node already exists in chain",

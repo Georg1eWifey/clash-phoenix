@@ -21,10 +21,22 @@ pub use target::{TargetArch, TargetOs, TargetSpec};
 use anyhow::Result;
 
 /// Parses CLI arguments from the process environment and executes the requested command.
-pub async fn run_from_env() -> Result<()> {
+pub fn run_from_env() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match parse_args(&args)? {
-        Some(cli) => run(&cli).await,
+        Some(cli) => {
+            // `checks::hooks::watch_interrupts` requires a Tokio reactor and background worker
+            // so Ctrl-C/SIGTERM handling keeps firing while `pre-push` validates non-HEAD commits.
+            if needs_pre_push_runtime(&args) {
+                let runtime = tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(1)
+                    .enable_all()
+                    .build()?;
+                let _guard = runtime.enter();
+                return run(&cli);
+            }
+            run(&cli)
+        }
         None => {
             print!("{}", cli::usage_text());
             Ok(())
@@ -32,13 +44,19 @@ pub async fn run_from_env() -> Result<()> {
     }
 }
 
+fn needs_pre_push_runtime(args: &[String]) -> bool {
+    matches!(args, [cmd, sub, ..] if cmd == "check" && sub == "pre-push")
+        && !args.iter().any(|arg| matches!(arg.as_str(), "-h" | "--help" | "help"))
+}
+
 /// Executes a parsed xtask command against the current workspace.
-pub async fn run(cli: &Cli) -> Result<()> {
+pub fn run(cli: &Cli) -> Result<()> {
     let layout = WorkspaceLayout::discover()?;
     match &cli.command {
         Command::Check(args) => checks::run(&layout.workspace_root, args)?,
         Command::Prepare(args) => {
-            let report = prepare(&layout, args).await?;
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+            let report = runtime.block_on(prepare(&layout, args))?;
             println!(
                 "Prepared {} ({}) in {} ({} updated, {} cached)",
                 report.target.triple,

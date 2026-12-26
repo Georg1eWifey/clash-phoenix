@@ -1,19 +1,19 @@
 // Adapted from clash-verge-rev/tauri-plugin-mihomo @ 43648f00f599762d7db96179d6737046cbf293b4 (GPL-3.0-only).
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
-use arc_swap::{ArcSwap, Guard};
-use futures::{Stream, StreamExt as _};
+use arc_swap::ArcSwap;
+use futures::{SinkExt as _, Stream, StreamExt as _};
 use http::{
     HeaderMap, HeaderValue,
-    header::{AUTHORIZATION, CONTENT_TYPE, HOST},
+    header::{CONTENT_TYPE, HOST},
 };
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use reqwest::{Method, RequestBuilder, Response};
 use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::{
-    client_async, connect_async,
+    client_async,
     tungstenite::{Message, client::IntoClientRequest as _, protocol::CloseFrame as ProtocolCloseFrame},
 };
 use uuid::Uuid;
@@ -21,8 +21,8 @@ use uuid::Uuid;
 use crate::{
     DEFAULT_REQUEST_TIMEOUT, DOWNLOAD_FILE_TIMEOUT, Error, LONG_OPERATION_TIMEOUT, PROVIDER_UPDATE_TIMEOUT, Result,
     models::{
-        BaseConfig, ConnectionManager, Connections, CoreUpdaterChannel, ErrorResponse, Groups, LogLevel, MihomoVersion,
-        Protocol, Proxies, Proxy, ProxyDelay, ProxyProvider, ProxyProviders, RuleProviders, Rules, WsConnectionId,
+        BaseConfig, ConnectionManager, Connections, CoreUpdaterChannel, ErrorResponse, Groups, MihomoVersion, Proxies,
+        Proxy, ProxyDelay, ProxyProviders, RuleProviders, Rules, WsConnectionId,
     },
     rules::{RuleDecoder, RuleRef},
     stream::{WsReadKind, WsStream, connect_to_socket},
@@ -81,40 +81,12 @@ fn websocket_message_to_text(
     }
 }
 
-#[derive(serde::Deserialize)]
-struct ConnectionsCount {
-    connections: Option<Vec<serde::de::IgnoredAny>>,
-}
-
-fn connections_count_from_text(text: &str) -> Option<usize> {
-    serde_json::from_str::<ConnectionsCount>(text)
-        .ok()
-        .map(|payload| payload.connections.as_deref().unwrap_or_default().len())
-}
-
 fn split_endpoint(endpoint: &str) -> (&str, Option<&str>) {
     match endpoint.split_once('?') {
         Some((path, query)) if !query.is_empty() => (path, Some(query)),
         Some((path, _)) => (path, None),
         None => (endpoint, None),
     }
-}
-
-fn format_queries(queries: Option<&[(&str, &str)]>) -> Option<String> {
-    let queries = queries?;
-    if queries.is_empty() {
-        return None;
-    }
-    let mut out = String::new();
-    for (index, (k, v)) in queries.iter().enumerate() {
-        if index > 0 {
-            out.push('&');
-        }
-        out.push_str(k);
-        out.push('=');
-        out.push_str(v);
-    }
-    Some(out)
 }
 
 fn encode_segment(value: &str) -> String {
@@ -291,117 +263,34 @@ fn spawn_ws_json_stream<R, T: serde::de::DeserializeOwned + Send + 'static>(
     });
 }
 
-#[derive(Clone, Debug)]
-pub struct MihomoContext {
-    protocol: Protocol,
-    external_host: Option<String>,
-    external_port: Option<u16>,
-    secret: Option<String>,
-    socket_path: Option<String>,
-    request_timeout: Duration,
-    client: Option<reqwest::Client>,
-    client_error: Option<String>,
+/// The local socket the controller listens on (named pipe on Windows, Unix socket on Unix).
+struct MihomoContext {
+    socket_path: String,
+    /// Holds the reason instead while the socket path cannot be used yet.
+    client: std::result::Result<reqwest::Client, String>,
 }
 
 impl MihomoContext {
-    pub const fn new(
-        protocol: Protocol,
-        external_host: Option<String>,
-        external_port: Option<u16>,
-        secret: Option<String>,
-        socket_path: Option<String>,
-        request_timeout: Duration,
-        client: reqwest::Client,
-    ) -> Self {
-        Self {
-            protocol,
-            external_host,
-            external_port,
-            secret,
-            socket_path,
-            request_timeout,
-            client: Some(client),
-            client_error: None,
+    fn build_client(socket_path: &str) -> Result<reqwest::Client> {
+        if socket_path.is_empty() {
+            return Err(Error::MissingPathParameter("socket_path".into()));
         }
+        let builder = reqwest::ClientBuilder::new()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none());
+        #[cfg(windows)]
+        let builder = builder.windows_named_pipe(socket_path);
+        #[cfg(unix)]
+        let builder = builder.unix_socket(socket_path);
+        Ok(builder.build()?)
     }
 
-    pub fn build_client(protocol: &Protocol, socket_path: Option<&str>) -> Result<reqwest::Client> {
-        let mut builder = reqwest::ClientBuilder::new().no_proxy();
-        match protocol {
-            Protocol::Http => Ok(builder.build()?),
-            Protocol::LocalSocket => {
-                let Some(socket_path) = socket_path.filter(|path| !path.is_empty()) else {
-                    return Err(Error::MissingPathParameter("socket_path".into()));
-                };
-                #[cfg(windows)]
-                {
-                    builder = builder
-                        .windows_named_pipe(socket_path)
-                        .redirect(reqwest::redirect::Policy::none());
-                }
-                #[cfg(unix)]
-                {
-                    builder = builder
-                        .unix_socket(socket_path)
-                        .redirect(reqwest::redirect::Policy::none());
-                }
-                Ok(builder.build()?)
-            }
-        }
-    }
-
-    #[inline]
-    fn socket_path(&self) -> Result<&str> {
-        self.socket_path
-            .as_deref()
-            .filter(|path| !path.is_empty())
-            .ok_or_else(|| {
-                Error::Io(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    "missing socket path".to_owned(),
-                ))
-            })
-    }
-
-    fn client(&self) -> Result<&reqwest::Client> {
-        self.client.as_ref().ok_or_else(|| {
-            let msg = self.client_error.as_deref().unwrap_or("http client is not initialized");
-            Error::FailedResponse(msg.to_owned())
-        })
-    }
-
-    fn generate_request_url(&self, suffix_url: &str) -> Result<String> {
-        let suffix_url = suffix_url.trim_start_matches('/');
-        match self.protocol {
-            Protocol::Http => {
-                if let Some(host) = self.external_host.as_ref() {
-                    let port = self.external_port.unwrap_or(9090);
-                    Ok(format!("http://{host}:{port}/{suffix_url}"))
-                } else {
-                    Err(Error::MissingPathParameter("external_host".into()))
-                }
-            }
-            Protocol::LocalSocket => Ok(format!("http://localhost/{suffix_url}")),
-        }
-    }
-
-    fn generate_req_headers(&self) -> Result<HeaderMap<HeaderValue>> {
-        let mut headers = HeaderMap::new();
-        headers.insert(HOST, HeaderValue::from_static("localhost"));
-        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-        if matches!(self.protocol, Protocol::Http)
-            && let Some(secret) = &self.secret
-        {
-            let auth_value = HeaderValue::from_str(&format!("Bearer {secret}"))?;
-            headers.insert(AUTHORIZATION, auth_value);
-        }
-        Ok(headers)
-    }
-
-    pub fn build_request(&self, method: Method, suffix_url: &str) -> Result<RequestBuilder> {
-        let url = self.generate_request_url(suffix_url)?;
-        let headers = self.generate_req_headers()?;
-        let client = self.client()?;
+    fn build_request(&self, method: Method, suffix_url: &str) -> Result<RequestBuilder> {
+        let url = format!("http://localhost/{}", suffix_url.trim_start_matches('/'));
+        let client = self
+            .client
+            .as_ref()
+            .map_err(|reason| Error::FailedResponse(reason.clone()))?;
         let request = match method {
             Method::POST => client.post(url),
             Method::GET => client.get(url),
@@ -414,35 +303,18 @@ impl MihomoContext {
                 return Err(Error::MethodNotSupported(method_str));
             }
         };
-        Ok(request.headers(headers).timeout(self.request_timeout))
+        let mut headers = HeaderMap::new();
+        headers.insert(HOST, HeaderValue::from_static("localhost"));
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        Ok(request.headers(headers).timeout(DEFAULT_REQUEST_TIMEOUT))
     }
+}
 
-    fn get_websocket_url(&self, suffix_url: &str, raw_query: Option<&str>) -> Result<String> {
-        let suffix_url = suffix_url.trim_start_matches('/');
-        match self.protocol {
-            Protocol::Http => {
-                let Some(host) = self.external_host.as_ref() else {
-                    return Err(Error::MissingPathParameter("external_host".into()));
-                };
-                let port = self.external_port.unwrap_or(9090);
-                let secret = self.secret.as_deref().unwrap_or_default();
-                let secret = encode_segment(secret);
-                let mut ws_url = format!("ws://{host}:{port}/{suffix_url}?token={secret}");
-                if let Some(query) = raw_query.filter(|q| !q.is_empty()) {
-                    ws_url.push('&');
-                    ws_url.push_str(query);
-                }
-                Ok(ws_url)
-            }
-            Protocol::LocalSocket => {
-                let mut ws_url = format!("ws://localhost/{suffix_url}");
-                if let Some(query) = raw_query.filter(|q| !q.is_empty()) {
-                    ws_url.push('?');
-                    ws_url.push_str(query);
-                }
-                Ok(ws_url)
-            }
-        }
+fn websocket_url(suffix_url: &str, raw_query: Option<&str>) -> String {
+    let suffix_url = suffix_url.trim_start_matches('/');
+    match raw_query {
+        Some(query) if !query.is_empty() => format!("ws://localhost/{suffix_url}?{query}"),
+        _ => format!("ws://localhost/{suffix_url}"),
     }
 }
 
@@ -457,118 +329,39 @@ impl Mihomo {
     /// Construction is infallible: if `socket_path` is empty or the underlying HTTP client cannot
     /// be initialized yet, requests return an error until [`Self::update_socket_path`] succeeds.
     pub fn new(socket_path: String) -> Self {
-        let (client, client_error) = match MihomoContext::build_client(&Protocol::LocalSocket, Some(&socket_path)) {
-            Ok(client) => (Some(client), None),
-            Err(err) => {
-                log::warn!("failed to initialize mihomo client for socket '{socket_path}': {err}");
-                (None, Some(err.to_string()))
-            }
-        };
-        let ctx = MihomoContext {
-            protocol: Protocol::LocalSocket,
-            external_host: None,
-            external_port: None,
-            secret: None,
-            socket_path: Some(socket_path),
-            request_timeout: DEFAULT_REQUEST_TIMEOUT,
-            client,
-            client_error,
-        };
-        Self::from_context(ctx)
-    }
-
-    pub fn from_context(ctx: MihomoContext) -> Self {
+        let client = MihomoContext::build_client(&socket_path).map_err(|err| {
+            log::warn!("failed to initialize mihomo client for socket '{socket_path}': {err}");
+            err.to_string()
+        });
         Self {
-            ctx: ArcSwap::from_pointee(ctx),
+            ctx: ArcSwap::from_pointee(MihomoContext { socket_path, client }),
             connection_manager: ConnectionManager::default(),
         }
     }
 
-    pub fn load_ctx(&self) -> Guard<Arc<MihomoContext>> {
-        self.ctx.load()
-    }
-
-    fn update_ctx(&self, mut f: impl FnMut(&mut MihomoContext)) {
-        self.ctx.rcu(|current| {
-            let mut new_ctx = (**current).clone();
-            f(&mut new_ctx);
-            Arc::new(new_ctx)
-        });
-    }
-
-    fn try_update_ctx(&self, mut f: impl FnMut(&mut MihomoContext) -> Result<()>) -> Result<()> {
-        loop {
-            let current = self.ctx.load_full();
-            let mut new_ctx = (*current).clone();
-            f(&mut new_ctx)?;
-            let prev = self.ctx.compare_and_swap(&current, Arc::new(new_ctx));
-            if Arc::ptr_eq(&prev, &current) {
-                return Ok(());
-            }
-        }
-    }
-}
-
-impl Mihomo {
-    pub fn update_protocol(&self, protocol: Protocol) -> Result<()> {
-        self.try_update_ctx(|ctx| {
-            ctx.protocol = protocol;
-            ctx.client = Some(MihomoContext::build_client(&ctx.protocol, ctx.socket_path.as_deref())?);
-            ctx.client_error = None;
-            Ok(())
-        })
-    }
-
-    pub fn update_external_host(&self, host: Option<&str>) {
-        self.update_ctx(|ctx| ctx.external_host = host.map(Into::into));
-    }
-
-    pub fn update_external_port(&self, port: Option<u16>) {
-        self.update_ctx(|ctx| ctx.external_port = port);
-    }
-
-    pub fn update_secret(&self, secret: Option<&str>) {
-        self.update_ctx(|ctx| ctx.secret = secret.map(Into::into));
-    }
-
+    /// Keeps the current socket when no client can be built for the new one.
     pub fn update_socket_path<S: Into<String>>(&self, socket_path: S) -> Result<()> {
-        let path = socket_path.into();
-        self.try_update_ctx(|ctx| {
-            let client = MihomoContext::build_client(&ctx.protocol, Some(&path))?;
-            ctx.socket_path = Some(path.clone());
-            ctx.client = Some(client);
-            ctx.client_error = None;
-            Ok(())
-        })
+        let socket_path = socket_path.into();
+        let client = Ok(MihomoContext::build_client(&socket_path)?);
+        self.ctx.store(Arc::new(MihomoContext { socket_path, client }));
+        Ok(())
     }
 
     async fn open_websocket(&self, suffix_url: &str, raw_query: Option<&str>) -> Result<(WsConnectionId, WsStream)> {
-        let ctx = self.load_ctx();
         let id = Uuid::new_v4();
-        let url = ctx.get_websocket_url(suffix_url, raw_query)?;
-        let protocol = ctx.protocol;
-        let socket_path = match protocol {
-            Protocol::LocalSocket => Some(ctx.socket_path()?.to_owned()),
-            Protocol::Http => None,
-        };
-        drop(ctx);
+        let path = self.ctx.load().socket_path.clone();
+        if path.is_empty() {
+            return Err(Error::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "missing socket path",
+            )));
+        }
 
         log::debug!("connecting to websocket, id: {id}");
-        let ws_stream = match protocol {
-            Protocol::Http => {
-                let request = url.into_client_request()?;
-                let (stream, _) = connect_async(request).await?;
-                WsStream::from(stream)
-            }
-            Protocol::LocalSocket => {
-                let path = socket_path.as_deref().unwrap_or_default();
-                log::trace!("starting connect to websocket by using local socket: {path}");
-                let stream = connect_to_socket(path).await?;
-                let request = url.into_client_request()?;
-                let (ws_stream, _) = client_async(request, stream).await?;
-                WsStream::from(ws_stream)
-            }
-        };
+        log::trace!("starting connect to websocket by using local socket: {path}");
+        let stream = connect_to_socket(&path).await?;
+        let request = websocket_url(suffix_url, raw_query).into_client_request()?;
+        let (ws_stream, _) = client_async(request, stream).await?;
         Ok((id, ws_stream))
     }
 
@@ -598,17 +391,12 @@ impl Mihomo {
     }
 
     /// Connects a WebSocket with a text callback. Returning `false` from `on_message` cancels the stream.
-    pub async fn connect<F>(
-        &self,
-        suffix_url: &str,
-        queries: Option<Vec<(&str, &str)>>,
-        on_message: F,
-    ) -> Result<WsConnectionId>
+    async fn connect<F>(&self, endpoint: &str, on_message: F) -> Result<WsConnectionId>
     where
         F: Fn(&str) -> bool + Send + 'static,
     {
-        let raw_query = format_queries(queries.as_deref());
-        let (id, ws_stream) = self.open_websocket(suffix_url, raw_query.as_deref()).await?;
+        let (path, raw_query) = split_endpoint(endpoint);
+        let (id, ws_stream) = self.open_websocket(path, raw_query).await?;
         let (reader, cancel_rx) = self.register_ws(id, ws_stream);
         spawn_ws_reader(self.connection_manager.clone(), id, reader, cancel_rx, on_message);
         Ok(id)
@@ -661,59 +449,8 @@ impl Mihomo {
     where
         F: Fn(&str) + Send + 'static,
     {
-        self.connect("/traffic", None, move |text| {
+        self.connect("/traffic", move |text| {
             on_message(text);
-            true
-        })
-        .await
-    }
-
-    /// Subscribes to `/memory` WebSocket frames as UTF-8 JSON bytes.
-    pub async fn ws_memory<F>(&self, on_message: F) -> Result<WsConnectionId>
-    where
-        F: Fn(Vec<u8>) + Send + 'static,
-    {
-        self.connect("/memory", None, move |text| {
-            on_message(format_json_or_string(text).into_bytes());
-            true
-        })
-        .await
-    }
-
-    /// Subscribes to `/connections` WebSocket frames as UTF-8 JSON bytes.
-    pub async fn ws_connections<F>(&self, on_message: F) -> Result<WsConnectionId>
-    where
-        F: Fn(Vec<u8>) + Send + 'static,
-    {
-        self.connect("/connections", None, move |text| {
-            on_message(format_json_or_string(text).into_bytes());
-            true
-        })
-        .await
-    }
-
-    /// Subscribes to `/connections` and invokes `on_message` with the active connection count.
-    pub async fn ws_connections_count<F>(&self, on_message: F) -> Result<WsConnectionId>
-    where
-        F: Fn(usize) + Send + 'static,
-    {
-        self.connect("/connections", None, move |text| {
-            if let Some(count) = connections_count_from_text(text) {
-                on_message(count);
-            }
-            true
-        })
-        .await
-    }
-
-    /// Subscribes to `/logs` WebSocket frames at the requested level as UTF-8 JSON bytes.
-    pub async fn ws_logs<F>(&self, level: LogLevel, on_message: F) -> Result<WsConnectionId>
-    where
-        F: Fn(Vec<u8>) + Send + 'static,
-    {
-        let level = level.to_string();
-        self.connect("/logs", Some(vec![("level", level.as_str())]), move |text| {
-            on_message(format_json_or_string(text).into_bytes());
             true
         })
         .await
@@ -724,7 +461,7 @@ impl Mihomo {
     // ------------------------------------------------------
 
     fn request(&self, method: Method, suffix_url: &str) -> Result<RequestBuilder> {
-        self.load_ctx().build_request(method, suffix_url)
+        self.ctx.load().build_request(method, suffix_url)
     }
 
     pub async fn get_version(&self) -> Result<MihomoVersion> {
@@ -778,30 +515,6 @@ impl Mihomo {
         Ok(response.json::<Groups>().await?)
     }
 
-    pub async fn get_group_by_name(&self, group_name: &str) -> Result<Proxy> {
-        let group_name_encode = encode_segment(group_name);
-        let response = self
-            .request(Method::GET, &format!("/group/{group_name_encode}"))?
-            .send_controller()
-            .await?;
-        let response = expect_success(response, || format!("get group[{group_name}] failed")).await?;
-        Ok(response.json::<Proxy>().await?)
-    }
-
-    pub async fn delay_group(&self, group_name: &str, test_url: &str, timeout: u32) -> Result<HashMap<String, u32>> {
-        let group_name_encode = encode_segment(group_name);
-        let timeout_str = timeout.to_string();
-        let req_timeout = Duration::from_millis(u64::from(timeout)) + DEFAULT_REQUEST_TIMEOUT;
-        let response = self
-            .request(Method::GET, &format!("/group/{group_name_encode}/delay"))?
-            .query(&[("url", test_url), ("timeout", timeout_str.as_str())])
-            .timeout(req_timeout)
-            .send_controller()
-            .await?;
-        let response = expect_success(response, || format!("delay group[{group_name}] failed")).await?;
-        Ok(response.json::<HashMap<String, u32>>().await?)
-    }
-
     pub async fn get_proxy_providers(&self) -> Result<ProxyProviders> {
         let response = self
             .request(Method::GET, "/providers/proxies")?
@@ -809,16 +522,6 @@ impl Mihomo {
             .await?;
         let response = expect_success(response, || "get all proxy providers failed".to_owned()).await?;
         Ok(response.json::<ProxyProviders>().await?)
-    }
-
-    pub async fn get_proxy_provider_by_name(&self, provider_name: &str) -> Result<ProxyProvider> {
-        let provider_name_encode = encode_segment(provider_name);
-        let response = self
-            .request(Method::GET, &format!("/providers/proxies/{provider_name_encode}"))?
-            .send_controller()
-            .await?;
-        let response = expect_success(response, || format!("get proxy provider[{provider_name}] failed")).await?;
-        Ok(response.json::<ProxyProvider>().await?)
     }
 
     pub async fn update_proxy_provider(&self, provider_name: &str) -> Result<()> {
@@ -1049,33 +752,11 @@ impl Mihomo {
         }
         Ok(())
     }
-
-    pub async fn upgrade_ui(&self) -> Result<()> {
-        let response = self
-            .request(Method::POST, "/upgrade/ui")?
-            .timeout(DOWNLOAD_FILE_TIMEOUT)
-            .send_controller()
-            .await?;
-        expect_success(response, || "upgrade ui failed".to_owned()).await?;
-        Ok(())
-    }
-
-    pub async fn upgrade_geo(&self) -> Result<()> {
-        let response = self
-            .request(Method::POST, "/upgrade/geo")?
-            .timeout(DOWNLOAD_FILE_TIMEOUT)
-            .send_controller()
-            .await?;
-        expect_success(response, || "upgrade geo database failed".to_owned()).await?;
-        Ok(())
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        connections_count_from_text, format_json_or_string, format_queries, split_endpoint, websocket_message_to_text,
-    };
+    use super::{format_json_or_string, split_endpoint, websocket_message_to_text, websocket_url};
     use tokio_tungstenite::tungstenite::Message;
 
     #[cfg(windows)]
@@ -1115,16 +796,23 @@ mod tests {
         assert_eq!(split_endpoint("/logs?level=info"), ("/logs", Some("level=info")));
         assert_eq!(split_endpoint("/connections"), ("/connections", None));
         assert_eq!(split_endpoint("/memory?"), ("/memory", None));
+        assert_eq!(
+            websocket_url("/logs", Some("level=info")),
+            "ws://localhost/logs?level=info"
+        );
+        assert_eq!(websocket_url("/connections", None), "ws://localhost/connections");
     }
 
     #[test]
-    fn format_queries_joins_pairs() {
-        assert_eq!(format_queries(None), None);
-        assert_eq!(format_queries(Some(&[])), None);
-        assert_eq!(
-            format_queries(Some(&[("level", "info"), ("format", "json")])),
-            Some("level=info&format=json".to_owned())
-        );
+    fn an_unusable_socket_path_fails_requests_and_never_replaces_a_working_one() {
+        let request = |app: &super::Mihomo| app.request(super::Method::GET, "/version").is_ok();
+        let app = super::Mihomo::new(String::new());
+        assert!(!request(&app));
+        assert!(app.update_socket_path("").is_err());
+        assert!(app.update_socket_path("phoenix-test").is_ok());
+        assert!(app.update_socket_path("").is_err());
+        assert!(request(&app));
+        assert_eq!(app.ctx.load().socket_path, "phoenix-test");
     }
 
     #[test]
@@ -1148,15 +836,5 @@ mod tests {
         let (body, closed) = websocket_message_to_text(Err(tokio_tungstenite::tungstenite::Error::ConnectionClosed));
         assert!(closed);
         assert!(body.is_some());
-    }
-
-    #[test]
-    fn connections_count_handles_present_null_and_invalid_payloads() {
-        assert_eq!(
-            connections_count_from_text(r#"{"connections":[{"id":"a"},{"id":"b"}]}"#),
-            Some(2)
-        );
-        assert_eq!(connections_count_from_text(r#"{"connections":null}"#), Some(0));
-        assert_eq!(connections_count_from_text("not json"), None);
     }
 }

@@ -85,9 +85,7 @@
         "unknown": "不明"
       },
       "errors": {
-        "load": "IP情報の取得に失敗しました",
-        "loadWithDetails": "IP情報の取得に失敗しました: {{message}}",
-        "noServices": "利用可能なIP検出サービスがありません"
+        "load": "IP情報の取得に失敗しました"
       }
     },
     "currentProxy": {
@@ -135,12 +133,10 @@
       "patterns": {
         "minutes": "{{time}} Minutes"
       },
-      "unknownTime": "不明な時刻",
       "chartStyles": {
         "smooth": "スムーズ",
         "linear": "リニア"
-      },
-      "diagnostics": "データ点: {{points}} | 圧縮後: {{compressed}} | FPS: {{fps}}"
+      }
     },
     "clashMode": {
       "errors": {

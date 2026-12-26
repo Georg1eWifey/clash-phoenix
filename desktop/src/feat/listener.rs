@@ -1,8 +1,8 @@
 use crate::core::notify::{Refresh, announce};
 use crate::{
     config::{
-        Config, MixedPort,
-        snapshot::{FileSnapshot, capture_config_files, restore_files},
+        Config, IClashTemp, IVerge, MixedPort, runtime::IRuntime, snapshot::capture_config_files,
+        transaction::ConfigTransaction,
     },
     core::{
         CoreManager,
@@ -13,15 +13,15 @@ use crate::{
         },
         manager::RunningMode,
         proxy_control::rollback_failure,
-        validate::CoreConfigValidator,
     },
     process::AsyncHandler,
 };
-use anyhow::{Context as _, Result, anyhow, bail};
-use phoenix_draft::DraftTransaction;
+use anyhow::{Context as _, Result, bail};
 use phoenix_logging::{Type, logging};
+use phoenix_task::draft::Draft;
 use std::mem::DropGuard;
 use std::sync::Arc;
+use tokio::sync::MutexGuard;
 
 pub(crate) struct MixedListener {
     pub address: std::net::SocketAddr,
@@ -69,28 +69,27 @@ pub async fn probe_listener(request: ListenerProbe) -> Result<ListenerProbeOutco
         .context("listener probe task failed")
 }
 
-#[allow(clippy::cognitive_complexity)]
-pub async fn save_proxy_ports(settings: ProxyPortSettings) -> Result<SaveProxyPortsOutcome> {
+pub async fn save_proxy_ports(settings: &ProxyPortSettings) -> Result<SaveProxyPortsOutcome> {
     settings.validate()?;
-    let _config_write = Config::lock_config_write().await;
-    let manager = CoreManager::global();
-    if !manager.try_start_config_update() {
-        bail!("configuration update is already running");
-    }
-    let _config_update = DropGuard::new((), |()| {
-        manager.finish_config_update();
-    });
+    let config_write = Config::lock_config_write().await;
+    replace_proxy_ports(&config_write, settings).await
+}
 
-    // Read first because transaction rollback discards all claimed drafts.
-    let current = Arc::new(current_runtime_mapping().await?);
+async fn replace_proxy_ports(
+    config_write: &MutexGuard<'_, ()>,
+    settings: &ProxyPortSettings,
+) -> Result<SaveProxyPortsOutcome> {
+    let manager = CoreManager::global();
+    let _config_update = manager.claim_config_update(config_write)?;
 
     let clash = Config::clash().await;
     let verge = Config::verge().await;
     let runtime = Config::runtime().await;
+    let current = running_mapping(&runtime.data_arc()).context("current Runtime Configuration is unavailable")?;
     // Roll back all three drafts if the candidate is rejected or fails.
-    let transaction = DraftTransaction::begin(vec![&clash, &verge, &runtime])?;
+    let mut transaction = ConfigTransaction::begin(&runtime, vec![&clash, &verge])?;
 
-    stage_proxy_ports(&settings).await;
+    stage_proxy_ports(settings, &clash, &verge);
     // Hide PAC while the staged ports are not yet serving traffic.
     manager.core_starting();
     // Recompute PAC state after every exit path.
@@ -100,12 +99,13 @@ pub async fn save_proxy_ports(settings: ProxyPortSettings) -> Result<SaveProxyPo
     // A user-picked port ends the startup fallback, but only once the save lands: until then the
     // Core still serves the borrowed port, so every failing exit must put it back or the system
     // proxy and PAC point at a dead port. Declared after the PAC guard so it restores first.
-    let borrowed_port = DropGuard::new(MixedPort::session_fallback(), restore_borrowed_port);
+    let borrowed_port = DropGuard::new(MixedPort::session_fallback(), MixedPort::restore_session_fallback);
     MixedPort::clear_session_fallback();
-    Config::generate()
+    transaction
+        .render(None)
         .await
         .context("failed to generate candidate proxy port configuration")?;
-    let candidate = Arc::new(latest_runtime_mapping().await?);
+    let candidate = running_mapping(&runtime.latest_arc()).context("candidate Runtime Configuration is unavailable")?;
 
     let was_running = !matches!(*manager.get_running_mode(), RunningMode::NotRunning);
     let assessment = probe_proxy_ports(Arc::clone(&current), Arc::clone(&candidate), was_running).await?;
@@ -113,35 +113,29 @@ pub async fn save_proxy_ports(settings: ProxyPortSettings) -> Result<SaveProxyPo
         return Ok(outcome);
     }
 
-    let yaml = Config::runtime_config_yaml()
+    let checked = match transaction
+        .check()
         .await
-        .context("failed to serialize candidate proxy port configuration")?;
-    let validation = CoreConfigValidator::global()
-        .validate_config_outcome_with(&yaml)
-        .await
-        .context("failed to validate candidate proxy port configuration")?;
-    if !validation.is_valid() {
-        bail!("candidate proxy port configuration is invalid: {validation}");
-    }
-
-    let snapshots = capture_config_files().await?;
+        .context("failed to validate candidate proxy port configuration")?
+    {
+        Ok(checked) => checked,
+        Err(rejected) => bail!("candidate proxy port configuration is invalid: {rejected}"),
+    };
     // Once files change, failures must restore both files and drafts.
-    if let Err(error) = Config::write_runtime_file(&yaml).await {
-        transaction.rollback();
-        return match restore_files(&snapshots).await {
-            Ok(()) => Err(error).context("failed to persist candidate Runtime Configuration"),
-            Err(rollback_error) => Err(rollback_failure(error, rollback_error)),
-        };
+    transaction.restore_on_failure(capture_config_files().await?);
+    if let Err(error) = transaction.write(&checked).await {
+        let error = transaction.fail(error, async || Ok(())).await;
+        return Err(error.context("failed to persist candidate Runtime Configuration"));
     }
 
+    // Not `activate`: a core that cannot serve these ports in full gives way to the previous one.
     if was_running && let Err(activation_error) = manager.restart_core_during_config_update().await {
-        transaction.rollback();
-        // Ahead of the rollback, not on scope exit: restarting the old core re-applies the system
-        // proxy from `MixedPort::desired()`, which must already name the borrowed port.
-        restore_borrowed_port(*borrowed_port);
-        if let Err(rollback_error) = rollback_proxy_ports(&snapshots, was_running).await {
-            return Err(rollback_failure(activation_error, rollback_error)
-                .context("failed to activate the proxy port configuration"));
+        const CONTEXT: &str = "failed to activate the proxy port configuration";
+        let rolled_back = transaction
+            .roll_back(|| restore_previous_core(*borrowed_port, was_running))
+            .await;
+        if let Err(rollback_error) = rolled_back {
+            return Err(rollback_failure(activation_error, rollback_error).context(CONTEXT));
         }
 
         let post_failure_assessment = probe_proxy_ports(current, candidate, was_running).await?;
@@ -153,16 +147,13 @@ pub async fn save_proxy_ports(settings: ProxyPortSettings) -> Result<SaveProxyPo
             );
             return Ok(outcome);
         }
-        return Err(activation_error).context("failed to activate the proxy port configuration");
+        return Err(activation_error.context(CONTEXT));
     }
 
-    if let Err(persist_error) = persist_proxy_port_sources().await {
-        transaction.rollback();
-        restore_borrowed_port(*borrowed_port);
-        return match rollback_proxy_ports(&snapshots, was_running).await {
-            Ok(()) => Err(persist_error),
-            Err(rollback_error) => Err(rollback_failure(persist_error, rollback_error)),
-        };
+    if let Err(error) = persist_proxy_port_sources(&clash, &verge).await {
+        return Err(transaction
+            .fail(error, || restore_previous_core(*borrowed_port, was_running))
+            .await);
     }
 
     transaction.commit();
@@ -174,30 +165,8 @@ pub async fn save_proxy_ports(settings: ProxyPortSettings) -> Result<SaveProxyPo
     Ok(SaveProxyPortsOutcome::Saved)
 }
 
-/// Put back the port a startup fallback had borrowed, after a save failed to replace it.
-fn restore_borrowed_port(previous: Option<u16>) {
-    match previous {
-        Some(port) => MixedPort::set_session_fallback(port),
-        None => MixedPort::clear_session_fallback(),
-    }
-}
-
-async fn current_runtime_mapping() -> Result<serde_yaml_ng::Mapping> {
-    Config::runtime()
-        .await
-        .data_arc()
-        .config
-        .clone()
-        .ok_or_else(|| anyhow!("current Runtime Configuration is unavailable"))
-}
-
-async fn latest_runtime_mapping() -> Result<serde_yaml_ng::Mapping> {
-    Config::runtime()
-        .await
-        .latest_arc()
-        .config
-        .clone()
-        .ok_or_else(|| anyhow!("candidate Runtime Configuration is unavailable"))
+fn running_mapping(runtime: &IRuntime) -> Option<Arc<serde_yaml_ng::Mapping>> {
+    runtime.config.clone().map(Arc::new)
 }
 
 async fn probe_proxy_ports(
@@ -221,8 +190,8 @@ fn rejected_save_outcome(assessment: ListenerProbeOutcome) -> Result<Option<Save
     }
 }
 
-async fn stage_proxy_ports(settings: &ProxyPortSettings) {
-    Config::clash().await.edit_draft(|draft| {
+fn stage_proxy_ports(settings: &ProxyPortSettings, clash: &Draft<IClashTemp>, verge: &Draft<IVerge>) {
+    clash.edit_draft(|draft| {
         draft.0.insert("mixed-port".into(), settings.mixed_port.into());
         draft.0.insert("socks-port".into(), settings.socks.port.into());
         draft.0.insert("port".into(), settings.http.port.into());
@@ -231,7 +200,7 @@ async fn stage_proxy_ports(settings: &ProxyPortSettings) {
         #[cfg(target_os = "linux")]
         draft.0.insert("tproxy-port".into(), settings.tproxy.port.into());
     });
-    Config::verge().await.edit_draft(|draft| {
+    verge.edit_draft(|draft| {
         draft.verge_mixed_port = Some(settings.mixed_port);
         draft.verge_socks_port = Some(settings.socks.port);
         draft.verge_socks_enabled = Some(settings.socks.enabled);
@@ -250,53 +219,31 @@ async fn stage_proxy_ports(settings: &ProxyPortSettings) {
     });
 }
 
-async fn persist_proxy_port_sources() -> Result<()> {
-    Config::clash()
-        .await
+async fn persist_proxy_port_sources(clash: &Draft<IClashTemp>, verge: &Draft<IVerge>) -> Result<()> {
+    clash
         .latest_arc()
         .save_config()
         .await
         .context("failed to persist Application Merge Configuration")?;
-    Config::verge()
-        .await
+    verge
         .latest_arc()
         .save_file()
         .await
-        .context("failed to persist selected proxy ports")?;
-    Ok(())
+        .context("failed to persist selected proxy ports")
 }
 
-/// Discard candidate drafts before restoring files from committed configuration.
-async fn discard_proxy_port_drafts() {
-    Config::clash().await.discard();
-    Config::verge().await.discard();
-    Config::runtime().await.discard();
-}
-
-async fn rollback_proxy_ports(snapshots: &[FileSnapshot], was_running: bool) -> Result<()> {
-    discard_proxy_port_drafts().await;
-    let file_result = restore_files(snapshots).await;
-    if file_result.is_err() {
-        let _ = Config::generate_file().await;
+async fn restore_previous_core(borrowed_port: Option<u16>, was_running: bool) -> Result<()> {
+    // Ahead of the core: its start re-applies the system proxy from `MixedPort::desired()`, which
+    // must already name the borrowed port.
+    MixedPort::restore_session_fallback(borrowed_port);
+    if !was_running {
+        return Ok(());
     }
-
-    let lifecycle_result = if was_running {
-        let manager = CoreManager::global();
-        if matches!(*manager.get_running_mode(), RunningMode::NotRunning) {
-            manager.start_core_during_config_update().await
-        } else {
-            manager.restart_core_during_config_update().await
-        }
+    let manager = CoreManager::global();
+    if matches!(*manager.get_running_mode(), RunningMode::NotRunning) {
+        manager.start_core_during_config_update().await
     } else {
-        Ok(())
-    };
-
-    match (file_result, lifecycle_result) {
-        (Ok(()), Ok(())) => Ok(()),
-        (Err(file_error), Ok(())) => Err(file_error),
-        (Ok(()), Err(lifecycle_error)) => Err(lifecycle_error).context("failed to restore the previous core"),
-        (Err(file_error), Err(lifecycle_error)) => Err(lifecycle_error
-            .context(format!("failed to restore configuration files: {file_error:#}"))
-            .context("failed to restore the previous core")),
+        manager.restart_core_during_config_update().await
     }
+    .context("failed to restore the previous core")
 }

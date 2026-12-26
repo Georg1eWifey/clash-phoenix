@@ -7,13 +7,11 @@
     "delete": "Sil",
     "edit": "Düzenle",
     "new": "Yeni",
-    "enable": "Etkinleştir",
     "upgrade": "Yükselt",
     "restart": "Yeniden Başlat",
     "resetToDefault": "Varsayılana Sıfırla",
     "refresh": "Yenile",
     "retry": "Yeniden Dene",
-    "refreshPage": "Sayfayı Yenile",
     "showDetails": "Ayrıntıları Göster",
     "hideDetails": "Ayrıntıları Gizle",
     "listView": "Liste Görünümü",
@@ -32,7 +30,6 @@
   "labels": {
     "updateAt": "Güncelleme Zamanı",
     "timeout": "Zaman Aşımı",
-    "icon": "Simge",
     "name": "İsim",
     "readOnly": "Salt Okunur",
     "expireTime": "Sona Erme Zamanı",
@@ -40,7 +37,6 @@
     "usedTotal": "Kullanılan / Toplam",
     "from": "Kaynak",
     "password": "Şifre",
-    "retryAttempts": "Yeniden deneme sayısı",
     "downloaded": "İndirilen",
     "uploaded": "Yüklenen",
     "unsaved": "Kaydedilmedi"
@@ -48,7 +44,6 @@
   "statuses": {
     "enabled": "Etkin",
     "disabled": "Devre Dışı",
-    "saving": "Kaydediliyor...",
     "empty": "Boş",
     "loading": "Yükleniyor...",
     "unsaved": "Kaydedilmemiş değişiklikler",
@@ -86,19 +81,7 @@
   },
   "feedback": {
     "errors": {
-      "unexpected": "Bir şeyler ters gitti",
-      "label": "Hata",
-      "unknown": "Bilinmeyen hata",
-      "details": "Hata ayrıntıları",
-      "stack": "Hata yığını",
-      "trafficUnavailable": "Trafik verileri kullanılamıyor",
-      "operationFailed": "İşlem başarısız oldu",
-      "trafficStats": "Trafik İstatistikleri Hatası",
-      "trafficStatsDescription": "Trafik istatistikleri bileşeni bir hatayla karşılaştı ve çökmeleri önlemek için devre dışı bırakıldı."
-    },
-    "notices": {
-      "raw": "{{message}}",
-      "prefixedRaw": "{{prefix}} {{message}}"
+      "label": "Hata"
     },
     "notifications": {
       "importSuccess": "Profil Başarıyla İçe Aktarıldı",
@@ -110,8 +93,7 @@
       "common": {
         "copySuccess": "Kopyalama Başarılı",
         "saveSuccess": "Yapılandırma başarıyla kaydedildi",
-        "saveFailed": "Yapılandırma kaydedilemedi",
-        "refreshFailed": "Yenileme başarısız"
+        "saveFailed": "Yapılandırma kaydedilemedi"
       }
     },
     "validation": {
@@ -140,7 +122,6 @@
   "filters": {
     "logLevels": {
       "all": "ALL",
-      "debug": "DEBUG",
       "info": "INFO",
       "warn": "WARN",
       "error": "ERROR"

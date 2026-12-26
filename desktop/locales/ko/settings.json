@@ -4,7 +4,6 @@
       "manual": "문서",
       "github": "GitHub 저장소"
     },
-    "actionsGroupLabel": "설정 링크",
     "title": "설정",
     "sections": {
       "navigation": "내비게이션",
@@ -54,9 +53,7 @@
         "tunMode": "TUN 모드"
       },
       "messages": {
-        "installedCheckProxy": "서비스가 설치되었고 코어가 서비스를 통해 실행 중입니다. 시스템 프록시 스위치를 확인하고, 방금 한 변경이 적용되지 않았다면 다시 시도하십시오.",
-        "installedCoreNotOnService": "서비스는 설치되었지만 코어가 서비스를 통해 실행되고 있지 않습니다. 코어 상태를 확인한 뒤 다시 시도하십시오.",
-        "installedProxyRestored": "서비스가 설치되었고 코어가 서비스를 통해 실행되며, 시스템 프록시 변경 사항이 적용되었습니다."
+        "installedCoreNotOnService": "서비스는 설치되었지만 코어가 서비스를 통해 실행되고 있지 않습니다. 코어 상태를 확인한 뒤 다시 시도하십시오."
       }
     },
     "externalController": {
@@ -66,17 +63,9 @@
         "address": "외부 컨트롤러 주소",
         "secret": "코어 비밀키"
       },
-      "placeholders": {
-        "address": "필수",
-        "secret": "권장"
-      },
-      "tooltips": {
-        "copy": "클립보드에 복사"
-      },
       "messages": {
         "addressRequired": "컨트롤러 주소는 비워둘 수 없습니다",
         "secretRequired": "비밀키는 비워둘 수 없습니다",
-        "copyFailed": "복사 실패",
         "controllerCopied": "컨트롤러 주소가 클립보드에 복사되었습니다",
         "secretCopied": "비밀키가 클립보드에 복사되었습니다"
       }
@@ -92,9 +81,6 @@
       },
       "actions": {
         "add": "추가"
-      },
-      "messages": {
-        "alwaysIncluded": "항상 포함되는 오리진: {{urls}}"
       },
       "tooltips": {
         "open": "외부 CORS 설정"
@@ -265,7 +251,6 @@
       "layout": {
         "title": "레이아웃 설정",
         "fields": {
-          "preferSystemTitlebar": "시스템 제목 표시줄 사용",
           "trafficGraph": "트래픽 그래프",
           "memoryUsage": "메모리 사용량",
           "proxyGroupIcon": "프록시 그룹 아이콘",
@@ -280,13 +265,11 @@
           "commonTrayIcon": "공용 트레이 아이콘",
           "systemProxyTrayIcon": "시스템 프록시 트레이 아이콘",
           "tunTrayIcon": "TUN 트레이 아이콘",
-          "enableTrayIcon": "트레이 아이콘 사용",
           "enableTraySpeed": "트레이 속도 표시 사용",
           "pauseRenderTrafficStatsOnBlur": "포커스를 잃으면 트래픽 통계 렌더링 일시 중지"
         },
         "tooltips": {
-          "hoverNavigator": "프록시 그룹에 마우스를 올리면 자동으로 해당 그룹으로 전환합니다",
-          "hoverNavigatorDelay": "호버 시 프록시 그룹을 전환하기 전 지연 시간(밀리초)"
+          "hoverNavigator": "프록시 그룹에 마우스를 올리면 자동으로 해당 그룹으로 전환합니다"
         },
         "options": {
           "icon": {
@@ -330,9 +313,7 @@
         "saved": "포트 설정이 저장되었습니다",
         "saveFailed": "포트 설정 저장에 실패했습니다",
         "automaticFallback": "포트 {{oldPort}}이(가) 사용 중이어서 이번 실행은 {{newPort}}을(를) 사용합니다. 설정은 변경되지 않았으며 다음 시작 시 {{oldPort}}을(를) 다시 시도합니다.",
-        "automaticFallbackFailed": "혼합 프록시 포트 자동 전환에 실패했습니다: {{error}}",
-        "portTooLow": "포트는 1000 이상이어야 합니다",
-        "portTooHigh": "포트는 65535 이하여야 합니다"
+        "automaticFallbackFailed": "혼합 프록시 포트 자동 전환에 실패했습니다: {{error}}"
       }
     },
     "clashCore": {
@@ -360,9 +341,6 @@
       },
       "fields": {
         "delay": "경량 모드 자동 진입 지연"
-      },
-      "messages": {
-        "autoEnterHint": "창을 닫으면 {{n}}분 후 자동으로 경량 모드가 활성화됩니다"
       }
     },
     "vergeImport": {
@@ -393,7 +371,6 @@
         "webdav": "WebDAV 백업"
       },
       "actions": {
-        "selectTarget": "백업 대상 선택",
         "backup": "백업",
         "export": "내보내기",
         "exportBackup": "백업 내보내기",
@@ -405,8 +382,7 @@
       },
       "fields": {
         "webdavUrl": "WebDAV 서버 URL",
-        "username": "사용자 이름",
-        "info": "백업은 애플리케이션 데이터 디렉터리에 로컬로 저장됩니다. 아래 목록을 사용해 복원하거나 삭제할 수 있습니다."
+        "username": "사용자 이름"
       },
       "messages": {
         "webdavUrlRequired": "WebDAV URL은 비워둘 수 없습니다",
@@ -436,11 +412,7 @@
         "scheduleHelper": "설정한 간격마다 백그라운드에서 로컬 백업을 만듭니다.",
         "intervalLabel": "백업 주기",
         "changeLabel": "중요한 변경 시 백업",
-        "changeHelper": "전역 확장 구성이나 전역 확장 스크립트가 바뀌면 자동으로 백업합니다.",
-        "options": {
-          "hours": "{{n}}시간마다",
-          "days": "{{n}}일마다"
-        }
+        "changeHelper": "전역 확장 구성이나 전역 확장 스크립트가 바뀌면 자동으로 백업합니다."
       },
       "manual": {
         "title": "수동 백업",
@@ -466,13 +438,6 @@
         "acceptInvalidCerts": "잘못된 인증서 허용",
         "acceptInvalidCertsHelper": "자체 서명 인증서를 쓰는 홈 서버처럼 신뢰하는 서버에만 사용하세요.",
         "certificateRejected": "서버 인증서를 확인할 수 없습니다. 자체 서명 인증서를 쓰는 본인 서버라면 '잘못된 인증서 허용'을 켜고 저장하세요."
-      },
-      "table": {
-        "filename": "파일명",
-        "backupTime": "백업 시간",
-        "actions": "작업",
-        "noBackups": "사용 가능한 백업이 없습니다",
-        "rowsPerPage": "페이지당 행 수"
       },
       "folder": {
         "title": "백업 폴더",
@@ -530,16 +495,6 @@
       "actions": {
         "goToRelease": "릴리스 페이지로 이동",
         "update": "업데이트"
-      },
-      "messages": {
-        "available": "새 버전을 사용할 수 있습니다"
-      },
-      "alerts": {
-        "note": "참고",
-        "tip": "팁",
-        "important": "중요",
-        "warning": "경고",
-        "caution": "주의"
       }
     },
     "sysproxy": {
@@ -548,7 +503,6 @@
         "currentStatus": "현재 시스템 프록시"
       },
       "fields": {
-        "enableStatus": "활성 상태:",
         "serverAddr": "서버 주소: ",
         "pacUrl": "PAC 주소: ",
         "proxyHost": "프록시 호스트",
@@ -698,7 +652,6 @@
         "configError": "DNS 구성 오류:"
       },
       "errors": {
-        "invalid": "잘못된 구성",
         "invalidYaml": "잘못된 YAML 형식"
       }
     },
@@ -747,7 +700,6 @@
     "networkInterface": {
       "title": "네트워크 인터페이스",
       "fields": {
-        "ipAddress": "IP 주소",
         "macAddress": "MAC 주소"
       }
     },
@@ -795,28 +747,19 @@
   "feedback": {
     "errors": {
       "clash": {
-        "configUpdateFailed": "코어 구성을 업데이트하지 못했습니다",
-        "modeUpdateFailed": "프록시 모드를 변경하지 못했습니다",
         "restartFailed": "코어를 재시작하지 못했습니다",
         "startFailed": "코어를 시작하지 못했습니다",
-        "serviceCoreStopped": "서비스에서 실행 중인 코어가 예기치 않게 중지되었습니다",
-        "stopFailed": "코어를 중지하지 못했습니다"
+        "serviceCoreStopped": "서비스에서 실행 중인 코어가 예기치 않게 중지되었습니다"
       },
       "clashService": {
         "installFailed": "서비스를 설치하지 못했습니다",
         "uninstallFailed": "서비스를 제거하지 못했습니다",
         "reinstallFailed": "서비스를 다시 설치하지 못했습니다",
         "repairFailed": "서비스를 복구하지 못했습니다",
-        "sidecarFailed": "Sidecar로 계속하지 못했습니다",
-        "coreAlreadyRunning": "코어를 시작할 수 없습니다. 이미 실행 중인 코어 프로세스가 있습니다. 관련 앱이나 남아 있는 프로세스를 종료한 뒤 다시 시도하세요. 문제가 계속되면 컴퓨터를 다시 시작하세요."
+        "sidecarFailed": "Sidecar로 계속하지 못했습니다"
       },
       "sysproxy": {
-        "privilegeRequired": "시스템 프록시를 설정할 수 없습니다: 권한이 부족하여 macOS가 변경을 거부했습니다. Clash Phoenix 서비스를 설치하십시오. 관리자라면 시스템 설정 → 개인 정보 보호 및 보안의 고급 옵션에서, 시스템 전체 설정에 관리자 암호를 요구하는 설정을 끌 수도 있습니다.",
-        "directFallback": "시스템 프록시 설정에 실패하여 직접 연결로 되돌렸습니다.",
-        "guardStopped": "시스템 프록시 가드가 연속으로 실패하여 중지되었습니다. 시스템 프록시가 더 이상 자동으로 유지되지 않습니다.",
-        "sidecarWhileServiceReady": "시스템 프록시를 설정하지 못했습니다: Clash Phoenix 서비스는 준비되었지만 코어가 아직 Sidecar로 실행 중입니다. 코어를 재시작하면 서비스 모드로 전환됩니다.",
-        "coreNotReady": "코어가 실행 중이 아니어서 시스템 프록시를 켤 수 없습니다. 코어를 시작한 뒤(또는 Clash Phoenix 서비스를 설치/복구한 뒤) 다시 시도하세요.",
-        "systemCallFailed": "Windows 시스템 호출이 실패하여 시스템 프록시를 기록하지 못했습니다. 대개 일시적인 문제이니 다시 시도하세요."
+        "coreNotReady": "코어가 실행 중이 아니어서 시스템 프록시를 켤 수 없습니다. 코어를 시작한 뒤(또는 Clash Phoenix 서비스를 설치/복구한 뒤) 다시 시도하세요."
       }
     },
     "notifications": {
@@ -833,9 +776,6 @@
         "appDataNotOwned": "서비스가 코어 시작을 거부했습니다. 디스크상의 앱 데이터 폴더 소유자가 현재 계정이 아닙니다(홈 폴더가 외장 드라이브에 있을 때 흔히 발생). 서비스를 복구해도 해결되지 않습니다. 터미널에서 다음 명령을 실행한 후 앱을 다시 시작하세요:",
         "installSuccess": "서비스가 설치되었습니다",
         "permissionFallback": "{{reason}} 일반 모드(Sidecar)로 전환했습니다. TUN에는 관리자 권한이 필요합니다. 안내에 따라 수정 후 서비스를 다시 설치하거나, 서비스 설치 없이 앱을 관리자 권한으로 실행하세요.",
-        "permissionWritableReason": "일반 계정이 코어 파일이나 상위 폴더를 수정할 수 있어 서비스가 높은 권한으로 실행하는 것을 거부했습니다.",
-        "permissionRejectedReason": "서비스가 코어 파일과 폴더를 높은 권한으로 안전하게 실행할 수 있는지 확인하지 못했습니다.",
-        "permissionRepairGuide": "해결 방법 보기",
         "sidecarFallback": "서비스가 코어를 시작하지 못해 Sidecar 모드로 계속 실행합니다. 서비스는 여전히 사용할 수 없습니다.",
         "uninstallSuccess": "서비스가 제거되었습니다"
       },
@@ -847,7 +787,6 @@
   },
   "statuses": {
     "clash": {
-      "stopping": "코어 중지 중...",
       "restarting": "코어 재시작 중..."
     },
     "clashService": {
@@ -859,7 +798,6 @@
     "placeholder": "설정 검색",
     "clear": "검색 지우기",
     "back": "결과로 돌아가기",
-    "results": "검색 결과",
     "empty": "설정을 찾을 수 없습니다"
   }
 }

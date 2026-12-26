@@ -2,6 +2,7 @@ mod construction;
 mod error;
 mod import;
 pub mod selected_nodes;
+pub mod subscription;
 mod subscription_schedule;
 
 pub use construction::{CompanionKind, RemoteProfileRefresh};

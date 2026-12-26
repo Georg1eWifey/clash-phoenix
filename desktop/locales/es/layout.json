@@ -23,8 +23,6 @@
       }
     },
     "serviceMigration": {
-      "locationRefusedMessage": "El servicio no puede iniciar el núcleo porque su ruta de instalación o los permisos del directorio no superaron una comprobación de seguridad. Reinstale el servicio para restaurar sus archivos y permisos e inténtelo de nuevo. Windows puede solicitar autorización de administrador.",
-      "notAutoStartedMessage": "El tipo de inicio del servicio de Clash Phoenix se cambió a Manual o Deshabilitado (a menudo por herramientas de optimización), por lo que ya no se inicia con Windows; esta sesión usa Sidecar. Reinstale el servicio para restaurar el inicio automático. Windows puede solicitar autorización de administrador.",
       "title": "Se requiere actualizar el servicio",
       "message": "La versión del servicio de Clash Phoenix no coincide con la requerida por esta aplicación. Elija Reinstalar servicio para desinstalar el servicio actual e instalar la versión requerida, o continúe con Sidecar durante esta sesión.",
       "checkingMessage": "Comprobando el estado del servicio del sistema y el modo de ejecución actual. Espere…",
@@ -32,24 +30,9 @@
       "reinstall": "Reinstalar servicio",
       "repair": "Reparar servicio",
       "continueSidecar": "Continuar con Sidecar",
-      "success": "El servicio de Clash Phoenix se actualizó correctamente",
-      "errors": {
-        "actionFailed": "La operación del servicio falló",
-        "stateRefreshFailed": "No se pudo actualizar el estado del servicio",
-        "restartFailed": "No se pudo reiniciar el núcleo",
-        "revalidationFailed": "No se pudo actualizar el estado de ejecución",
-        "sidecarFailed": "No se pudo continuar con Sidecar"
-      }
+      "success": "El servicio de Clash Phoenix se actualizó correctamente"
     },
     "sysproxyPrivilege": {
-      "title": "No se pudo configurar el proxy del sistema",
-      "message": "macOS rechazó el cambio por falta de permisos. Al instalar el servicio de Clash Phoenix, este aplicará los cambios de proxy como administrador y este aviso no volverá a aparecer.",
-      "serviceReadyMessage": "El servicio de Clash Phoenix está listo, pero el núcleo sigue ejecutándose como sidecar, por eso se rechazó la configuración del proxy. Cambiar al modo servicio lo resuelve sin reinstalar.",
-      "alternative": "Otra opción: desactiva «requerir contraseña de administrador para acceder a los ajustes de todo el sistema» en Ajustes del Sistema → Privacidad y seguridad → Avanzado.",
-      "later": "Más tarde",
-      "installing": "Instalando el servicio del sistema. Puede pedir una contraseña de administrador.",
-      "restarting": "Servicio instalado. Reiniciando el núcleo a través de él…",
-      "applying": "Aplicando tu cambio de proxy del sistema…",
       "tunTitle": "El modo TUN necesita el servicio del sistema",
       "tunMessage": "El modo TUN necesita el servicio del sistema de Clash Phoenix para gestionar el tráfico de red. Una vez instalado, se activará el modo TUN por ti."
     }

@@ -85,9 +85,7 @@
         "unknown": "未知"
       },
       "errors": {
-        "load": "取得 IP 資訊失敗",
-        "loadWithDetails": "取得 IP 資訊失敗：{{message}}",
-        "noServices": "目前沒有可用的 IP 偵測服務"
+        "load": "取得 IP 資訊失敗"
       }
     },
     "currentProxy": {
@@ -135,12 +133,10 @@
       "patterns": {
         "minutes": "{{time}} 分"
       },
-      "unknownTime": "未知時間",
       "chartStyles": {
         "smooth": "平滑",
         "linear": "線性"
-      },
-      "diagnostics": "資料點：{{points}} | 壓縮後：{{compressed}} | 影格率：{{fps}}"
+      }
     },
     "clashMode": {
       "errors": {

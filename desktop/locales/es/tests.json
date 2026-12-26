@@ -3,7 +3,6 @@
     "actions": {
       "testAll": "Probar todo"
     },
-    "title": "Prueba",
     "description": "Sitios comprobados por la página de Prueba y la tarjeta de prueba en Inicio"
   },
   "components": {
@@ -20,15 +19,11 @@
         "edit": "Editar prueba"
       },
       "fields": {
-        "url": "URL de prueba",
         "icon": "Icono (URL o SVG, opcional)"
       },
       "errors": {
         "nameRequired": "Introduce un nombre",
-        "urlRequired": "Introduce una URL de prueba",
-        "invalidSvg": "El icono no es un SVG válido",
-        "uidMissing": "Falta el identificador del elemento de prueba",
-        "saveFailed": "No se pudo guardar el elemento de prueba"
+        "urlRequired": "Introduce una URL de prueba"
       }
     }
   },
@@ -51,11 +46,6 @@
     "page": {
       "actions": {
         "testing": "Probando..."
-      },
-      "empty": "No unlock test items",
-      "messages": {
-        "detectionFailedWithName": "Fallo en la detección para {{name}}",
-        "detectionTimeout": "Detection timeout or failed"
       },
       "title": "Prueba de desbloqueo",
       "summary": "{{count}} de {{total}} disponibles"

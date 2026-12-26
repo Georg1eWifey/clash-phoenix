@@ -11,8 +11,8 @@ use crate::{
 };
 use anyhow::{Context as _, Result};
 use parking_lot::Mutex;
+use phoenix_config_render::dns_policy::{DnsOverrideState, ProfileDnsSettings, dns_override_source};
 use phoenix_config_render::{ChainItem, RenderChain, RenderProfile, RenderSettings, RenderedConfig, ResultLog, render};
-use phoenix_dns_policy::{DnsOverrideState, ProfileDnsSettings, dns_override_source};
 use serde_yaml_ng::Mapping;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -194,12 +194,12 @@ impl KeysNotice {
     }
 }
 
-pub(crate) fn take_discarded_keys_notice() -> Option<String> {
-    DISCARDED_KEYS_NOTICE.take()
+pub(crate) fn take_discarded_keys_notice() -> Option<std::string::String> {
+    DISCARDED_KEYS_NOTICE.take().map(Into::into)
 }
 
-pub(crate) fn take_retired_keys_notice() -> Option<String> {
-    RETIRED_KEYS_NOTICE.take()
+pub(crate) fn take_retired_keys_notice() -> Option<std::string::String> {
+    RETIRED_KEYS_NOTICE.take().map(Into::into)
 }
 
 async fn read_dns_settings(enabled: bool) -> Option<Mapping> {

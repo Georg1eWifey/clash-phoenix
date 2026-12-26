@@ -9,7 +9,7 @@ use crate::{
     utils::help,
 };
 use phoenix_logging::{Type, logging, logging_error};
-use phoenix_subscription::decode_subscription_link;
+use phoenix_profile::subscription::decode_subscription_link;
 
 pub(super) async fn resolve_scheme(param: &str) -> Result<()> {
     let param_str = if param.starts_with("[") && param.len() > 4 {

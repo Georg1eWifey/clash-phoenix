@@ -19,10 +19,6 @@
   "feedback": {
     "notifications": {
       "provider": {
-        "updateSuccess": "{{name}} успешно обновлён",
-        "updateFailed": "Не удалось обновить {{name}}: {{message}}",
-        "genericError": "Ошибка обновления: {{message}}",
-        "none": "Нет доступных провайдеров для обновления",
         "allUpdated": "Все провайдеры успешно обновлены"
       }
     }

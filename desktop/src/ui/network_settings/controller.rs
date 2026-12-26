@@ -1,360 +1,244 @@
-use gpui::{App, ClipboardItem, Context, Div, ParentElement as _, Styled as _, Window, div, px};
-use gpui_component::{Disableable as _, Sizable as _, input::Input};
+use gpui::{Context, Div, IntoElement as _, ParentElement as _, SharedString, Styled as _, Window};
+use gpui_component::{Disableable as _, button::ButtonVariants as _};
 use serde_yaml_ng::{Mapping, Value};
 
-use crate::config::IVerge;
-use crate::ui::kit::{self, tr};
-
-use super::fields::{self, Draft, Field, Queue};
+use super::form::{Editable, SectionForm, TextInput};
 use super::model::{ControllerDraft, CorsDraft};
 use super::validation::normalize_controller_address;
-use super::widgets::{card_title, field_block, ghost_button, mono_badge, setting_row};
-use super::{NetworkSettings, SaveState, Snapshot};
+use super::widgets::{card_title, copy_button, delete_button, field_block, mono_badge, setting};
+use super::{NetworkSettings, Snapshot};
+use crate::config::IVerge;
+use crate::ui::{kit, locale::t};
 
 pub(super) struct State {
-    enabled: Draft<bool>,
-    address: Field,
-    secret: Field,
-    saving: bool,
-    allow_private: Draft<bool>,
-    origins: Draft<Vec<String>>,
-    new_origin: Field,
-    saving_cors: bool,
+    pub(super) form: SectionForm<ControllerDraft>,
+    address: TextInput,
+    secret: TextInput,
+    pub(super) cors: SectionForm<CorsDraft>,
+    /// The origin being typed.
+    pub(super) entry: SectionForm<String>,
+    origin: TextInput,
 }
 
 impl State {
-    pub(super) fn new(queue: &Queue, window: &mut Window, cx: &mut Context<NetworkSettings>) -> Self {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<NetworkSettings>) -> Self {
+        let mut form = SectionForm::new("controller", ControllerDraft::default(), |view| {
+            &mut view.controller.form
+        });
+        let mut entry = SectionForm::new("cors-origin", String::new(), |view| &mut view.controller.entry);
+        let placeholder = crate::constants::network::DEFAULT_EXTERNAL_CONTROLLER;
         Self {
-            enabled: Draft::default(),
-            address: fields::input(
-                queue,
-                crate::constants::network::DEFAULT_EXTERNAL_CONTROLLER,
-                window,
-                cx,
-            ),
-            secret: fields::secret(queue, window, cx),
-            saving: false,
-            allow_private: Draft::default(),
-            origins: Draft::default(),
-            new_origin: fields::input(queue, "https://yacd.metacubex.one", window, cx),
-            saving_cors: false,
-        }
-    }
-
-    pub(super) fn apply(&mut self, snap: &Snapshot, cx: &App) {
-        let draft = ControllerDraft::from_configs(&snap.verge, &snap.clash.0, &snap.info);
-        self.enabled.sync(draft.enabled);
-        self.address.sync(draft.address, cx);
-        self.secret.sync(draft.secret, cx);
-        let cors = CorsDraft::from_mapping(snap.effective("external-controller-cors"));
-        self.allow_private.sync(cors.allow_private_network);
-        self.origins.sync(cors.allow_origins);
-    }
-
-    fn dirty(&self, cx: &App) -> bool {
-        self.enabled.dirty() || self.address.dirty(cx) || self.secret.dirty(cx)
-    }
-
-    fn discard(&mut self, cx: &App) {
-        self.enabled.reset();
-        self.address.reset(cx);
-        self.secret.reset(cx);
-    }
-
-    fn invalid(&self, cx: &App) -> Option<String> {
-        if !self.enabled.value {
-            return None;
-        }
-        let address = self.address.trimmed(cx);
-        if address.is_empty() {
-            return Some(tr(
-                "settings.sections.externalController.messages.addressRequired",
-                "Controller address cannot be empty",
-            ));
-        }
-        if normalize_controller_address(&address).is_none() {
-            return Some("Enter an address such as 127.0.0.1:9097".to_owned());
-        }
-        self.secret.trimmed(cx).is_empty().then(|| {
-            tr(
-                "settings.sections.externalController.messages.secretRequired",
-                "Secret cannot be empty",
-            )
-        })
-    }
-
-    pub(super) fn save_state(&self, cx: &App) -> SaveState {
-        SaveState {
-            id: "controller-save",
-            dirty: self.dirty(cx),
-            busy: self.saving,
-            error: self.invalid(cx),
-            discard: |this, cx| this.controller.discard(cx),
-            save: NetworkSettings::save_controller,
-        }
-    }
-
-    pub(super) fn cors_save_state(&self) -> SaveState {
-        SaveState {
-            id: "cors-save",
-            dirty: self.allow_private.dirty() || self.origins.dirty(),
-            busy: self.saving_cors,
-            error: None,
-            discard: |this, _| {
-                this.controller.allow_private.reset();
-                this.controller.origins.reset();
-            },
-            save: NetworkSettings::save_cors,
+            address: form.line(placeholder, |controller| &mut controller.address, window, cx),
+            secret: form.secret(|controller| &mut controller.secret, window, cx),
+            form,
+            cors: SectionForm::new("cors", CorsDraft::default(), |view| &mut view.controller.cors),
+            origin: entry.line("https://yacd.metacubex.one", |origin| origin, window, cx),
+            entry,
         }
     }
 }
 
-fn copy(label: &'static str, text: String, notice: String) -> gpui_component::button::Button {
-    ghost_button(label, tr("shared.actions.copy", "Copy"))
-        .disabled(text.is_empty())
-        .on_click(move |_, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-            kit::notice(notice.clone());
-        })
+impl Editable for ControllerDraft {
+    fn load(snap: &Snapshot) -> Self {
+        Self::from_configs(&snap.verge, &snap.clash.0, &snap.info)
+    }
+
+    fn invalid(&self, _: &Self) -> Option<SharedString> {
+        if !self.enabled {
+            None
+        } else if self.address.is_empty() {
+            Some(t!("settings.sections.externalController.messages.addressRequired"))
+        } else if normalize_controller_address(&self.address).is_none() {
+            Some("Enter an address such as 127.0.0.1:9097".into())
+        } else {
+            self.secret
+                .is_empty()
+                .then(|| t!("settings.sections.externalController.messages.secretRequired"))
+        }
+    }
+
+    fn save(view: &mut NetworkSettings, cx: &mut Context<NetworkSettings>) {
+        let form = &view.controller.form;
+        let (draft, saved) = (form.value(), form.saved());
+        let verge = (draft.enabled != saved.enabled).then(|| IVerge {
+            enable_external_controller: Some(draft.enabled),
+            ..IVerge::default()
+        });
+        let mut patch = Mapping::new();
+        // The switch alone turns the listener off, so the address is kept for the next time and
+        // edits made before switching off are not saved.
+        let mut stored = Self {
+            enabled: draft.enabled,
+            ..saved.clone()
+        };
+        if draft.enabled {
+            stored.address = normalize_controller_address(&draft.address).unwrap_or_default();
+            stored.secret.clone_from(&draft.secret);
+            let current = view.snap.clash.0.get("external-controller").and_then(Value::as_str);
+            if current != Some(stored.address.as_str()) {
+                patch.insert("external-controller".into(), stored.address.clone().into());
+            }
+            if draft.secret != saved.secret {
+                patch.insert("secret".into(), stored.secret.clone().into());
+            }
+        }
+        form.write(
+            async move {
+                if let Some(verge) = verge {
+                    crate::feat::patch_verge_config(verge).await?;
+                }
+                if !patch.is_empty() {
+                    crate::feat::patch_clash(&patch).await?;
+                }
+                Ok(())
+            },
+            |view, result, _| match result {
+                Ok(()) => {
+                    view.controller.form.show(stored);
+                    kit::notice(t!("shared.feedback.notifications.common.saveSuccess"));
+                }
+                Err(err) => kit::error(format!(
+                    "{}: {err}",
+                    t!("shared.feedback.notifications.common.saveFailed")
+                )),
+            },
+            cx,
+        );
+    }
+}
+
+impl Editable for CorsDraft {
+    fn load(snap: &Snapshot) -> Self {
+        Self::from_mapping(snap.effective("external-controller-cors"))
+    }
+
+    fn save(view: &mut NetworkSettings, cx: &mut Context<NetworkSettings>) {
+        let form = &view.controller.cors;
+        let mut patch = Mapping::new();
+        patch.insert("external-controller-cors".into(), form.value().to_mapping().into());
+        form.write_as(
+            form.value().clone(),
+            async move {
+                crate::feat::patch_clash(&patch).await?;
+                crate::feat::restart_core().await?;
+                Ok(())
+            },
+            cx,
+        );
+    }
 }
 
 impl NetworkSettings {
     pub(super) fn render_controller(&self, cx: &Context<Self>) -> Div {
         let state = &self.controller;
-        let saving = state.saving;
-        let enabled = state.enabled.value;
+        let draft = state.form.value();
+        let disabled = state.form.busy() || !draft.enabled;
+        let enable = state.form.switch(
+            "controller-enable",
+            draft.enabled,
+            false,
+            |controller, on| controller.enabled = on,
+            cx,
+        );
         kit::card(cx)
             .child(card_title(
-                tr("settings.sections.externalController.title", "External Controller"),
+                t!("settings.sections.externalController.title"),
                 Some("Lets dashboards and other tools manage the core over HTTP. Saving restarts the core.".into()),
                 None,
                 cx,
             ))
-            .child(Self::flag_row(
-                "controller-enable",
-                tr(
-                    "settings.sections.externalController.fields.enable",
-                    "Enable External Controller",
-                ),
+            .child(setting(
+                t!("settings.sections.externalController.fields.enable"),
                 None,
-                enabled,
-                saving,
-                |this| &mut this.controller.enabled,
+                enable,
                 cx,
             ))
-            .child(setting_row(
-                tr(
-                    "settings.sections.externalController.fields.address",
-                    "External Controller",
-                ),
+            .child(setting(
+                t!("settings.sections.externalController.fields.address"),
                 None,
-                kit::row()
-                    .child(
-                        div()
-                            .w(px(220.))
-                            .child(Input::new(&state.address.input).small().disabled(saving || !enabled)),
-                    )
-                    .child(copy(
-                        "controller-copy-address",
-                        state.address.trimmed(cx),
-                        tr(
-                            "settings.sections.externalController.messages.controllerCopied",
-                            "Controller address copied to clipboard",
-                        ),
-                    )),
+                kit::row().child(state.address.sized(220., disabled)).child(copy_button(
+                    "controller-copy-address",
+                    draft.address.clone(),
+                    t!("settings.sections.externalController.messages.controllerCopied"),
+                )),
                 cx,
             ))
-            .child(setting_row(
-                tr("settings.sections.externalController.fields.secret", "Core Secret"),
+            .child(setting(
+                t!("settings.sections.externalController.fields.secret"),
                 None,
-                kit::row()
-                    .child(
-                        div().w(px(220.)).child(
-                            Input::new(&state.secret.input)
-                                .small()
-                                .mask_toggle()
-                                .disabled(saving || !enabled),
-                        ),
-                    )
-                    .child(copy(
-                        "controller-copy-secret",
-                        state.secret.trimmed(cx),
-                        tr(
-                            "settings.sections.externalController.messages.secretCopied",
-                            "Secret copied to clipboard",
-                        ),
-                    )),
+                kit::row().child(state.secret.sized(220., disabled)).child(copy_button(
+                    "controller-copy-secret",
+                    draft.secret.clone(),
+                    t!("settings.sections.externalController.messages.secretCopied"),
+                )),
                 cx,
             ))
     }
 
     pub(super) fn cors_card(&self, cx: &Context<Self>) -> Div {
-        let state = &self.controller;
-        let saving = state.saving_cors;
-        let origins = state.origins.value.iter().enumerate().map(|(index, origin)| {
+        let form = &self.controller.cors;
+        let saving = form.busy();
+        let origins = form.value().allow_origins.iter().enumerate().map(|(index, origin)| {
             kit::row()
                 .justify_between()
                 .child(mono_badge(origin.clone(), cx))
                 .child(
-                    ghost_button(("cors-remove", index), tr("shared.actions.delete", "Delete"))
+                    delete_button(("cors-remove", index))
                         .disabled(saving)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.controller.origins.value.remove(index);
+                            this.controller.cors.edit(|cors| {
+                                cors.allow_origins.remove(index);
+                            });
                             cx.notify();
                         })),
                 )
         });
-        let origins: Vec<_> = origins.collect();
+        let add = kit::button("cors-add", t!("settings.sections.externalCors.actions.add"))
+            .ghost()
+            .disabled(saving)
+            .on_click(cx.listener(|this, _, _, cx| this.add_cors_origin(cx)));
         kit::card(cx)
             .child(card_title(
-                tr("settings.sections.externalCors.title", "External Cors Configuration"),
+                t!("settings.sections.externalCors.title"),
                 Some("Browser origins allowed to call the controller. Saving restarts the core.".into()),
                 None,
                 cx,
             ))
-            .child(Self::flag_row(
-                "cors-private",
-                tr(
-                    "settings.sections.externalCors.fields.allowPrivateNetwork",
-                    "Allow private network access",
-                ),
+            .child(setting(
+                t!("settings.sections.externalCors.fields.allowPrivateNetwork"),
                 None,
-                state.allow_private.value,
-                saving,
-                |this| &mut this.controller.allow_private,
+                form.switch(
+                    "cors-private",
+                    form.value().allow_private_network,
+                    false,
+                    |cors, on| cors.allow_private_network = on,
+                    cx,
+                ),
                 cx,
             ))
             .child(field_block(
-                tr(
-                    "settings.sections.externalCors.fields.allowedOrigins",
-                    "Allowed Origins",
-                ),
+                t!("settings.sections.externalCors.fields.allowedOrigins"),
                 None,
-                kit::column().gap_1().children(origins).child(
-                    kit::row()
-                        .child(
-                            div()
-                                .flex_1()
-                                .child(Input::new(&state.new_origin.input).small().disabled(saving)),
-                        )
-                        .child(
-                            ghost_button("cors-add", tr("settings.sections.externalCors.actions.add", "Add"))
-                                .disabled(saving)
-                                .on_click(cx.listener(|this, _, _, cx| this.add_cors_origin(cx))),
-                        ),
-                ),
+                kit::column()
+                    .gap_1()
+                    .children(origins)
+                    .child(kit::row().child(self.controller.origin.fill(saving)).child(add))
+                    .into_any_element(),
                 cx,
             ))
     }
 
     pub(super) fn add_cors_origin(&mut self, cx: &mut Context<Self>) {
-        let origin = self.controller.new_origin.trimmed(cx);
+        let state = &mut self.controller;
+        let origin = state.entry.value().clone();
         // The core also accepts `*` for any origin.
-        let valid = origin == "*" || url::Url::parse(&origin).is_ok_and(|url| url.has_host());
-        if !valid {
-            kit::error(tr(
-                "settings.sections.externalCors.placeholders.origin",
-                "Please enter a valid url",
-            ));
-            return;
+        if origin != "*" && !url::Url::parse(&origin).is_ok_and(|url| url.has_host()) {
+            return kit::error(t!("settings.sections.externalCors.placeholders.origin"));
         }
-        if !self.controller.origins.value.contains(&origin) {
-            self.controller.origins.value.push(origin);
+        if !state.cors.value().allow_origins.contains(&origin) {
+            state.cors.edit(|cors| cors.allow_origins.push(origin));
         }
-        self.controller.new_origin.set("", cx);
-        cx.notify();
-    }
-
-    fn save_controller(&mut self, cx: &mut Context<Self>) {
-        let state = &self.controller;
-        if let Some(error) = state.invalid(cx) {
-            kit::error(error);
-            return;
-        }
-        let enable = state.enabled.value;
-        let verge = state.enabled.dirty().then(|| IVerge {
-            enable_external_controller: Some(enable),
-            ..IVerge::default()
-        });
-        let address = normalize_controller_address(&state.address.trimmed(cx)).unwrap_or_default();
-        let secret = state.secret.trimmed(cx);
-        let mut patch = Mapping::new();
-        // The switch alone turns the listener off, so the address is kept for the next time.
-        if enable {
-            if self.snap.clash.0.get("external-controller").and_then(Value::as_str) != Some(address.as_str()) {
-                patch.insert("external-controller".into(), address.clone().into());
-            }
-            if state.secret.dirty(cx) {
-                patch.insert("secret".into(), secret.clone().into());
-            }
-        }
-        self.controller.saving = true;
-        kit::run(
-            cx,
-            async move {
-                if let Some(verge) = verge {
-                    crate::cmd::patch_verge_config(verge).await?;
-                }
-                if !patch.is_empty() {
-                    crate::cmd::patch_clash_config(patch).await?;
-                }
-                Ok(())
-            },
-            move |this, result, cx| {
-                this.controller.saving = false;
-                match result {
-                    Ok(()) => {
-                        if enable {
-                            this.controller.address.set(address, cx);
-                            this.controller.secret.set(secret, cx);
-                        } else {
-                            // Edits made before switching off are not saved.
-                            this.controller.address.reset(cx);
-                            this.controller.secret.reset(cx);
-                        }
-                        kit::notice(tr(
-                            "shared.feedback.notifications.common.saveSuccess",
-                            "Saved Successfully",
-                        ));
-                    }
-                    Err(err) => kit::error(format!(
-                        "{}: {err}",
-                        tr("shared.feedback.notifications.common.saveFailed", "Failed to save")
-                    )),
-                }
-                this.refresh(cx);
-            },
-        );
-        cx.notify();
-    }
-
-    fn save_cors(&mut self, cx: &mut Context<Self>) {
-        let cors = CorsDraft {
-            allow_private_network: self.controller.allow_private.value,
-            allow_origins: self.controller.origins.value.clone(),
-        };
-        let mut patch = Mapping::new();
-        patch.insert("external-controller-cors".into(), cors.to_mapping().into());
-        self.controller.saving_cors = true;
-        kit::run(
-            cx,
-            async move {
-                crate::cmd::patch_clash_config(patch).await?;
-                crate::cmd::restart_core().await?;
-                Ok(())
-            },
-            |this, result, cx| {
-                this.controller.saving_cors = false;
-                match result {
-                    Ok(()) => kit::notice(tr(
-                        "shared.feedback.notifications.common.saveSuccess",
-                        "Saved Successfully",
-                    )),
-                    Err(err) => kit::error(err),
-                }
-                this.refresh(cx);
-            },
-        );
+        state.entry.show(String::new());
         cx.notify();
     }
 }

@@ -1,6 +1,6 @@
 use super::{Config, IProfiles, read_profile_item_file, runtime::IRuntime};
 use anyhow::{Context as _, Result, ensure};
-use phoenix_draft::SharedDraft;
+use phoenix_task::draft::SharedDraft;
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::{Mapping, Value};
 use std::collections::{BTreeMap, HashSet};

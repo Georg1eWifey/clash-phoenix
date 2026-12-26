@@ -9,7 +9,6 @@
     },
     "batch": {
       "actions": {
-        "delete": "刪除選取訂閱",
         "selectAll": "全選",
         "deselectAll": "取消選取",
         "done": "完成"
@@ -45,8 +44,6 @@
       "notifications": {
         "importRetry": "訂閱匯入失敗，嘗試使用 Clash 代理匯入",
         "importFail": "使用 Clash 代理匯入訂閱也失敗",
-        "importNeedsRefresh": "Profile imported but may need manual refresh",
-        "importSuccess": "Profile imported successfully, please restart if not visible",
         "profileSwitched": "訂閱已切換",
         "profileReactivated": "訂閱已啟用",
         "switchBusy": "正在切換配置，請稍後重試",
@@ -56,9 +53,7 @@
         "updateAllSuccess": "已更新訂閱：{{count}}"
       },
       "notices": {
-        "forceRefreshCompleted": "Force refresh completed",
         "discardedKeys": "擴充設定或腳本寫入了由應用程式設定接管的欄位 {{keys}}，這些值已被捨棄",
-        "emergencyRefreshFailed": "Emergency refresh failed: {{message}}",
         "savedWhileOff": "已儲存，開啟後生效。",
         "retiredKeys": "擴充設定中的 {{keys}} 已不再生效，請改用訂閱上的「編輯規則」「編輯節點」或「編輯代理組」。"
       },
@@ -143,7 +138,6 @@
         "local": "本機"
       },
       "errors": {
-        "typeRequired": "請選擇訂閱類型",
         "urlRequired": "請輸入訂閱連結",
         "uidMissing": "缺少訂閱識別碼",
         "saveFailed": "儲存訂閱失敗",
@@ -216,9 +210,6 @@
     "editor": {
       "actions": {
         "format": "格式化文件"
-      },
-      "messages": {
-        "readOnly": "無法在唯讀模式下編輯"
       },
       "enhance": {
         "globalMerge": "對所有訂閱生效，在應用程式設定之後合併；後續的全域腳本、訂閱擴充設定和訂閱腳本仍可修改結果。",

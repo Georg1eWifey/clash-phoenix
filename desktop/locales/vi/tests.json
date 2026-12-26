@@ -3,7 +3,6 @@
     "actions": {
       "testAll": "Kiểm tra tất cả"
     },
-    "title": "Kiểm tra",
     "description": "Các trang được kiểm tra bởi trang Kiểm tra và thẻ kiểm tra ở Trang chủ"
   },
   "components": {
@@ -20,15 +19,11 @@
         "edit": "Sửa mục kiểm tra"
       },
       "fields": {
-        "url": "URL kiểm tra",
         "icon": "Biểu tượng (URL hoặc SVG, tùy chọn)"
       },
       "errors": {
         "nameRequired": "Hãy nhập tên",
-        "urlRequired": "Hãy nhập URL kiểm tra",
-        "invalidSvg": "Biểu tượng không phải SVG hợp lệ",
-        "uidMissing": "Thiếu mã định danh của mục kiểm tra",
-        "saveFailed": "Không lưu được mục kiểm tra"
+        "urlRequired": "Hãy nhập URL kiểm tra"
       }
     }
   },
@@ -51,11 +46,6 @@
     "page": {
       "actions": {
         "testing": "Đang kiểm tra..."
-      },
-      "empty": "Không có mục kiểm tra mở khoá",
-      "messages": {
-        "detectionFailedWithName": "Kiểm tra thất bại với {{name}}",
-        "detectionTimeout": "Kiểm tra quá thời gian hoặc thất bại"
       },
       "title": "Kiểm tra mở khoá",
       "summary": "{{count}}/{{total}} khả dụng"

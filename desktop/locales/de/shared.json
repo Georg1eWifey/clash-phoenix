@@ -7,13 +7,11 @@
     "delete": "Löschen",
     "edit": "Bearbeiten",
     "new": "Neu",
-    "enable": "Aktivieren",
     "upgrade": "Kern aktualisieren",
     "restart": "Kern neustarten",
     "resetToDefault": "Auf Standardwerte zurücksetzen",
     "refresh": "Aktualisieren",
     "retry": "Erneut versuchen",
-    "refreshPage": "Seite neu laden",
     "showDetails": "Details anzeigen",
     "hideDetails": "Details ausblenden",
     "listView": "Listenansicht",
@@ -32,7 +30,6 @@
   "labels": {
     "updateAt": "Aktualisiert am",
     "timeout": "Zeitlimit",
-    "icon": "Symbol",
     "name": "Name",
     "readOnly": "Schreibgeschützt",
     "expireTime": "Ablaufzeit",
@@ -40,7 +37,6 @@
     "usedTotal": "Verwendet / Gesamt",
     "from": "Von",
     "password": "Passwort",
-    "retryAttempts": "Wiederholungsversuche",
     "downloaded": "Heruntergeladen",
     "uploaded": "Hochgeladen",
     "unsaved": "Ungespeichert"
@@ -48,7 +44,6 @@
   "statuses": {
     "enabled": "Aktiviert",
     "disabled": "Deaktiviert",
-    "saving": "Wird gespeichert...",
     "empty": "Leer",
     "loading": "Wird geladen...",
     "unsaved": "Ungespeicherte Änderungen",
@@ -86,19 +81,7 @@
   },
   "feedback": {
     "errors": {
-      "unexpected": "Etwas ist schiefgelaufen",
-      "label": "Fehler",
-      "unknown": "Unbekannter Fehler",
-      "details": "Fehlerdetails",
-      "stack": "Fehler-Stack",
-      "trafficUnavailable": "Traffic-Daten nicht verfügbar",
-      "operationFailed": "Der Vorgang ist fehlgeschlagen",
-      "trafficStats": "Fehler in der Datenverkehrsstatistik",
-      "trafficStatsDescription": "In der Datenverkehrsstatistik ist ein Fehler aufgetreten; sie wurde deaktiviert, um Abstürze zu vermeiden."
-    },
-    "notices": {
-      "raw": "{{message}}",
-      "prefixedRaw": "{{prefix}} {{message}}"
+      "label": "Fehler"
     },
     "notifications": {
       "importSuccess": "Abonnement erfolgreich importiert",
@@ -110,8 +93,7 @@
       "common": {
         "copySuccess": "Kopieren erfolgreich",
         "saveSuccess": "Konfiguration erfolgreich gespeichert",
-        "saveFailed": "Konfiguration konnte nicht gespeichert werden",
-        "refreshFailed": "Aktualisierung fehlgeschlagen"
+        "saveFailed": "Konfiguration konnte nicht gespeichert werden"
       }
     },
     "validation": {
@@ -140,7 +122,6 @@
   "filters": {
     "logLevels": {
       "all": "ALL",
-      "debug": "DEBUG",
       "info": "INFO",
       "warn": "WARN",
       "error": "ERROR"

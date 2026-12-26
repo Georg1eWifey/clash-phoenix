@@ -1,17 +1,43 @@
-use crate::config::{Config, IVerge};
-use anyhow::Result;
-use phoenix_draft::SharedDraft;
+use super::FeatResult;
+use crate::{
+    config::{Config, IVerge, mihomo_yaml},
+    core::notification::{self, FailedOperation},
+};
+use anyhow::{Context as _, Result};
 use serde_yaml_ng::Mapping;
 use tokio::sync::MutexGuard;
 
-pub async fn patch_clash(patch: &Mapping) -> Result<()> {
+pub async fn patch_clash(patch: &Mapping) -> FeatResult {
     let config_write = Config::try_lock_config_write()?;
     super::executor::apply(
         &config_write,
         super::executor::Patch::Clash(patch),
         super::effects::clash_effects(patch),
     )
-    .await
+    .await?;
+    Ok(())
+}
+
+/// [`patch_verge`] for a setting the user changed, so that a system proxy failure names the request.
+pub async fn patch_verge_config(patch: IVerge) -> FeatResult {
+    let operation = patch.enable_system_proxy.map(|enable| {
+        if enable {
+            FailedOperation::SystemProxyEnable
+        } else {
+            FailedOperation::SystemProxyDisable
+        }
+    });
+    match operation {
+        Some(operation) => notification::asking_for(operation, Box::pin(patch_verge(&patch, false))).await?,
+        None => patch_verge(&patch, false).await?,
+    }
+    Ok(())
+}
+
+pub async fn runtime_yaml() -> Result<String> {
+    let runtime = Config::runtime().await.latest_arc();
+    let config = runtime.config.as_ref().context("failed to parse config to yaml file")?;
+    mihomo_yaml::serialize_for_export(config).context("failed to convert config to yaml")
 }
 
 /// Apply a patch, then reconcile TUN when its setting changes.
@@ -63,12 +89,6 @@ pub(crate) async fn apply_launch_proxy_choice() -> Result<()> {
 
 fn turns_proxy_off_at_launch(verge: &IVerge) -> bool {
     verge.start_without_system_proxy == Some(true) && verge.enable_system_proxy == Some(true)
-}
-
-pub async fn fetch_verge_config() -> Result<SharedDraft<IVerge>> {
-    let draft = Config::verge().await;
-    let data = draft.data_arc();
-    Ok(data)
 }
 
 #[cfg(test)]
