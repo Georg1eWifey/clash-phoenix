@@ -651,7 +651,7 @@ pub(super) fn header(cx: &Context<Home>) -> Div {
         )
         .child(
             small_icon("manual", "HelpOutlineRounded", t!("home.page.tooltips.manual"), cx)
-                .on_click(|_, _, cx| cx.open_url("https://github.com/Georg1eWifey/clash-phoenix#readme")),
+                .on_click(|_, _, cx| cx.open_url("https://github.com/luminebitten/clash-phoenix#readme")),
         )
         .child(
             small_icon(

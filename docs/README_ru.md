@@ -38,10 +38,10 @@ Clash Phoenix — нативный десктопный клиент для Miho
 
 ## Установка
 
-Скачайте сборку со страницы [Releases](https://github.com/Georg1eWifey/clash-phoenix/releases):
+Скачайте сборку со страницы [Releases](https://github.com/luminebitten/clash-phoenix/releases):
 
 - Windows: `setup.exe` (x64, arm64). Бинарник не подписан, поэтому SmartScreen может ругаться.
-- macOS: новых пакетов пока не будет, но собрать из исходников по-прежнему можно.
+- macOS: `.dmg` (Intel, Apple Silicon). Не прошёл нотаризацию, так что при первом запуске предупредит Gatekeeper.
 - Linux: `.deb` и `.rpm` (x64, arm64, armv7). Сборка под armv7 работает только на Wayland.
 
 Приложение раз в сутки проверяет обновления, скачивает их в фоне и показывает кнопку в боковой панели, когда всё готово к установке. Отключить это можно в Настройках. Linux проверялся в виртуалке под Sway на нативном Wayland. Hyprland и macOS вручную не тестировались.

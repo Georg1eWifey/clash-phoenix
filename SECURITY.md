@@ -2,13 +2,13 @@
 
 ## Supported versions
 
-Only the [latest release](https://github.com/Georg1eWifey/clash-phoenix/releases/latest)
+Only the [latest release](https://github.com/luminebitten/clash-phoenix/releases/latest)
 gets security fixes. Update before reporting, in case the problem is already fixed.
 
 ## Reporting a vulnerability
 
 Please don't open a public issue, pull request or discussion for a vulnerability.
-[Report it privately](https://github.com/Georg1eWifey/clash-phoenix/security/advisories/new)
+[Report it privately](https://github.com/luminebitten/clash-phoenix/security/advisories/new)
 through GitHub instead. Only you and the maintainer can see the report.
 
 Include:
@@ -42,4 +42,4 @@ belongs, report it here.
 
 The Windows builds aren't code signed and the macOS builds aren't notarized. Both are
 known, so the warnings they cause don't need a report. Ordinary bugs go in
-[issues](https://github.com/Georg1eWifey/clash-phoenix/issues).
+[issues](https://github.com/luminebitten/clash-phoenix/issues).

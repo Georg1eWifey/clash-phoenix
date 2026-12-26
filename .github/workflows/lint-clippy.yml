@@ -51,7 +51,6 @@ jobs:
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PACKAGE: ${{ inputs.package }}
-          MACOS_RUNNER: ${{ vars.MACOS_RUNNER }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             git merge-base --is-ancestor "$PR_BASE" HEAD
@@ -65,13 +64,11 @@ jobs:
             args+=(--deep)
           fi
           cargo xtask check scope "${args[@]}" --output "$RUNNER_TEMP/plan.json"
-          # Without MACOS_RUNNER, the macOS lint on Linux is the only check of that code. Hosted macOS
-          # runners often have no capacity, so they must not gate pull requests.
-          jq -r --arg macos "$MACOS_RUNNER" --arg event "$GITHUB_EVENT_NAME" '
-            .matrix |= map(if .os | startswith("macos") then select($macos != "") | .os = $macos else . end) |
+          # Keep MACOS_RUNNER reserved for macOS packaging builds; macos-lint checks macOS code on Linux.
+          jq -r '
+            .matrix |= map(select(.os | startswith("macos") | not)) |
             .desktop as $scope |
-            (["windows-latest", "ubuntu-22.04"] +
-              (if $macos != "" and $event != "pull_request" and $event != "push" then [$macos] else [] end)) as $systems |
+            ["windows-latest", "ubuntu-22.04"] as $systems |
             [$systems[] as $os | ("lint", "test") as $task |
               select($scope == "validate" or $task == "lint" or $os == "windows-latest") |
               {os: $os, task: $task}] as $desktop |

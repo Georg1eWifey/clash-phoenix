@@ -28,6 +28,14 @@ on:
         description: Embed this repository's update feed when it is configured
         type: boolean
         default: false
+      macos_flex:
+        description: Use Blacksmith flex scheduling for macOS builds when applicable
+        type: boolean
+        default: false
+      release_lto:
+        description: Optional CARGO_PROFILE_RELEASE_LTO override (e.g. off for autobuilds)
+        type: string
+        default: ''
     secrets:
       APPLE_CERTIFICATE:
         required: false
@@ -77,6 +85,7 @@ jobs:
           ENDPOINT: ${{ vars.CVR_UPDATE_ENDPOINT }}
           # Opt-in: set MACOS_RUNNER to the label of a runner that is reliably available.
           MACOS_RUNNER: ${{ vars.MACOS_RUNNER }}
+          MACOS_FLEX: ${{ inputs.macos_flex }}
           PRIVATE: ${{ github.event.repository.private }}
         run: |
           entries=()
@@ -112,8 +121,12 @@ jobs:
             else
               macos_name="apple-darwin"
             fi
+            macos_os="$MACOS_RUNNER"
+            if [[ "$MACOS_FLEX" == true && "$macos_os" == blacksmith-* && "$macos_os" != *';scheduling='* ]]; then
+              macos_os+=';scheduling=flex'
+            fi
             macos_rust_targets="$(IFS=,; echo "${macos_targets[*]}")"
-            entries+=("{\"name\":\"$macos_name\",\"os\":\"$MACOS_RUNNER\",\"targets\":\"${macos_targets[*]}\",\"rust_targets\":\"$macos_rust_targets\"}")
+            entries+=("{\"name\":\"$macos_name\",\"os\":\"$macos_os\",\"targets\":\"${macos_targets[*]}\",\"rust_targets\":\"$macos_rust_targets\"}")
           fi
           if (( ${#entries[@]} == 0 )); then
             echo '::error::No targets selected.'
@@ -214,7 +227,11 @@ jobs:
           CVR_UPDATE_ENDPOINT: ${{ needs.plan.outputs.updates == 'true' && vars.CVR_UPDATE_ENDPOINT || '' }}
           CVR_UPDATE_PUBKEY: ${{ needs.plan.outputs.updates == 'true' && vars.CVR_UPDATE_PUBKEY || '' }}
           MACOSX_DEPLOYMENT_TARGET: '11.0'
+          RELEASE_LTO: ${{ inputs.release_lto }}
         run: |
+          if [[ -n "$RELEASE_LTO" ]]; then
+            export CARGO_PROFILE_RELEASE_LTO="$RELEASE_LTO"
+          fi
           for target in $BUILD_TARGETS; do
             cargo build --release --locked -p clash-phoenix --target "$target"
 

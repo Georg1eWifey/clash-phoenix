@@ -38,10 +38,10 @@ Clash Phoenix یک کلاینت دسکتاپ بومی برای Mihomo است ک�
 
 ## نصب
 
-نسخهٔ مورد نظرتان را از [Releases](https://github.com/Georg1eWifey/clash-phoenix/releases) دانلود کنید:
+نسخهٔ مورد نظرتان را از [Releases](https://github.com/luminebitten/clash-phoenix/releases) دانلود کنید:
 
 - ویندوز: `setup.exe` (x64، arm64). امضای کد ندارد، پس ممکن است SmartScreen هشدار بدهد.
-- نسخهٔ macOS: فعلاً بستهٔ جدیدی منتشر نمی‌شود، ولی هنوز می‌توانید آن را از سورس بسازید.
+- نسخهٔ macOS: <code dir="ltr">.dmg</code> (Intel، Apple Silicon). تأیید (notarize) نشده، پس در اولین اجرا Gatekeeper گیر می‌دهد.
 - لینوکس: <code dir="ltr">.deb</code> و <code dir="ltr">.rpm</code> (x64، arm64، armv7). نسخهٔ armv7 فقط روی Wayland اجرا می‌شود.
 
 برنامه روزی یک بار دنبال آپدیت می‌گردد، در پس‌زمینه دانلودش می‌کند و وقتی آمادهٔ نصب شد دکمه‌ای در نوار کناری نشان می‌دهد. اگر نخواستید می‌توانید از بخش تنظیمات خاموشش کنید. نسخهٔ لینوکس داخل ماشین مجازی زیر Sway روی Wayland بومی تست شده است؛ Hyprland و macOS هنوز به‌صورت دستی تست نشده‌اند.

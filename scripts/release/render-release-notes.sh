@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Render the release body from UPDATE_LOGS and the native package names.
 #
-# usage: VERSION=... DOWNLOAD_URL=... [MACOS=false|none] render-release-notes.sh > release.txt
+# usage: VERSION=... DOWNLOAD_URL=... [MACOS=true|arm64|false|none] render-release-notes.sh > release.txt
 #
+# MACOS=arm64 links only the Apple Silicon package (used by rolling autobuilds).
 # MACOS=false announces the macOS packages for later instead of linking to them.
 # MACOS=none says that this release has none.
 set -euo pipefail
@@ -11,7 +12,10 @@ set -euo pipefail
 package="$DOWNLOAD_URL/Clash.Phoenix"
 macos="Not notarized. If macOS blocks the first launch, allow it in System Settings → Privacy & Security.
 - [Apple Silicon](${package}_${VERSION}_aarch64.dmg) | [Intel](${package}_${VERSION}_x64.dmg)"
-if [[ "${MACOS:-true}" == false ]]; then
+if [[ "${MACOS:-true}" == arm64 ]]; then
+  macos="Not notarized. If macOS blocks the first launch, allow it in System Settings → Privacy & Security.
+- [Apple Silicon](${package}_${VERSION}_aarch64.dmg)"
+elif [[ "${MACOS:-true}" == false ]]; then
   macos="The macOS packages are still being built and will be added to this release later."
 elif [[ "${MACOS:-true}" == none ]]; then
   macos="This release has no macOS packages."

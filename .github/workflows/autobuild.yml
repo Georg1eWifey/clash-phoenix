@@ -47,7 +47,7 @@ jobs:
       - name: Generate release.txt
         env:
           VERSION: ${{ needs.check_commit.outputs.autobuild_version }}
-          MACOS: ${{ vars.MACOS_RUNNER != '' && 'true' || 'none' }}
+          MACOS: ${{ vars.MACOS_RUNNER != '' && 'arm64' || 'none' }}
         run: |
           DOWNLOAD_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG_NAME" \
             bash scripts/release/render-release-notes.sh > release.txt
@@ -83,7 +83,17 @@ jobs:
     with:
       ref: ${{ github.sha }}
       version: ${{ needs.check_commit.outputs.autobuild_version }}
+      # Rolling autobuilds build Apple Silicon only (flex + no LTO) to conserve macOS runner minutes.
+      targets: >-
+        x86_64-pc-windows-msvc
+        aarch64-pc-windows-msvc
+        aarch64-apple-darwin
+        x86_64-unknown-linux-gnu
+        aarch64-unknown-linux-gnu
+        armv7-unknown-linux-gnueabihf
       updates: true
+      macos_flex: true
+      release_lto: 'off'
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}

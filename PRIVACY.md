@@ -82,5 +82,5 @@ settings before removing the app if it previously stopped unexpectedly.
 The Graphics panel and diagnostic export can include OS, GPU and driver details.
 Review any copied data before sharing. Remove profile links, tokens, passwords,
 server names, personal paths and private addresses. Share only the relevant
-sanitized excerpt in a [Phoenix issue](https://github.com/Georg1eWifey/clash-phoenix/issues).
+sanitized excerpt in a [Phoenix issue](https://github.com/luminebitten/clash-phoenix/issues).
 If a working subscription URL is disclosed, rotate it with the provider.

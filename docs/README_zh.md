@@ -38,10 +38,10 @@ Clash Phoenix 是用 Rust 和 GPUI 写的 Mihomo 原生桌面客户端。这是�
 
 ## 安装
 
-去 [Releases](https://github.com/Georg1eWifey/clash-phoenix/releases) 下载对应版本：
+去 [Releases](https://github.com/luminebitten/clash-phoenix/releases) 下载对应版本：
 
 - Windows：`setup.exe`（x64、arm64）。没做代码签名，SmartScreen 可能会弹窗提醒。
-- macOS：暂时不出新的安装包，但仍可从源码构建。
+- macOS：`.dmg`（Intel、Apple Silicon）。没做公证，首次打开 Gatekeeper 会拦一下。
 - Linux：`.deb` 和 `.rpm`（x64、arm64、armv7）。armv7 版本只支持 Wayland。
 
 应用每天检查一次更新，后台下好之后，有新版本可装时会在侧边栏显示一个按钮，不想自动检查可以在「设置」里关掉。Linux 只在虚拟机里的原生 Wayland + Sway 下测过；Hyprland 和 macOS 还没手动测过。
