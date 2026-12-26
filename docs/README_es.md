@@ -28,6 +28,14 @@ El selector de temas tiene 22 temas predefinidos con búsqueda y control por tec
 
 Puedes pegar enlaces compartidos (`ss`, `ssr`, `vmess`, `vless`, `trojan`, `anytls`, `hysteria`, `hysteria2`, `tuic`, `wireguard`, `http`, `socks`) o una lista en Base64 en un perfil existente o en uno nuevo. Las URL de suscripción web se siguen importando como suscripciones. Un perfil nuevo puede copiar las reglas, los proveedores de reglas y los grupos de proxy de otro perfil, y los grupos copiados usan los nodos del perfil nuevo. Los nodos añadidos sobreviven a las actualizaciones de la suscripción, aparecen en Editar nodos y dejan intactos los archivos YAML locales, comentarios incluidos.
 
+## Bloqueo de anuncios
+
+![El cuadro de diálogo Bloqueo de anuncios con AdGuard DNS filter y EasyList añadidas a una suscripción](es/ad_blocking.png)
+
+Elige listas de bloqueo para cada suscripción en Bloqueo de anuncios, dentro del menú ⋮ de su tarjeta. Hay 12 para elegir, entre ellas EasyList, EasyPrivacy, OISD, HaGeZi y AdGuard, y puedes pegar la URL de cualquier otro filtro Adblock, archivo hosts o lista de dominios. Phoenix las convierte en conjuntos de reglas de Mihomo, las renueva a diario y rechaza los dominios que coinciden antes de aplicar las reglas de la propia suscripción. Los sitios de Sitios permitidos siempre pasan, y un interruptor pausa el bloqueo.
+
+Funciona en modo Regla y solo ve dominios. Los anuncios que vienen de la misma dirección que el contenido, como en YouTube, permanecen, y el sitio web de una empresa de rastreo puede quedar bloqueado junto con sus rastreadores. Lo que está en Aplicaciones sin proxy no se filtra.
+
 ## Instalación
 
 Descarga una compilación desde [Releases](https://github.com/Georg1eWifey/clash-phoenix/releases):

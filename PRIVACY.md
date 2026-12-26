@@ -1,6 +1,6 @@
 # How Clash Phoenix handles data
 
-This document describes the desktop client in this repository as of December 24, 2026.
+This document describes the desktop client in this repository as of December 26, 2026.
 You can run it without a Phoenix account. The client has no built-in analytics or
 crash-reporting service. It uses the network for proxying, name resolution, profile
 management and the features described below.
@@ -20,7 +20,8 @@ A debug build appends `.dev` to the folder name. A portable archive still uses t
 platform data directory. Phoenix does not automatically copy another client's profile.
 
 The folder can contain `config.yaml`, `verge.yaml`, `profiles.yaml`, profile files,
-enhancements, generated runtime configuration, icon and update caches, local backups,
+enhancements, generated runtime configuration, converted blocklists, icon and update
+caches, local backups,
 logs, UI preferences and window geometry. Optional core downloads live in a separate
 adjacent directory. Local files can include working subscription links, authentication
 details, controller secrets, hostnames, traffic metadata and connection history.
@@ -55,6 +56,10 @@ settings before removing the app if it previously stopped unexpectedly.
   without another click. Website and availability tests contact their listed services.
   The optional node speed test downloads up to 50 MB through the chosen node, from
   Cloudflare unless you set another address. It runs only when you click it.
+- **Ad blocking.** Adding a blocklist to a profile downloads it from the address of its
+  publisher, and again once a day while a profile uses it. The request goes through the
+  configured mixed port, or directly if that fails. Matching happens in the local core,
+  so publishers do not learn which sites you visit.
 - **Updates.** Release builds ask GitHub for a newer version shortly after launch and
   then daily. They download it in the background, verify its signature and wait for
   you to install it. Turn off **Auto Check Update** in Settings to stop this. If the
