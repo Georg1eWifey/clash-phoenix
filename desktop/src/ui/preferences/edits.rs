@@ -68,14 +68,16 @@ impl Edits {
             return Settled::Superseded;
         };
         let Pending { key, patch, .. } = self.pending.remove(index);
-        // Earlier writes can no longer affect either replay or their eventual callbacks.
-        self.pending.retain(|pending| pending.key != key || pending.id > id);
         if saved {
+            // Earlier writes can no longer affect either replay or their eventual callbacks. After a
+            // failure they still decide what the config holds.
+            self.pending.retain(|pending| pending.key != key || pending.id > id);
             self.saved.patch_config(&patch);
         }
         self.replay();
+        let newer = self.pending.iter().any(|pending| pending.key == key && pending.id > id);
         match saved {
-            _ if self.is_pending(key) => Settled::Superseded,
+            _ if newer => Settled::Superseded,
             true => Settled::Saved,
             false => Settled::Reverted,
         }
@@ -141,6 +143,19 @@ mod tests {
         assert_eq!(edits.settle(other, true), Settled::Saved);
         assert_eq!(shown(&edits), (Some("ru"), Some(true)));
         assert_eq!(edits.saved().language.as_deref(), Some("ru"));
+    }
+
+    #[test]
+    fn an_older_write_still_counts_after_a_newer_one_fails() {
+        let mut edits = Edits::default();
+        edits.load(language("en"));
+        let older = edits.begin("language", language("de"));
+        let newer = edits.begin("language", language("ru"));
+        assert_eq!(edits.settle(newer, false), Settled::Reverted);
+        assert_eq!(edits.draft().language.as_deref(), Some("de"));
+        assert_eq!(edits.settle(older, true), Settled::Saved);
+        assert_eq!(edits.saved().language.as_deref(), Some("de"));
+        assert_eq!(edits.draft().language.as_deref(), Some("de"));
     }
 
     #[test]

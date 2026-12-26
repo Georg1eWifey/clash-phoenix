@@ -693,9 +693,13 @@ impl Workspace {
     fn update_meter(&self, cx: &mut Context<Self>) {
         let config = &self.snapshot.verge;
         let running = self.snapshot.running();
+        let graph = config.traffic_graph.unwrap_or(true);
         let visible = !self.paused && (self.focused || !config.pause_render_traffic_stats_on_blur.unwrap_or(true));
         self.meter.update(cx, |meter, cx| {
-            meter.graph_enabled = config.traffic_graph.unwrap_or(true);
+            if meter.graph_enabled != graph {
+                meter.graph_enabled = graph;
+                cx.notify();
+            }
             if !running {
                 meter.clear(cx);
             }
@@ -772,6 +776,9 @@ impl Workspace {
     fn invalidate_layout(&self, cx: &mut gpui::App) {
         cx.notify(self.sidebar.entity_id());
         cx.notify(self.meter.entity_id());
+        if let Some(active) = &self.active_view {
+            cx.notify(active.entity_id());
+        }
         if let Some(home) = &self.home {
             cx.notify(home.entity_id());
         }

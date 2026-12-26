@@ -1,7 +1,8 @@
 //! Window buttons and drag areas in place of the Windows title bar.
 //!
-//! Windows is told what each area is, so snap layouts, double-click to maximize, the system menu
-//! and closing to the tray all stay native. Other systems keep their own title bar.
+//! Windows is told what each area is, so dragging to snap, double-click to maximize, the system menu
+//! and closing to the tray all stay native. The maximize button is the exception: naming it to
+//! Windows opens the snap layouts flyout over the page. Other systems keep their own title bar.
 
 /// Space the page header leaves for the window buttons.
 pub(super) const WIDTH: f32 = if cfg!(windows) { BUTTON * 3. + EDGE } else { 0. };
@@ -39,11 +40,15 @@ pub(super) fn controls(window: &mut gpui::Window, cx: &mut gpui::App) -> impl gp
     };
     let theme = cx.theme();
     let (color, tint) = (theme.foreground, theme.foreground.opacity(0.12));
-    // Windows handles the mouse. Assistive technology has no pointer, so it needs an action here.
+    // Windows handles the mouse where it knows the area. Assistive technology has no pointer, so it
+    // needs an action here.
     let button = |area, icon: IconName, label: gpui::SharedString, tint, over, press: fn(&gpui::Window)| {
         div()
             .id(icon.clone().path())
-            .window_control_area(area)
+            .map(|button| match area {
+                Some(area) => button.window_control_area(area),
+                None => button.on_click(move |_, window, _| press(window)),
+            })
             .occlude()
             .role(gpui::Role::Button)
             .aria_label(label)
@@ -73,7 +78,7 @@ pub(super) fn controls(window: &mut gpui::Window, cx: &mut gpui::App) -> impl gp
                     .right(px(EDGE))
                     .gap_0()
                     .child(button(
-                        Area::Min,
+                        Some(Area::Min),
                         IconName::WindowMinimize,
                         t!("shared.window.minimize"),
                         tint,
@@ -81,15 +86,15 @@ pub(super) fn controls(window: &mut gpui::Window, cx: &mut gpui::App) -> impl gp
                         gpui::Window::minimize_window,
                     ))
                     .child(button(
-                        Area::Max,
+                        None,
                         resize,
                         resize_label,
                         tint,
                         color,
-                        gpui::Window::zoom_window,
+                        crate::desktop::toggle_maximized,
                     ))
                     .child(button(
-                        Area::Close,
+                        Some(Area::Close),
                         IconName::WindowClose,
                         t!("shared.actions.close"),
                         theme.danger,

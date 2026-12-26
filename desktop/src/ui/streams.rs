@@ -140,10 +140,13 @@ impl Meter {
     /// Records traffic while the core runs, and redraws only while `visible`. Stopping the
     /// recording in the background would leave a hole for every visit to another window.
     pub(super) fn set_active(&mut self, running: bool, visible: bool, memory: bool, cx: &mut Context<Self>) {
+        let memory_changed = self.memory_enabled != memory;
         self.memory_enabled = memory;
         if visible && !self.visible {
             self.memory = self.pending_memory;
             cx.emit(Sampled);
+            cx.notify();
+        } else if memory_changed {
             cx.notify();
         }
         self.visible = visible;
@@ -738,6 +741,7 @@ impl Render for Meter {
             self.trace(&self.graph, style, cx);
         }
         column()
+            .size_full()
             .gap(px(6.))
             .px(px(20.))
             .flex_shrink_0()

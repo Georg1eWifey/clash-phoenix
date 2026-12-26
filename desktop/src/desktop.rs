@@ -799,6 +799,23 @@ fn set_visible(window: &Window, visible: bool) -> bool {
     true
 }
 
+/// GPUI's `zoom_window` only ever maximizes on Windows.
+#[cfg(windows)]
+pub(crate) fn toggle_maximized(window: &Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SW_MAXIMIZE, SW_RESTORE, ShowWindowAsync};
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return;
+    };
+    let mode = if window.is_maximized() { SW_RESTORE } else { SW_MAXIMIZE };
+    // The borrowed HWND is live for this call. Resizing asynchronously keeps it out of the GPUI
+    // update that handles the click.
+    unsafe { ShowWindowAsync(handle.hwnd.get() as _, mode) };
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Geometry {
     x: f32,
