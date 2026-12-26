@@ -157,7 +157,8 @@ jobs:
       run:
         shell: bash
     env:
-      TARGETS: ${{ matrix.targets }}
+      # Avoid TARGETS: on Windows its case-insensitive env collides with dtolnay/rust-toolchain's lowercase `targets`.
+      BUILD_TARGETS: ${{ matrix.targets }}
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=lld
     steps:
       - uses: actions/checkout@v7
@@ -181,7 +182,7 @@ jobs:
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
-        run: bash scripts/release/linux-deps.sh "$TARGETS"
+        run: bash scripts/release/linux-deps.sh "$BUILD_TARGETS"
 
       - name: Install NSIS
         if: runner.os == 'Windows'
@@ -204,7 +205,7 @@ jobs:
 
       - name: Prepare core, service and resources
         run: |
-          for target in $TARGETS; do
+          for target in $BUILD_TARGETS; do
             cargo run -p xtask --locked -- prepare --release --target "$target"
           done
 
@@ -214,7 +215,7 @@ jobs:
           CVR_UPDATE_PUBKEY: ${{ needs.plan.outputs.updates == 'true' && vars.CVR_UPDATE_PUBKEY || '' }}
           MACOSX_DEPLOYMENT_TARGET: '11.0'
         run: |
-          for target in $TARGETS; do
+          for target in $BUILD_TARGETS; do
             cargo build --release --locked -p clash-phoenix --target "$target"
 
             # Updates are either fully configured in the binary or not shipped.
@@ -233,7 +234,7 @@ jobs:
       - name: Package
         if: runner.os != 'macOS'
         run: |
-          for target in $TARGETS; do
+          for target in $BUILD_TARGETS; do
             cargo run -p xtask --locked -- package --installer --target "$target"
           done
 
@@ -247,14 +248,14 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          for target in $TARGETS; do
+          for target in $BUILD_TARGETS; do
             cargo run -p xtask --locked -- package --target "$target"
             bash scripts/release/macos-package.sh "$target"
           done
 
       - name: Collect packages
         run: |
-          for target in $TARGETS; do
+          for target in $BUILD_TARGETS; do
             bash scripts/release/collect-packages.sh "$target" packages
           done
 
