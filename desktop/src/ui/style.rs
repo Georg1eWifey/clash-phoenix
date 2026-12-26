@@ -642,7 +642,8 @@ fn populate_theme(scheme: Scheme, font_family: Option<&str>, theme: &mut Theme) 
     theme.colors.table_even = color(p.highlight_low);
 
     theme.colors.selection = primary.opacity(0.23);
-    theme.colors.accent = overlay;
+    // The highlighted item of a menu. Dark menus are drawn on `overlay` themselves.
+    theme.colors.accent = if dark { primary.opacity(0.2) } else { overlay };
     theme.colors.accent_foreground = foreground;
     theme.colors.link = primary;
     theme.colors.link_hover = primary.opacity(0.82);
@@ -724,7 +725,7 @@ pub(super) fn apply(config: &IVerge, appearance: WindowAppearance, cx: &mut App)
 mod tests {
     use super::{
         ColorScheme, DEFAULT_FONT, IVerge, IVergeTheme, MIN_ACCENT_CONTRAST, Palette, Scheme, Theme, ThemeColorField,
-        ThemeMode, contrast_ratio, populate_theme, presets, rgb, syntax_colors,
+        ThemeMode, blend_rgb, contrast_ratio, populate_theme, presets, rgb, syntax_colors,
     };
     use std::collections::HashSet;
 
@@ -807,6 +808,9 @@ mod tests {
         assert_eq!(dark.colors[1], Palette::MAIN.surface);
         assert_eq!(moon.colors[0], Palette::MOON.base);
         assert_eq!(light.colors[0], Palette::DAWN.base);
+        // An unknown id would silently follow the system instead.
+        let default = IVerge::template().theme_mode.context("no default theme")?;
+        assert_eq!(find(&default).map(|scheme| scheme.name.as_str()), Some("Dracula"));
         Ok(())
     }
 
@@ -931,6 +935,33 @@ mod tests {
             assert_eq!(
                 theme.highlight_theme.style.editor_foreground,
                 Some(theme.colors.foreground)
+            );
+        }
+    }
+
+    #[test]
+    fn highlighted_menu_items_stand_out_in_every_preset() {
+        for preset in presets() {
+            let config = IVerge {
+                theme_mode: Some(preset.id.as_str().into()),
+                ..IVerge::default()
+            };
+            let mut theme = Theme::default();
+            populate_theme(Scheme::resolve(&config, ThemeMode::Dark), None, &mut theme);
+            let menu = theme.colors.popover.to_rgb();
+            let accent = theme.colors.accent.to_rgb();
+            let highlight = rgb(blend_rgb(u32::from(menu) >> 8, u32::from(accent) >> 8, accent.a));
+            let shown = contrast_ratio(highlight, menu);
+            assert!(
+                shown >= 1.1,
+                "{}: highlight looks like the menu ({shown:.2})",
+                preset.id
+            );
+            let text = contrast_ratio(theme.colors.accent_foreground.to_rgb(), highlight);
+            assert!(
+                text >= 4.2,
+                "{}: highlighted text contrast too low ({text:.2})",
+                preset.id
             );
         }
     }

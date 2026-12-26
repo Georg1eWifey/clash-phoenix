@@ -465,7 +465,7 @@ impl IVerge {
             app_log_max_count: Some(8),
             clash_core: Some("verge-mihomo".into()),
             language: Some(phoenix_i18n::system_language().into()),
-            theme_mode: Some("system".into()),
+            theme_mode: Some("dracula".into()),
             #[cfg(not(target_os = "windows"))]
             env_type: Some("bash".into()),
             #[cfg(target_os = "windows")]
@@ -474,7 +474,8 @@ impl IVerge {
             traffic_graph: Some(true),
             enable_memory_usage: Some(true),
             enable_group_icon: Some(true),
-            pause_render_traffic_stats_on_blur: Some(true),
+            // An unfocused window is often still in view, such as on another monitor.
+            pause_render_traffic_stats_on_blur: Some(false),
             #[cfg(target_os = "macos")]
             tray_icon: Some("monochrome".into()),
             menu_icon: Some("monochrome".into()),

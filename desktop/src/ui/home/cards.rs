@@ -562,7 +562,7 @@ impl NodePicker {
                 enabled,
                 |d| {
                     d.cursor_pointer()
-                        .hover(|s| s.bg(theme.muted))
+                        .hover(|s| s.bg(theme.accent))
                         .on_click(cx.listener(move |picker, _, window, cx| picker.choose(index, window, cx)))
                 },
                 |d| d.opacity(0.45),

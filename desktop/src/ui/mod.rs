@@ -694,7 +694,7 @@ impl Workspace {
         let config = &self.snapshot.verge;
         let running = self.snapshot.running();
         let graph = config.traffic_graph.unwrap_or(true);
-        let visible = !self.paused && (self.focused || !config.pause_render_traffic_stats_on_blur.unwrap_or(true));
+        let visible = !self.paused && (self.focused || !config.pause_render_traffic_stats_on_blur.unwrap_or(false));
         self.meter.update(cx, |meter, cx| {
             if meter.graph_enabled != graph {
                 meter.graph_enabled = graph;
