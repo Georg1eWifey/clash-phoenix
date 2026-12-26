@@ -15,7 +15,7 @@ case "$target" in
   *) echo "Unsupported Linux target: $target" >&2; exit 1 ;;
 esac
 
-tools=(clang cmake pkg-config dpkg-dev rpm)
+tools=(clang cmake lld pkg-config dpkg-dev rpm)
 libraries=(
   libgtk-3-dev libayatana-appindicator3-dev
   libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
