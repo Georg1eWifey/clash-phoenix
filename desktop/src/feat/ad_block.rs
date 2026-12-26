@@ -299,16 +299,24 @@ async fn save_copy(list: &str, sets: &DomainSets) -> Result<()> {
 /// Applies `change` to what the profile holds by then, so that no earlier change is lost.
 pub async fn change_ad_block(uid: &str, change: AdBlockChange) -> FeatResult {
     let download_failed = |error| Failure::coded("AD_BLOCK_DOWNLOAD_FAILED", format_args!("{error:#}"));
-    let fetched = match &change {
-        AdBlockChange::AddList(list) if copy_states(vec![list.clone()]).await?.is_empty() => {
-            Some((list, fetch(list).await.map_err(download_failed)?))
+    let mut fetched = None;
+    let _copies = loop {
+        let copies = COPIES.lock().await;
+        let AdBlockChange::AddList(list) = &change else {
+            break copies;
+        };
+        if let Some(sets) = &fetched {
+            save_copy(list, sets).await.map_err(download_failed)?;
+            break copies;
         }
-        _ => None,
+        // Until the profile names the list, only the lock keeps its copy from being removed.
+        if !copy_states(vec![list.clone()]).await?.is_empty() {
+            break copies;
+        }
+        // Without the lock, so that a slow source holds up nothing else.
+        drop(copies);
+        fetched = Some(fetch(list).await.map_err(download_failed)?);
     };
-    let _copies = COPIES.lock().await;
-    if let Some((list, sets)) = fetched {
-        save_copy(list, &sets).await.map_err(download_failed)?;
-    }
     let _write = PROFILE_WRITE_LOCK.lock().await;
     let guard = Config::profiles()
         .await

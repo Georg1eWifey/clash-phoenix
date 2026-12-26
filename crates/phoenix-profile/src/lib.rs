@@ -76,7 +76,7 @@ pub struct AdBlock {
 
 impl AdBlock {
     pub const fn is_empty(&self) -> bool {
-        self.lists.is_empty() && self.allowed.is_empty()
+        !self.paused && self.lists.is_empty() && self.allowed.is_empty()
     }
 
     /// The lists in effect.
@@ -343,6 +343,23 @@ items:
             serde_json::to_value(serde_yaml_ng::from_str::<IProfiles>("{}")?)?,
             serde_json::json!({"current": null, "items": null})
         );
+        Ok(())
+    }
+
+    #[test]
+    fn only_untouched_ad_blocking_is_left_out_of_the_index() -> Result<(), Box<dyn std::error::Error>> {
+        let untouched = PrfItem::default();
+        assert!(!serde_yaml_ng::to_string(&untouched)?.contains("ad_block"));
+        // Pausing outlives the last list, so that adding one later does not start blocking.
+        let paused = PrfItem {
+            ad_block: AdBlock {
+                paused: true,
+                ..AdBlock::default()
+            },
+            ..PrfItem::default()
+        };
+        let reloaded: PrfItem = serde_yaml_ng::from_str(&serde_yaml_ng::to_string(&paused)?)?;
+        assert_eq!(reloaded.ad_block, paused.ad_block);
         Ok(())
     }
 
